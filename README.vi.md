@@ -1,5 +1,6 @@
 # ViralForge AI Video
-n[English](README.md) | **Tiếng Việt**
+
+[English](README.md) | **Tiếng Việt**
 
 Luồng tạo video ngắn bằng AI (TikTok Shop / Reels) từ ý tưởng đến video hoàn chỉnh:
 
