@@ -1,0 +1,88 @@
+{
+  "stage": "01_VIRAL_CONTENT_BRIEF",
+  "mode": "niche_discovery",
+  "idea": "miếng lau sàn",
+  "category": "household-cleaning",
+  "product_name_vi": "Miếng lau sàn hòa tan SAIZA MAX-KLEEN ULTRA (Túi 30 tờ)",
+  "product_name_zh": "浓缩生物酶地板清洁片",
+  "product_name_en": "SAIZA MAX-KLEEN ULTRA Dissolvable Floor Cleaning Sheets (30 Sheets)",
+  "usps": [
+    "1 tờ mỏng màu xanh hòa tan hoàn toàn trong nước chỉ sau 3 giây, định lượng chuẩn cho 1 lần lau",
+    "Làm sạch bóng bề mặt sàn nhanh chóng, đánh bay vết dầu mỡ, nước tương, bụi bẩn bám dính",
+    "Hạn chế nấm mốc, khô nhanh không bết rít và không gây hại bề mặt (dùng cho mọi loại sàn: gạch men, sàn gỗ)",
+    "Hương thơm nước hoa dễ chịu lan tỏa khắp nhà, túi zip 30 tờ siêu tiết kiệm thay thế can nước lau sàn 5L nặng nề"
+  ],
+  "pain_points": [
+    "Lau nhà bằng nước lã hoặc nước lau sàn thường bị bết rít, đi chân trần dính nhớp nháp",
+    "Sàn nhà có mùi tanh hôi ẩm mốc khó chịu sau khi lau, nhất là ngày nồm ẩm hoặc nhà có trẻ nhỏ, thú cưng",
+    "Vết dầu mỡ bếp, nước tương, cà phê, tóc rụng bám chặt trên gạch men trắng",
+    "Can nước lau sàn 3-5 lít cồng kềnh, nặng tay, mỗi lần đong đổ dễ quá tay gây lãng phí"
+  ],
+  "visual_triggers": [
+    "Cận cảnh vết bẩn tương phản mạnh (nước tương đen + dầu ăn + tóc) trên nền gạch men trắng bóng",
+    "Khoảnh khắc thả 1 tờ giấy mỏng màu xanh dương nhạt SAIZA vào chậu nước trong suốt -> tự tan sủi bọt mịn ngay lập tức",
+    "Một đường kéo cây lau nhà phẳng màu trắng dứt khoát đi qua vết bẩn -> chia đôi màn hình 1 bên đen bẩn, 1 bên trắng bóng",
+    "Dùng khăn giấy trắng tinh quẹt mạnh lên sàn vừa lau để chứng minh không còn vết bẩn và khô ráo",
+    "So sánh 1 bên xách can nước lau sàn 5kg cồng kềnh vs 1 bên cầm túi zip SAIZA MAX-KLEEN ULTRA 30 tờ mỏng nhẹ"
+  ],
+  "visual_anchors": {
+    "product_anchor": "a square pastel-sky-blue dissolvable floor cleaning sheet (11cm x 11cm, smooth matte paper-like sheet texture) pulled from a wide horizontal white-and-light-blue resealable zip pouch printed with 'SAIZA MAX-KLEEN ULTRA' navy-blue logo with pink outline, pink/white camellia and blue cornflower blossoms, and a '30 TỜ' pink badge",
+    "environment_anchor": "a bright modern Vietnamese apartment living room and kitchen with large glossy white 80x80cm porcelain floor tiles reflecting soft natural daylight from a balcony window, paired with a clean white flat microfiber mop with a stainless steel handle",
+    "character_anchor": "a young Vietnamese woman's clean hands (25-32 years old, natural nails, wearing light beige home loungewear and barefoot on the clean tile floor)",
+    "camera_style": "9:16 vertical short-form video, crisp smartphone camera aesthetic (iPhone 16 Pro 24mm lens, 4K 60fps), natural indoor daylight, locked-off tripod perspective for before/after comparisons, realistic fluid and surface reflections"
+  },
+  "multi_platform_search_urls": {
+    "tiktok_vn": [
+      "https://www.tiktok.com/search/video?q=mi%E1%BA%BFng%20lau%20s%C3%A0n%20t%E1%BB%B1%20tan",
+      "https://www.tiktok.com/search/video?q=gi%E1%BA%A5y%20lau%20s%C3%A0n%20c%C3%B4%20%C4%91%E1%BA%B7c",
+      "https://www.tiktok.com/search/video?q=review%20mi%E1%BA%BFng%20lau%20s%C3%A0n",
+      "https://www.tiktok.com/search/video?q=mi%E1%BA%BFng%20lau%20s%C3%A0n%20%C4%91a%20n%C4%83ng%20c%C3%B3%20t%E1%BB%91t%20kh%C3%B4ng",
+      "https://www.tiktok.com/search/video?q=c%C3%A1ch%20lau%20s%C3%A0n%20nh%C3%A0%20h%E1%BA%BFt%20m%C3%B9i%20tanh%20kh%C3%B4ng%20b%E1%BA%BFt%20d%C3%ADnh"
+    ],
+    "douyin_cn": [
+      "https://www.douyin.com/search/%E5%9C%B0%E6%9D%BF%E6%B8%85%E6%B4%81%E7%89%87?type=video",
+      "https://www.douyin.com/search/%E6%B5%93%E7%BC%A9%E5%9C%B0%E6%9D%BF%E6%B8%85%E6%B4%81%E7%89%87%20%E6%B5%8B%E8%AF%84?type=video",
+      "https://www.douyin.com/search/%E5%A4%9A%E6%95%88%E5%9C%B0%E6%9D%BF%E6%B8%85%E6%B4%81%E7%89%87%20%E5%8E%BB%E6%B1%A1%E6%B5%8B%E8%AF%95?type=video",
+      "https://www.douyin.com/search/%E6%8B%96%E5%9C%B0%E7%A5%9E%E5%99%A8%20%E5%9C%B0%E6%9D%BF%E6%B8%85%E6%B4%81%E7%89%87?type=video",
+      "https://www.douyin.com/search/%E5%9C%B0%E6%9D%BF%E6%B8%85%E6%B4%81%E7%89%87%20%E6%B0%B4%E6%BA%B6%20%E5%BC%BA%E5%8A%9B%E5%8E%BB%E6%B1%A1?type=video"
+    ],
+    "facebook_reels": [
+      "https://www.facebook.com/search/videos/?q=mi%E1%BA%BFng%20lau%20s%C3%A0n%20review",
+      "https://www.facebook.com/reels/search/?q=mi%E1%BA%BFng%20lau%20s%C3%A0n"
+    ],
+    "youtube_shorts": [
+      "https://www.youtube.com/results?search_query=mi%E1%BA%BFng%20lau%20s%C3%A0n+#shorts",
+      "https://www.youtube.com/results?search_query=SAIZA%20MAX-KLEEN%20ULTRA%20Dissolvable%20Floor%20Cleaning%20Sheets%20%2830%20Sheets%29+review+#shorts"
+    ],
+    "xiaohongshu_red": [
+      "https://www.xiaohongshu.com/search_result?keyword=%E6%B5%93%E7%BC%A9%E7%94%9F%E7%89%A9%E9%85%B6%E5%9C%B0%E6%9D%BF%E6%B8%85%E6%B4%81%E7%89%87"
+    ],
+    "google_web_trends": [
+      "https://www.google.com/search?q=mi%E1%BA%BFng%20lau%20s%C3%A0n+review+tiktok+viral"
+    ]
+  },
+  "recommended_viral_structures": [
+    {
+      "structure_id": "mirror-result-first-ugc",
+      "name_vi": "Mở đầu bằng Kết Quả Hoàn Hảo (Mirror Result Hook) -> Giải Phẫu Cơ Chế 5 Giây -> Demo Thực Tế -> Lifestyle Chốt Đơn",
+      "recommended_scenes": 9,
+      "recommended_duration_sec": 37.5,
+      "recommended_speed": 1.55
+    },
+    {
+      "structure_id": "extreme-stain-transformation",
+      "name_vi": "Cận Cảnh Vết Bẩn Nặng -> 1 Đường Kéo Sạch Bóng -> Thử Nghiệm Hòa Tan -> Kiểm Chứng Khăn Giấy Trắng",
+      "recommended_scenes": 9,
+      "recommended_duration_sec": 36.0,
+      "recommended_speed": 1.55
+    },
+    {
+      "structure_id": "ai-reverse-loop-4-scenes",
+      "name_vi": "Video Ngắn 4 Cảnh (20s) Mở Cửa Phòng Sạch Bóng -> Macro Độ Bóng -> Thả Viên Sủi -> Kéo Chia Đôi Màn Hình",
+      "recommended_scenes": 4,
+      "recommended_duration_sec": 20.0,
+      "recommended_speed": 1.5
+    }
+  ],
+  "agent_next_step_instructions": "AI Agent: Hãy đọc file này (`01_viral_content_brief.json`), kết hợp với hình ảnh sản phẩm của người dùng (hoặc tìm thêm trên web bằng công cụ search_web/browser nếu cần), sau đó chạy lệnh `python viralforge.py plan --from-brief ...` hoặc tạo trực tiếp `project_plan.json` cho Giai đoạn 2."
+}

@@ -1,76 +1,123 @@
-> Nguồn chính cho agent là [AGENTS.md](AGENTS.md). File này là hướng dẫn chi tiết bổ sung.
+# AGENTS.md — Hướng dẫn chuẩn cho mọi AI Agent (Claude Code, Antigravity, Cursor, Codex…)
 
-# 🤖 AGENT_GUIDE.md — Hướng Dẫn Chuẩn Cho AI Agent Vận Hành ViralForge AI Video
-
-Tài liệu này giúp bất kỳ AI Agent nào (Antigravity, Claude Code, Cursor, Codex...) khi mở repo `viralforge-ai-video` đều có thể **tái tạo chính xác 100% quy trình sản xuất video AI thương mại (TikTok / Reels / Shorts)** với:
-1. **Giải phẫu Keyframe từ link video mẫu** (`download_tiktok.py` / `viral_cloner.py` / Web Studio).
-2. **Khóa Model AI cố định qua từng cảnh** (`Omni 1.2 Flash` / Veo 720p cho Video, `Nano Banana 2.1` 0đ cho Hình ảnh).
-3. **Khóa đồng nhất Nhân vật + Bối cảnh + Sản phẩm (`[CONSISTENCY LOCK]`)** và **luôn đính kèm Hình ảnh tham chiếu sản phẩm thật** ở chế độ `Video · Thành phần · 9:16 · 720p · x1`.
-4. **Tăng tốc độ phát video AI lên `1.55x` (`1.5x–1.6x`)** để nhịp video nhanh, cuốn hút chuẩn TikTok Shop.
-5. **Tạo giọng đọc biểu cảm bằng ElevenLabs v3 (`eleven_v3`)** có đầy đủ thẻ cảm xúc (`[excited gasp]`, `[exclaims]`, `[chuckles]`, `[cheerfully]`, `[sighs]`, `[giggles]`, `[laughs]`, `[shouting]`), tự động khớp thời lượng từng cảnh và ghép chuẩn âm lượng `-14 LUFS` vào video tổng hợp.
+> Đây là **nguồn chỉ dẫn duy nhất** cho AI Agent (`CLAUDE.md` và các skill trong `.claude/skills/` & `.agents/skills/` đều trỏ về đây).
+> Triết lý thiết kế: **"AI Agent là Bộ Não Sáng Tạo & Chuyên Gia Phân Tích Thị Giác; Code (`vf.py` & `viralforge.py`) là Tay Chân Thực Thi & Bộ Kiểm Tra Schema"** — hoàn toàn **KHÔNG cần mua hay gọi LLM API ngoài**.
 
 ---
 
-## ⚙️ 1. Cấu Hình Môi Trường (`.env` & `flow_cookies.txt`)
+## 🏗️ 1. Kiến Trúc Thư Mục Dự Án Chuẩn (`projects/<slug>/`) & CLI `vf.py`
 
-1. **File `.env` (Tự động được nạp bởi `flow_studio_app.database.load_dotenv_file()`):**
-   ```env
-   ELEVENLABS_API_KEY=your_elevenlabs_api_key_here
-   ELEVENLABS_VOICE_ID=FGY2WhTYpPnrIDTdsKH5
-   ELEVENLABS_MODEL_ID=eleven_v3
-   FLOW_PROJECT_URL=https://flow.google.com/u/0/project/YOUR_PROJECT_ID
-   FLOW_VIDEO_MODEL=Omni 1.2 Flash
-   FLOW_IMAGE_MODEL=Nano Banana
-   DEFAULT_SPEED_MULTIPLIER=1.55
-   DEFAULT_ASPECT_RATIO=9:16
-   PORT=8765
-   ```
-2. **File `flow_cookies.txt`:**
-   - Chứa JSON cookie xuất từ extension **Cookie-Editor** trên trang `https://flow.google.com`.
-   - Hệ thống tự động đồng bộ 2 chiều giữa `flow_cookies.txt` và bảng `flow_accounts` trong `flow_studio.db`, đồng thời tự lưu lại cookie xoay vòng (`__Secure-1PSIDTS`) sau mỗi lần chạy.
-   - Nếu cookie hết hạn sau 2 tiếng (bị chuyển hướng về `/about` hoặc `accounts.google.com`), hãy nhắc người dùng xuất lại JSON từ Cookie-Editor và dán vào `flow_cookies.txt` hoặc mục **`🔑 3. Tài Khoản Google Flow`** trên giao diện Web.
+Mọi dự án mới đều được quản lý tập trung trong một thư mục chuẩn `projects/<slug>/` và đồng bộ hai chiều với Web Studio (`http://localhost:8765/`):
 
----
-
-## 🚀 2. Quy Trình 5 Bước Để Agent Tạo Video Hoàn Chỉnh
-
-### Bước 1: Khởi động Web Studio & Khởi tạo Database
-```powershell
-python prepare_fixed_model_project5.py
-python flow_web_studio.py --port 8765
+```text
+projects/<slug>/
+  project.json            # Manifest trạng thái: bước hiện tại, db_project_id, locked_models, speed_multiplier (1.55x)
+  01_research/
+    sources.jsonl         # Danh sách nguồn video/web thu thập được (URL, nền tảng, thời lượng, transcript gốc)
+    refs/
+      keyframes/          # Khung hình khóa trích xuất tự động (keyframe_01.jpg .. keyframe_NN.jpg) để Agent nhìn bằng read_file
+    brief.json            # AGENT VIẾT: Sản phẩm, USPs, nỗi đau, điểm nổ thị giác, visual_anchors, reference_images
+  02_plan/
+    plan.json             # AGENT VIẾT: Danh sách cảnh (duration_sec, image_prompt, video_prompt, voiceover_vi, ref_image_relpath)
+    edit-plan.md          # Tự động sinh từ plan.json theo chuẩn short-video-kit
+  03_assets/
+    state.json            # Trạng thái hoàn thành từng cảnh (image_ready, video_ready, voice_ready)
+    images/               # scene_01_first_frame.jpg .. scene_NN_first_frame.jpg
+    videos/               # scene_01_clip.mp4 .. scene_NN_clip.mp4
+    voice/                # scene_01_raw.mp3 .. scene_NN_raw.mp3, full_voiceover.mp3
+  04_edit/
+    merged_master.mp4     # Video hoàn chỉnh đã tăng tốc 1.55x + lồng tiếng biểu cảm ElevenLabs v3 (-14 LUFS)
+    clips/                # shot_01.mp4 .. shot_NN.mp4 chuẩn short-video-kit
+    project.json          # Dự án Remotion biên dịch từ edit-plan.md
 ```
-- Khi chạy lần đầu trên máy mới, `init_db()` sẽ tự động tạo `flow_studio.db`, nạp `.env`, nạp `flow_cookies.txt` và khởi tạo sẵn 3 dự án mẫu (bao gồm **Dự án 9 cảnh TikTok Clone 37.5s · 1.55x có khóa `[CONSISTENCY LOCK]` và ảnh tham chiếu sản phẩm**).
 
-### Bước 2: Phân tích Video Mẫu & Đính Kèm Ảnh Sản Phẩm (Khi tạo dự án mới)
-- Trên giao diện `http://localhost:8765/`, bấm **`➕ Tạo Dự Án Mới`**:
-  - Dán 1 hoặc nhiều link video mẫu (TikTok / Facebook Reel / Shorts) vào ô **Link Video Viral**.
-  - Hệ thống tự động tải video không logo, giải phẫu từng cảnh quay, trích xuất **Khung hình khóa (`kf_scene_01.jpg`..)** và tải ảnh tham chiếu sản phẩm vào mục **`📦 Ảnh Mẫu Tham Chiếu`**.
-- **Quy tắc viết Prompt bắt buộc cho Agent:**
-  - Mọi cảnh từ Cảnh #01 đến Cảnh cuối phải mở đầu bằng cùng một khối **`[CONSISTENCY LOCK: ...]`** mô tả cố định cùng 1 nhân vật (tuổi, trang phục, làn da), cùng 1 không gian bối cảnh, và cùng 1 bao bì sản phẩm.
-  - Không dùng từ tiếng Anh `"stroke"` trong prompt Veo (dễ bị bộ lọc Google Flow treo ngầm); hãy thay bằng `"pass"` hoặc `"glides smoothly forward"`.
+---
 
-### Bước 3: Tạo Video AI Với Model Cố Định & Ảnh Tham Chiếu (`Omni 1.2 Flash`)
-- Trên giao diện `http://localhost:8765/` (hoặc gọi `POST /api/projects/{project_id}/generate`):
-  - Giữ tích chọn **`Luôn gửi kèm Ảnh Tham Chiếu / First-Frame cùng Prompt`**.
-  - Bấm **`🎬 2. Tạo Video Tất Cả Các Cảnh (Veo)`**.
-  - Worker (`flow_worker.py`) sẽ tự động khóa model **`Omni 1.2 Flash`** ở chế độ **`Video · Thành phần · 9:16 · 720p · x1`**, đính kèm ảnh tham chiếu sản phẩm vào từng câu lệnh của từng cảnh, đợi render xong 8s/cảnh, tải về `studio_storage/proj_<id>/scene_<sc_id>_clip.mp4` và trích xuất `scene_<sc_id>_first_frame.jpg`.
+## 🔄 2. Luồng 4 Giai Đoạn Tối Ưu Do AI Agent Điều Khiển
 
-### Bước 4: Tạo Giọng Đọc Biểu Cảm ElevenLabs v3 & Ghép Khớp Vào Video (`1.55x`)
-- Sau khi có đủ video các cảnh, tạo giọng đọc biểu cảm bằng 1 trong 2 cách:
-  - **Cách A (Trên giao diện Web):** Bấm nút **`🎙️ 3. Tạo Giọng Đọc Biểu Cảm ElevenLabs v3 & Ghép Video`**.
-  - **Cách B (Bằng lệnh CLI):**
-    ```powershell
-    python generate_elevenlabs_voice_and_mux.py --project-id 3
-    ```
-- Hệ thống tự động:
-  1. Đảm bảo lời thoại mỗi cảnh đều có thẻ biểu cảm ElevenLabs v3 (`[excited gasp]`, `[exclaims]`, `[chuckles]`, `[cheerfully]`, `[sighs]`, `[giggles]`, `[laughs]`, `[shouting]`).
-  2. Gọi API `https://api.elevenlabs.io/v1/text-to-speech/{VOICE_ID}` với `model_id="eleven_v3"` (`stability=0.30`, `similarity_boost=0.80`, `style=0.65`).
-  3. Cắt khoảng lặng thừa ở đầu câu, tự động tính hệ số `atempo` để lời thoại vừa khít `duration_sec` của cảnh mà không bao giờ bị cắt cụt chữ, chuẩn hóa âm lượng `-14 LUFS`.
-  4. Tăng tốc hình ảnh từng cảnh lên `1.55x` (`setpts=PTS/1.55`), lồng tiếng khớp từng cảnh và nối thành file hoàn chỉnh `studio_storage/proj_<id>/merged_master.mp4`.
+### 🟢 GIAI ĐOẠN 1: Nghiên Cứu & Giải Phẫu Content Viral (2 Luồng)
 
-### Bước 5: Sao Lưu Về Máy & Xóa Sạch Trên Google Flow Cloud (Khi người dùng yêu cầu)
-- Chạy lệnh CLI hoặc bấm nút **`🗑️ Sao Lưu & Xóa Sạch Toàn Bộ Ảnh/Video Trên Google Flow Web`** trên Tab `🔑 3. Tài Khoản Google Flow`:
-  ```powershell
-  python cleanup_flow_cloud.py
-  ```
-- Script sẽ tải sao lưu toàn bộ ảnh/video còn trên đám mây về `SAVED_GOOGLE_FLOW_MEDIA/Tat_Ca_Tu_Google_Flow_Cloud/`, sau đó xóa sạch toàn bộ thẻ trong `Tất cả nội dung nghe nhìn`, `Tệp tải lên` và dọn sạch vĩnh viễn `Thùng rác`.
+Trước tiên, khởi tạo khung dự án mới:
+```powershell
+python vf.py new <slug> --title "<Tên Dự Án>" --product "<Tên Sản Phẩm>" --scenes 9 --duration 37.5
+```
+
+#### 🔹 Luồng 1A — Khi CHƯA có ý tưởng / chưa có video mẫu (Discover Flow):
+1. Chạy công cụ mở rộng từ khóa & tạo link tìm kiếm trên 6 nền tảng (TikTok VN, Douyin 抖音, Facebook Reels, YouTube Shorts, Xiaohongshu, Google Web):
+   ```powershell
+   python viralforge.py research-niche --idea "<ngành hàng / sản phẩm>" --out projects/<slug>/01_research
+   ```
+2. Agent dùng công cụ tìm kiếm web / trình duyệt của mình để khảo sát thêm bài viết, xu hướng, hoặc video nổi bật, ghi nhận vào `projects/<slug>/01_research/sources.jsonl`.
+3. Agent tổng hợp và viết **`projects/<slug>/01_research/brief.json`**, sau đó kiểm tra hợp lệ:
+   ```powershell
+   python vf.py brief-validate <slug> --json
+   ```
+
+#### 🔹 Luồng 1B — Khi ĐÃ CÓ 1 hoặc nhiều link video viral mẫu (TikTok, FB Reels, Douyin, Shorts) kèm ảnh sản phẩm (Clone Flow):
+1. Chạy lệnh tải video mẫu không logo, phân tích nhịp cắt (`analyze_reference`), bóc băng lời thoại gốc (`faster-whisper`) và trích xuất **Khung Hình Khóa (Golden Keyframes)**:
+   ```powershell
+   python vf.py research-add <slug> --urls "<link_1>" "<link_2>" --scenes 9 --target-duration 37.5 --speed 1.55
+   ```
+2. **BƯỚC QUAN TRỌNG NHẤT CỦA AGENT:** Dùng công cụ đọc file ảnh (`read_file`) để **nhìn trực tiếp từng ảnh** `projects/<slug>/01_research/refs/keyframes/keyframe_01.jpg` .. `keyframe_09.jpg` cùng với các ảnh sản phẩm thật của người dùng.
+3. Điền đầy đủ thông tin quan sát được vào `projects/<slug>/01_research/brief.json` và kiểm tra bằng `python vf.py brief-validate <slug> --json`.
+
+---
+
+### 🟡 GIAI ĐOẠN 2: Thiết Kế Plan Dự Án (`02_plan/plan.json`) & Kiểm Tra Tự Động
+
+Agent dựa trên `brief.json` và các ảnh Keyframe đã nhìn thấy ở Giai đoạn 1 để viết file **`projects/<slug>/02_plan/plan.json`** (có thể tham khảo mẫu chuẩn tại `projects/saiza-tiktok-37s/02_plan/plan.json`).
+
+#### 3 Quy Tắc Bắt Buộc Khi Agent Viết `plan.json`:
+1. **Khóa Đồng Nhất (`[CONSISTENCY LOCK]`):**
+   Mọi `image_prompt` và `video_prompt` từ Cảnh #01 đến Cảnh cuối **BẮT BUỘC** bắt đầu bằng cùng một tiền tố:
+   `[CONSISTENCY LOCK: Same character (...); same environment (...); same product (...)] `
+2. **Đính Kèm Hình Ảnh Sản Phẩm Thật (`ref_image_relpath`):**
+   Mỗi cảnh phải chỉ định `ref_image_relpath` trỏ tới file ảnh sản phẩm phù hợp với cảnh đó (ví dụ: cảnh cầm túi dùng ảnh túi, cảnh xòe giấy dùng ảnh xấp giấy, cảnh thả nước dùng ảnh hòa tan). Không dùng từ `"stroke"` trong `video_prompt` (dùng `"pass"` hoặc `"glides smoothly forward"`).
+3. **Lời Thoại Biểu Cảm ElevenLabs v3 (`voiceover_vi`):**
+   Mỗi câu thoại phải có các thẻ cảm xúc bằng tiếng Anh trong ngoặc vuông:
+   `[excited gasp]`, `[exclaims]`, `[chuckles]`, `[excitedly]`, `[cheerfully]`, `[sighs]`, `[giggles]`, `[laughs]`, `[shouting]`.
+
+Sau khi viết xong `plan.json`, Agent chạy bộ kiểm tra và đồng bộ vào Database Web Studio:
+```powershell
+python vf.py plan-validate <slug> --sync-db --json
+```
+
+---
+
+### 🔵 GIAI ĐOẠN 3: Tạo Hình Ảnh → Tạo Video → Tạo Giọng Nói (`vf.py gen`)
+
+1. **Kiểm tra sức khỏe phiên Cookie Google Flow & Khóa ElevenLabs trước khi chạy:**
+   ```powershell
+   python vf.py flow-doctor --json
+   ```
+   *(Nếu `google_flow_cookie_alive: false`, báo người dùng dán lại JSON Cookie-Editor mới từ trang `flow.google.com` vào `flow_cookies.txt`)*.
+
+2. **Chạy tạo tuần tự Hình ảnh → Video → Giọng nói:**
+   ```powershell
+   # Bước 3.1 (Tùy chọn): Tạo ảnh First-Frame với model cố định Nano Banana 2.1 (0 tín dụng)
+   python vf.py gen <slug> --step images
+
+   # Bước 3.2: Tạo Video AI 9:16 với model cố định Omni 1.2 Flash (Chế độ Thành phần + Đính kèm Ảnh Sản Phẩm)
+   python vf.py gen <slug> --step videos
+
+   # Bước 3.3: Tạo Giọng Đọc Biểu Cảm ElevenLabs v3 (eleven_v3) & Khớp Thời Lượng Từng Cảnh (-14 LUFS)
+   python vf.py gen <slug> --step voice
+   ```
+   *(Nếu chỉ muốn tạo lại một vài cảnh cụ thể, thêm `--scenes 3,4`)*.
+
+---
+
+### 🟣 GIAI ĐOẠN 4: Hậu Kỳ Tăng Tốc `1.55x` & Bộ Kit Edit Video (`vf.py edit`)
+
+```powershell
+python vf.py edit <slug> --speed 1.55 --json
+```
+- Lệnh này thực hiện:
+  1. Tăng tốc hình ảnh từng cảnh lên **`1.55x`** (`1.5x–1.6x`), ghép khớp hoàn hảo với giọng đọc biểu cảm ElevenLabs v3 thành `projects/<slug>/04_edit/merged_master.mp4` (đồng thời hiển thị trực tiếp trên Web Studio `http://localhost:8765/`).
+  2. Xuất trọn bộ gói dựng **`short-video-kit`** (`edit-plan.md`, `clips/shot_01.mp4..shot_NN.mp4`, `voice.mp3`, và biên dịch `project.json` qua `plan_to_project.py` để render chữ động / hiệu ứng bằng Remotion).
+
+---
+
+## 🧹 3. Tiện Ích Sao Lưu & Dọn Sạch Google Flow Cloud
+- Kiểm tra tiến độ bất kỳ dự án nào: `python vf.py status <slug> --json`
+- Sao lưu toàn bộ media từ Google Flow về máy và xóa sạch trên `flow.google.com` (kể cả `Tệp tải lên` & `Thùng rác`): `python cleanup_flow_cloud.py`

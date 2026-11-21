@@ -1,0 +1,25 @@
+{
+  "product_name_vi": "Miếng Lau Sàn Hòa Tan SAIZA MAX-KLEEN ULTRA (30 tờ)",
+  "category": "product-demo",
+  "mode": "discover_or_clone",
+  "usps": [
+    "Điểm mạnh cốt lõi #1 của sản phẩm (USP 1)",
+    "Điểm mạnh cốt lõi #2 của sản phẩm (USP 2)",
+    "Điểm mạnh cốt lõi #3 của sản phẩm (USP 3)"
+  ],
+  "pain_points": [
+    "Nỗi đau khách hàng #1 khi dùng cách cũ",
+    "Nỗi đau khách hàng #2 khi chưa có sản phẩm"
+  ],
+  "visual_triggers": [
+    "Hook 3 giây đầu: Kết quả hoàn hảo bóng như gương hoặc tương phản trước/sau",
+    "Cơ chế sản phẩm hoạt động trực quan trong 5 giây"
+  ],
+  "visual_anchors": {
+    "character_anchor": "Same 28-year-old Vietnamese woman with fair skin, tied-back dark hair, wearing matching dark-navy home loungewear",
+    "environment_anchor": "Same spacious sunlit Vietnamese living room with 80x80cm mirror-glossy white porcelain floor tiles",
+    "product_anchor": "Exact reference product (Miếng Lau Sàn Hòa Tan SAIZA MAX-KLEEN ULTRA (30 tờ))",
+    "camera_style": "9:16 vertical TikTok UGC review aesthetic, iPhone 16 Pro 4K 60fps, natural daylight, 1.55x speed"
+  },
+  "reference_images": []
+}

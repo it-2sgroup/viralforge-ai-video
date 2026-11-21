@@ -1,6 +1,6 @@
 # 01. Nghiên cứu Ý tưởng & Từ khóa Đa Kênh: Miếng lau sàn hòa tan SAIZA MAX-KLEEN ULTRA (Túi 30 tờ)
 
-- **Ý tưởng gốc:** `Miếng lau sàn hòa tan SAIZA MAX-KLEEN ULTRA`
+- **Ý tưởng gốc:** `miếng lau sàn`
 - **Ngách (Playbook Category):** `household-cleaning`
 - **Tên tiếng Trung (Douyin 抖音):** `浓缩生物酶地板清洁片`
 - **Tên tiếng Anh (TikTok Global):** `SAIZA MAX-KLEEN ULTRA Dissolvable Floor Cleaning Sheets (30 Sheets)`
