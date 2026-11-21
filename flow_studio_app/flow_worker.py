@@ -648,45 +648,65 @@ def assemble_project_video(project_id: int, tracker: Optional[UserJobTracker] = 
     trim_dir.mkdir(parents=True, exist_ok=True)
 
     trimmed_files: List[Path] = []
+    voice_dir = proj_dir / "elevenlabs_voices"
     for sc in scenes:
         rel = sc["video_clip_relpath"]
         if not rel:
             continue
-        src = PROJECT_ROOT / rel
+        raw_silent_cand = voice_dir / f"scene_{sc['id']}_raw_silent.mp4"
+        src = raw_silent_cand if raw_silent_cand.exists() and raw_silent_cand.stat().st_size > 5000 else (PROJECT_ROOT / rel)
         if not src.exists() or src.stat().st_size < 5000:
             continue
         dur = max(0.5, float(sc["duration_sec"] or 4.0))
         t_out = trim_dir / f"trim_{sc['scene_order']:03d}_{sc['id']}_spd{int(speed*100)}.mp4"
 
-        # Apply speed-up filter (setpts=PTS/speed for video, atempo=speed for audio) and trim to target duration_sec
+        fitted_wav = voice_dir / f"scene_{sc['scene_order']:02d}_fitted.wav"
         vf_str = f"setpts=PTS/{speed:.2f},scale={w}:{h}:force_original_aspect_ratio=decrease,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,fps=24"
-        cmd = [
-            "ffmpeg", "-y",
-            "-i", str(src),
-            "-t", f"{dur:.2f}",
-            "-vf", vf_str,
-            "-af", f"atempo={speed:.2f}",
-            "-c:v", "libx264", "-preset", "veryfast", "-crf", "22",
-            "-c:a", "aac", "-ar", "44100", "-ac", "2",
-            str(t_out),
-        ]
-        try:
-            subprocess.run(cmd, capture_output=True, check=True, timeout=45)
-        except Exception:
-            # Fallback if source clip has no audio track
-            cmd_no_aud = [
+        if fitted_wav.exists() and fitted_wav.stat().st_size > 1000:
+            cmd_voiced = [
+                "ffmpeg", "-y",
+                "-i", str(src),
+                "-i", str(fitted_wav),
+                "-t", f"{dur:.2f}",
+                "-vf", vf_str,
+                "-map", "0:v:0", "-map", "1:a:0",
+                "-c:v", "libx264", "-preset", "veryfast", "-crf", "21",
+                "-c:a", "aac", "-b:a", "192k", "-ar", "44100", "-ac", "2",
+                "-shortest",
+                str(t_out),
+            ]
+            try:
+                subprocess.run(cmd_voiced, capture_output=True, check=True, timeout=45)
+            except Exception:
+                pass
+        else:
+            # Apply speed-up filter (setpts=PTS/speed for video, atempo=speed for audio) and trim to target duration_sec
+            cmd = [
                 "ffmpeg", "-y",
                 "-i", str(src),
                 "-t", f"{dur:.2f}",
                 "-vf", vf_str,
-                "-an",
+                "-af", f"atempo={speed:.2f}",
                 "-c:v", "libx264", "-preset", "veryfast", "-crf", "22",
+                "-c:a", "aac", "-ar", "44100", "-ac", "2",
                 str(t_out),
             ]
             try:
-                subprocess.run(cmd_no_aud, capture_output=True, check=True, timeout=45)
+                subprocess.run(cmd, capture_output=True, check=True, timeout=45)
             except Exception:
-                pass
+                cmd_no_aud = [
+                    "ffmpeg", "-y",
+                    "-i", str(src),
+                    "-t", f"{dur:.2f}",
+                    "-vf", vf_str,
+                    "-an",
+                    "-c:v", "libx264", "-preset", "veryfast", "-crf", "22",
+                    str(t_out),
+                ]
+                try:
+                    subprocess.run(cmd_no_aud, capture_output=True, check=True, timeout=45)
+                except Exception:
+                    pass
         if t_out.exists() and t_out.stat().st_size > 1000:
             trimmed_files.append(t_out)
 
@@ -701,30 +721,17 @@ def assemble_project_video(project_id: int, tracker: Optional[UserJobTracker] = 
     )
     merged_out = proj_dir / "merged_master.mp4"
     try:
-        # Check if a full_voiceover_elevenlabs_v3.mp3 exists in proj_dir; if so, mux it so audio is preserved across re-assembly!
-        full_vo_mp3 = proj_dir / "full_voiceover_elevenlabs_v3.mp3"
-        if full_vo_mp3.exists() and full_vo_mp3.stat().st_size > 2000:
-            silent_merged = trim_dir / "silent_merged.mp4"
-            subprocess.run(
-                ["ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", str(concat_txt), "-c", "copy", str(silent_merged)],
-                capture_output=True, check=True, timeout=60,
-            )
-            subprocess.run(
-                [
-                    "ffmpeg", "-y", "-i", str(silent_merged), "-i", str(full_vo_mp3),
-                    "-map", "0:v:0", "-map", "1:a:0",
-                    "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-ar", "44100", "-ac", "2",
-                    "-shortest", str(merged_out),
-                ],
-                capture_output=True, check=True, timeout=60,
-            )
-        else:
-            subprocess.run(
-                ["ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", str(concat_txt), "-c", "copy", str(merged_out)],
-                capture_output=True,
-                check=True,
-                timeout=60,
-            )
+        subprocess.run(
+            [
+                "ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", str(concat_txt),
+                "-c:v", "libx264", "-preset", "fast", "-crf", "20",
+                "-c:a", "aac", "-b:a", "192k", "-ar", "44100", "-ac", "2",
+                str(merged_out),
+            ],
+            capture_output=True,
+            check=True,
+            timeout=60,
+        )
         rel_merged = merged_out.relative_to(PROJECT_ROOT).as_posix()
         c2 = get_db()
         c2.execute("UPDATE projects SET merged_video_relpath = ?, speed_multiplier = ?, updated_at = ? WHERE id = ?",
