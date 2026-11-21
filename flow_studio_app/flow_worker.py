@@ -211,6 +211,7 @@ def run_project_scenes_worker(
     scene_ids: List[int],
     gen_mode: str = "video",  # 'image' | 'video' | 'both'
     use_first_frame: bool = True,
+    force_regenerate: bool = False,
 ) -> None:
     """Background worker to generate First-Frame images and/or AI Videos for dynamic project scenes."""
     from playwright.sync_api import sync_playwright
@@ -406,7 +407,7 @@ def run_project_scenes_worker(
                         fresh_sc = c_sc.execute("SELECT * FROM scenes WHERE id = ?", (sc_id,)).fetchone()
                         c_sc.close()
 
-                        if len(scenes) > 1 and fresh_sc["video_clip_relpath"] and (PROJECT_ROOT / fresh_sc["video_clip_relpath"]).exists():
+                        if len(scenes) > 1 and not force_regenerate and fresh_sc["video_clip_relpath"] and (PROJECT_ROOT / fresh_sc["video_clip_relpath"]).exists():
                             tracker.log(f"⏭️ [Cảnh #{sc_order:02d}] Đã có sẵn video `{fresh_sc['video_clip_relpath']}`, bỏ qua.")
                             tracker.completed_steps += 1
                             continue
@@ -416,14 +417,14 @@ def run_project_scenes_worker(
                             page.wait_for_timeout(500)
 
                         # Determine image to attach with the Video Prompt:
-                        # Priority: 1. Scene First-Frame Image -> 2. Scene Reference Product Image -> 3. Project Reference Asset
+                        # Priority: 1. Scene Reference Product Image (exact real packaging!) -> 2. Scene First-Frame Image -> 3. Project Reference Asset
                         ff_rel = fresh_sc["first_frame_relpath"] or ""
                         ref_rel = fresh_sc["ref_image_relpath"] or ""
                         attach_img = None
-                        if use_first_frame and ff_rel and (PROJECT_ROOT / ff_rel).exists():
-                            attach_img = PROJECT_ROOT / ff_rel
-                        elif ref_rel and (PROJECT_ROOT / ref_rel).exists():
+                        if ref_rel and (PROJECT_ROOT / ref_rel).exists():
                             attach_img = PROJECT_ROOT / ref_rel
+                        elif use_first_frame and ff_rel and (PROJECT_ROOT / ff_rel).exists():
+                            attach_img = PROJECT_ROOT / ff_rel
                         elif default_ref_path and default_ref_path.exists():
                             attach_img = default_ref_path
 
@@ -478,9 +479,9 @@ def run_project_scenes_worker(
                                     out_mp4.write_bytes(dl.body())
                                     rel_mp4 = out_mp4.relative_to(PROJECT_ROOT).as_posix()
 
-                                    # If first_frame_relpath is empty, extract frame at 0.2s from the newly generated AI video
+                                    # Extract frame at 0.2s from the newly generated AI video (always overwrite on retry/force_regenerate)
                                     ff_save_rel = fresh_sc["first_frame_relpath"] or ""
-                                    if not ff_save_rel or not (PROJECT_ROOT / ff_save_rel).exists():
+                                    if force_regenerate or len(scenes) == 1 or not ff_save_rel or not (PROJECT_ROOT / ff_save_rel).exists():
                                         out_ff = proj_dir / f"scene_{sc_id}_first_frame.jpg"
                                         try:
                                             subprocess.run(
@@ -489,6 +490,15 @@ def run_project_scenes_worker(
                                             )
                                             if out_ff.exists():
                                                 ff_save_rel = out_ff.relative_to(PROJECT_ROOT).as_posix()
+                                        except Exception:
+                                            pass
+
+                                    # Also clear cached silent backup in elevenlabs_voices so re-muxing uses the new video clip!
+                                    silent_bak = proj_dir / "elevenlabs_voices" / f"scene_{sc_id}_raw_silent.mp4"
+                                    if silent_bak.exists():
+                                        try:
+                                            import shutil
+                                            shutil.copy2(out_mp4, silent_bak)
                                         except Exception:
                                             pass
 

@@ -931,12 +931,19 @@
               ? `<img src="${sc.ref_image_url}" title="Ảnh sản phẩm tham chiếu đính kèm" />`
               : `<div style="font-size:11px; color:#64748b; text-align:center; padding:10px;">Chưa có Keyframe mẫu</div>`);
 
-        const refThumbBadge = sc.ref_image_url
-          ? `<div style="display:flex; align-items:center; gap:6px; font-size:11px; color:#4ade80; background:rgba(34,197,94,0.1); padding:4px 8px; border-radius:6px;">
-               <img src="${sc.ref_image_url}" style="width:22px; height:22px; object-fit:cover; border-radius:4px;" />
-               <span>📎 Đính kèm Ảnh Sản Phẩm + Prompt</span>
-             </div>`
-          : `<div style="font-size:11px; color:var(--muted);">📎 Tự động đính kèm Ảnh Mẫu Dự Án</div>`;
+        const refOptions = (p.reference_assets || []).map(url => {
+          const rel = url.replace(/^\/media\//, "");
+          const sel = (sc.ref_image_relpath === rel) ? "selected" : "";
+          return `<option value="${escAttr(rel)}" ${sel}>📎 ${escHtml(rel.split('/').pop())}</option>`;
+        }).join("");
+
+        const refThumbBadge = `
+          <div style="display:flex; align-items:center; gap:6px; font-size:11px; color:#4ade80; background:rgba(34,197,94,0.1); padding:4px 8px; border-radius:6px;">
+            ${sc.ref_image_url ? `<img src="${sc.ref_image_url}" style="width:22px; height:22px; object-fit:cover; border-radius:4px;" />` : ""}
+            <select id="sc_ref_${sc.id}" style="flex:1; font-size:11px; padding:2px 4px;" onchange="saveScene(${sc.id})">
+              ${refOptions || `<option value="${escAttr(sc.ref_image_relpath || '')}">📎 Ảnh Sản Phẩm Mặc Định</option>`}
+            </select>
+          </div>`;
 
         const imgView = sc.first_frame_url
           ? `<img src="${sc.first_frame_url}" />`
@@ -1002,8 +1009,8 @@
                 <span style="color:var(--accent);">${sc.video_size_kb ? sc.video_size_kb + ' KB' : 'Veo 720p'}</span>
               </div>
               <div class="media-preview">${vidView}</div>
-              <button class="btn-primary btn-sm" style="width:100%; justify-content:center;" onclick="generateScenes([${sc.id}], 'video')">
-                🎥 Tạo Video (+Ảnh Mẫu)
+              <button class="btn-primary btn-sm" style="width:100%; justify-content:center;" onclick="retrySingleScene(${sc.id})">
+                🔄 Retry Tạo Lại Video Cảnh #${sc.scene_order} (Chuẩn Ảnh SP)
               </button>
             </div>
           </div>
@@ -1037,6 +1044,7 @@
     function escAttr(s) { return (s || "").replace(/&/g, "&amp;").replace(/"/g, "&quot;"); }
 
     async function saveScene(scId) {
+      const refEl = document.getElementById(`sc_ref_${scId}`);
       await apiCall(`/api/scenes/${scId}`, "PUT", {
         phase_label: document.getElementById(`sc_phase_${scId}`).value,
         duration_sec: parseFloat(document.getElementById(`sc_dur_${scId}`).value || "3"),
@@ -1045,8 +1053,23 @@
         voiceover_vi: document.getElementById(`sc_vo_${scId}`).value,
         image_prompt: document.getElementById(`sc_imgp_${scId}`).value,
         video_prompt: document.getElementById(`sc_vidp_${scId}`).value,
+        ref_image_relpath: refEl ? refEl.value : undefined,
       });
       await loadSelectedProject();
+    }
+
+    async function retrySingleScene(scId) {
+      if (!currentProject) return;
+      if (document.getElementById(`sc_imgp_${scId}`)) {
+        await saveScene(scId);
+      }
+      await apiCall(`/api/projects/${currentProject.id}/generate`, "POST", {
+        scene_ids: [scId],
+        gen_mode: "video",
+        use_first_frame: false,
+        force_regenerate: true,
+      });
+      pollUserJob();
     }
 
     async function moveScene(scId, direction) {

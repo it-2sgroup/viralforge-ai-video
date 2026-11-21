@@ -456,12 +456,28 @@ def cmd_plan_validate(args: argparse.Namespace) -> int:
         if ref_img and not (PROJECT_ROOT / ref_img).exists():
             errors.append(f"Cảnh #{idx:02d}: File ảnh tham chiếu `{ref_img}` không tồn tại.")
 
+        # Warn if prompt mentions pouch/bag/packaging but ref_img is sheets-only (without the real pouch packaging)
+        if "sheets_ref" in ref_img and any(w in vid_p.lower() for w in ["pouch", "bag", "túi", "packaging", "pack"]):
+            warnings.append(
+                f"Cảnh #{idx:02d}: Prompt nhắc tới túi/bao bì nhưng đang gắn `{ref_img}` (chỉ có xấp giấy, dễ làm AI tự bịa bao bì). Đề xuất đổi sang ảnh có mặt trước túi thật (`saiza_pouch_ref.png`)."
+            )
+
     ok = len(errors) == 0
     db_pid = 0
     if ok and args.sync_db:
         from viralforge import import_plan_json_to_db
-        db_pid = import_plan_json_to_db(plan_path)
         manifest_path = pdir / "project.json"
+        existing_pid = 0
+        if manifest_path.exists():
+            m = json.loads(manifest_path.read_text(encoding="utf-8"))
+            existing_pid = int(m.get("db_project_id") or 0)
+        if existing_pid > 0 and not int(data.get("project_id") or 0):
+            data["project_id"] = existing_pid
+            plan_path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+        db_pid = import_plan_json_to_db(plan_path)
+        if int(data.get("project_id") or 0) != db_pid:
+            data["project_id"] = db_pid
+            plan_path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
         if manifest_path.exists():
             m = json.loads(manifest_path.read_text(encoding="utf-8"))
             m["db_project_id"] = db_pid
@@ -622,6 +638,142 @@ def cmd_edit(args: argparse.Namespace) -> int:
     return 0
 
 
+# ==============================================================================
+# 7. `vf retry <slug> --scenes <N,M> [--ref <relpath>] [--video-prompt "..."]`
+#    Dedicated Single/Multi-Scene Packaging & Quality Retry Pipeline
+# ==============================================================================
+def cmd_retry(args: argparse.Namespace) -> int:
+    """Retry 1 or more defective scenes (e.g. hallucinated product packaging),
+    optionally updating their reference image and prompt in plan.json + DB,
+    wiping the old cached clip/first-frame/silent-backup, regenerating on Google Flow
+    with force_regenerate=True, re-muxing the existing fitted ElevenLabs v3 voiceover,
+    and re-assembling the 1.55x master video."""
+    load_dotenv_file()
+    init_db()
+    slug = args.slug.strip().lower()
+    pdir = get_project_dir(slug)
+    plan_path = pdir / "02_plan" / "plan.json"
+
+    wanted_orders = [int(x.strip()) for x in (args.scenes or "").split(",") if x.strip().isdigit()]
+    if not wanted_orders:
+        emit_output({"ok": False, "command": "retry", "summary": "Vui lòng chỉ định số thứ tự cảnh cần tạo lại qua `--scenes <N>` (VD: `--scenes 4`)."}, as_json=args.json)
+        return 1
+
+    # 1. If plan.json exists, update ref_image_relpath / video_prompt / image_prompt for the target scenes
+    pid = _ensure_synced_db_project(slug)
+    if plan_path.exists():
+        plan_data = json.loads(plan_path.read_text(encoding="utf-8"))
+        if pid > 0:
+            plan_data["project_id"] = pid
+        if args.ref or args.video_prompt or args.image_prompt:
+            for sc in plan_data.get("scenes", []):
+                if int(sc.get("scene_order") or 0) in wanted_orders:
+                    if args.ref:
+                        sc["ref_image_relpath"] = args.ref.strip()
+                    if args.video_prompt:
+                        sc["video_prompt"] = args.video_prompt.strip()
+                    if args.image_prompt:
+                        sc["image_prompt"] = args.image_prompt.strip()
+        plan_path.write_text(json.dumps(plan_data, ensure_ascii=False, indent=2), encoding="utf-8")
+        from viralforge import import_plan_json_to_db
+        pid = import_plan_json_to_db(plan_path)
+
+    conn = get_db()
+    placeholders = ",".join("?" for _ in wanted_orders)
+    rows = conn.execute(
+        f"SELECT id, scene_order, duration_sec FROM scenes WHERE project_id = ? AND scene_order IN ({placeholders}) ORDER BY scene_order ASC",
+        [pid, *wanted_orders],
+    ).fetchall()
+
+    if not rows:
+        conn.close()
+        emit_output({"ok": False, "command": "retry", "summary": f"Không tìm thấy cảnh {wanted_orders} trong dự án #{pid}."}, as_json=args.json)
+        return 1
+
+    sdir = PROJECT_ROOT / "studio_storage" / f"proj_{pid}"
+    voice_dir = sdir / "elevenlabs_voices"
+    trim_dir = sdir / "trimmed_voiced"
+    scene_ids = []
+
+    for r in rows:
+        sid, od = r["id"], r["scene_order"]
+        scene_ids.append(sid)
+        if args.ref:
+            conn.execute("UPDATE scenes SET ref_image_relpath = ? WHERE id = ?", (args.ref.strip(), sid))
+        if args.video_prompt:
+            conn.execute("UPDATE scenes SET video_prompt = ? WHERE id = ?", (args.video_prompt.strip(), sid))
+        if args.image_prompt:
+            conn.execute("UPDATE scenes SET image_prompt = ? WHERE id = ?", (args.image_prompt.strip(), sid))
+
+        # Clear old generated clip, first-frame, and cached silent clip so it cleanly regenerates
+        conn.execute("UPDATE scenes SET first_frame_relpath = '', video_clip_relpath = '', status = 'draft' WHERE id = ?", (sid,))
+        for stale in [
+            sdir / f"scene_{sid}_clip.mp4",
+            sdir / f"scene_{sid}_first_frame.jpg",
+            voice_dir / f"scene_{sid}_raw_silent.mp4",
+            trim_dir / f"voiced_scene_{od:02d}_{sid}.mp4",
+            pdir / "03_assets" / "videos" / f"scene_{od:02d}_clip.mp4",
+            pdir / "03_assets" / "images" / f"scene_{od:02d}_first_frame.jpg",
+        ]:
+            if stale.exists():
+                stale.unlink(missing_ok=True)
+
+    conn.commit()
+    conn.close()
+
+    print(f"🔄 [RETRY PIPELINE] Đang tạo lại Cảnh {wanted_orders} của Dự án #{pid} (`{slug}`) với ảnh tham chiếu chuẩn...")
+    run_project_scenes_worker(
+        user_id=1,
+        project_id=pid,
+        scene_ids=scene_ids,
+        gen_mode="video",
+        use_first_frame=False,  # Force attaching the real product reference image (`ref_image_relpath`)!
+        force_regenerate=True,
+    )
+
+    # Re-mux existing fitted ElevenLabs v3 voiceover into the newly regenerated scene clip(s) and re-assemble master video
+    from viralforge import cmd_postprod
+    spd = float(args.speed or 1.55)
+    for r in rows:
+        sid, od, dur = r["id"], r["scene_order"], float(r["duration_sec"] or 3.5)
+        new_clip = sdir / f"scene_{sid}_clip.mp4"
+        fitted_wav = voice_dir / f"scene_{od:02d}_fitted.wav"
+        raw_silent = voice_dir / f"scene_{sid}_raw_silent.mp4"
+        if new_clip.exists() and new_clip.stat().st_size > 5000:
+            shutil.copy2(new_clip, raw_silent)
+            if fitted_wav.exists():
+                voiced_clip = trim_dir / f"voiced_scene_{od:02d}_{sid}.mp4"
+                vf_str = f"setpts=PTS/{spd:.2f},scale=720:1280:force_original_aspect_ratio=decrease,pad=720:1280:(ow-iw)/2:(oh-ih)/2,fps=24"
+                subprocess.run(
+                    [
+                        "ffmpeg", "-y", "-i", str(raw_silent), "-i", str(fitted_wav),
+                        "-t", f"{dur:.2f}", "-vf", vf_str,
+                        "-map", "0:v:0", "-map", "1:a:0",
+                        "-c:v", "libx264", "-preset", "veryfast", "-crf", "21",
+                        "-c:a", "aac", "-b:a", "192k", "-ar", "44100", "-ac", "2",
+                        "-shortest", str(voiced_clip),
+                    ],
+                    capture_output=True, check=True,
+                )
+                shutil.copy2(voiced_clip, new_clip)
+
+    cmd_postprod(argparse.Namespace(project_id=pid, speed=spd))
+    _sync_storage_to_project_folder(slug, pid)
+
+    emit_output(
+        {
+            "ok": True,
+            "command": "retry",
+            "summary": f"Đã tạo lại thành công Cảnh {wanted_orders}, ghép lại giọng đọc ElevenLabs v3 và cập nhật `merged_master.mp4`!",
+            "retried_scenes": wanted_orders,
+            "new_first_frames": [str(pdir / "03_assets" / "images" / f"scene_{od:02d}_first_frame.jpg") for od in wanted_orders],
+            "merged_master_mp4": str(pdir / "04_edit" / "merged_master.mp4"),
+        },
+        as_json=args.json,
+    )
+    return 0
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="vf — Unified Agent-Driven CLI for ViralForge AI Video")
     sub = parser.add_subparsers(dest="cmd", required=True)
@@ -670,6 +822,15 @@ def main() -> None:
     p_ed.add_argument("--speed", type=float, default=1.55)
     p_ed.add_argument("--json", action="store_true")
 
+    p_rt = sub.add_parser("retry", help="Force-regenerate specific scene(s) with updated product reference image & prompt, then re-mux voice & master video")
+    p_rt.add_argument("slug", type=str)
+    p_rt.add_argument("--scenes", type=str, required=True, help="Comma-separated scene orders to retry (e.g. '4' or '3,4')")
+    p_rt.add_argument("--ref", type=str, default="", help="Optional new reference product image relpath (e.g. 'work_saiza_max_kleen_30s/saiza_pouch_ref.png')")
+    p_rt.add_argument("--video-prompt", type=str, default="", help="Optional updated video prompt")
+    p_rt.add_argument("--image-prompt", type=str, default="", help="Optional updated image prompt")
+    p_rt.add_argument("--speed", type=float, default=1.55)
+    p_rt.add_argument("--json", action="store_true")
+
     args = parser.parse_args()
     if args.cmd == "new":
         sys.exit(cmd_new(args))
@@ -687,6 +848,8 @@ def main() -> None:
         sys.exit(cmd_gen(args))
     elif args.cmd == "edit":
         sys.exit(cmd_edit(args))
+    elif args.cmd == "retry":
+        sys.exit(cmd_retry(args))
 
 
 if __name__ == "__main__":

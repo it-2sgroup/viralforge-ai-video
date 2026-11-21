@@ -118,6 +118,19 @@ python vf.py edit <slug> --speed 1.55 --json
 
 ---
 
+### 🔄 GIAI ĐOẠN 5 (Kiểm Tra Chất Lượng Thị Giác & Retry Cảnh Lỗi Bao Bì Sản Phẩm — `vf.py retry`)
+
+Sau khi tạo xong video ở Giai đoạn 3 & 4, **BẮT BUỘC** Agent dùng công cụ đọc ảnh (`read_file`) kiểm tra nhanh toàn bộ các ảnh `projects/<slug>/03_assets/images/scene_01_first_frame.jpg` .. `scene_NN_first_frame.jpg`:
+- Nếu phát hiện **bất kỳ cảnh nào bị sai lệch bao bì sản phẩm** (ví dụ: AI tự vẽ bao bì khác vì ảnh đính kèm của cảnh đó chỉ chụp phụ kiện/xấp giấy mà không có mặt trước của túi bao bì thật):
+  1. Chạy ngay lệnh **Retry Cảnh Lỗi** kèm ảnh mặt trước bao bì chuẩn (`--ref`):
+     ```powershell
+     python vf.py retry <slug> --scenes <số_thứ_tự_cảnh> --ref "work_saiza_max_kleen_30s/saiza_pouch_ref.png" --json
+     ```
+  2. Lệnh `vf.py retry` sẽ tự động: cập nhật `ref_image_relpath` trong `02_plan/plan.json` & Database, xóa sạch cache clip/ảnh cũ của cảnh đó, gọi Google Flow ULTRA (`Omni 1.2 Flash`) render lại riêng cảnh đó với ảnh bao bì thật (`use_first_frame=False, force_regenerate=True`), tự động lồng lại giọng đọc ElevenLabs v3 của cảnh đó và ghép lại file `04_edit/merged_master.mp4`!
+  3. Dùng `read_file` kiểm tra lại `scene_<NN>_first_frame.jpg` mới để xác nhận bao bì đã đúng 100%.
+
+---
+
 ## 🧹 3. Tiện Ích Sao Lưu & Dọn Sạch Google Flow Cloud
 - Kiểm tra tiến độ bất kỳ dự án nào: `python vf.py status <slug> --json`
 - Sao lưu toàn bộ media từ Google Flow về máy và xóa sạch trên `flow.google.com` (kể cả `Tệp tải lên` & `Thùng rác`): `python cleanup_flow_cloud.py`

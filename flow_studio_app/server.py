@@ -122,6 +122,7 @@ class UpdateSceneReq(BaseModel):
     on_screen_text: Optional[str] = None
     image_prompt: Optional[str] = None
     video_prompt: Optional[str] = None
+    ref_image_relpath: Optional[str] = None
 
 
 class MoveSceneReq(BaseModel):
@@ -132,6 +133,7 @@ class GenerateProjectReq(BaseModel):
     scene_ids: List[int]
     gen_mode: str = "video"  # 'image' | 'video' | 'both'
     use_first_frame: bool = True
+    force_regenerate: bool = False
 
 
 class QuickCreateReq(BaseModel):
@@ -728,12 +730,13 @@ def api_update_scene(scene_id: int, req: UpdateSceneReq, user: dict = Depends(ge
         "on_screen_text": req.on_screen_text if req.on_screen_text is not None else sc["on_screen_text"],
         "image_prompt": req.image_prompt if req.image_prompt is not None else sc["image_prompt"],
         "video_prompt": req.video_prompt if req.video_prompt is not None else sc["video_prompt"],
+        "ref_image_relpath": req.ref_image_relpath if req.ref_image_relpath is not None else sc["ref_image_relpath"],
     }
     conn.execute(
         """UPDATE scenes
            SET phase_label = ?, duration_sec = ?, framing = ?, camera_move = ?,
                transition_type = ?, description_vi = ?, voiceover_vi = ?,
-               on_screen_text = ?, image_prompt = ?, video_prompt = ?, updated_at = ?
+               on_screen_text = ?, image_prompt = ?, video_prompt = ?, ref_image_relpath = ?, updated_at = ?
            WHERE id = ?""",
         (*fields.values(), time.time(), scene_id),
     )
@@ -831,7 +834,7 @@ def api_generate_project_scenes(project_id: int, req: GenerateProjectReq, user: 
 
     t = threading.Thread(
         target=run_project_scenes_worker,
-        args=(user["id"], project_id, req.scene_ids, req.gen_mode, req.use_first_frame),
+        args=(user["id"], project_id, req.scene_ids, req.gen_mode, req.use_first_frame, req.force_regenerate),
         daemon=True,
     )
     t.start()
