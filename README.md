@@ -1,4 +1,4 @@
-# AI Video Pipeline
+# ViralForge AI Video
 
 Luồng tạo video ngắn bằng AI (TikTok Shop / Reels) từ ý tưởng đến video hoàn chỉnh:
 
