@@ -3,28 +3,30 @@ __pycache__/
 .venv/
 venv/
 .env
-# bí mật & dữ liệu cục bộ
+
+# Bí mật & dữ liệu cục bộ
 flow_cookies.txt
 *.db
-# media sinh ra khi chạy
+
+# Toàn bộ dự án & dữ liệu video test sinh ra khi sử dụng (chỉ giữ trên máy, KHÔNG đẩy lên Git)
+projects/
+work_*/
+reference/
+links.txt
 downloads/
+input_videos/
 studio_storage/
 SAVED_GOOGLE_FLOW_MEDIA/
-projects/*/03_assets/images/
-projects/*/03_assets/videos/
-projects/*/03_assets/voice/
-projects/*/04_edit/clips/
-work_*/
-# ...ngoại trừ dữ liệu mẫu (chỉ text + ảnh tham chiếu)
-!work_saiza_max_kleen_30s/
-!work_papacart_fb_reel/
 _trimmed_temp/
 debug/
+
+# File media
 *.mp4
 *.mp3
 *.wav
-# submodule/clone riêng
+
+# Submodule / clone riêng
 short-video-kit/
 
-# cấu hình cục bộ của agent
+# Cấu hình cục bộ của agent
 .claude/settings.local.json
