@@ -403,6 +403,9 @@
             <button class="btn-outline" style="width:100%; justify-content:center;" onclick="assembleProjectMaster()">
               🎞️ Ghép & Tăng Tốc Video Hoàn Chỉnh
             </button>
+            <button class="btn-success" style="width:100%; justify-content:center; background:linear-gradient(135deg,#8b5cf6,#ec4899);" onclick="generateElevenLabsVoice()">
+              🎙️ 3. Tạo Giọng Đọc Biểu Cảm ElevenLabs v3 & Ghép Video
+            </button>
           </div>
           <div style="display:flex; align-items:center; justify-content:space-between; margin-top:10px; font-size:12px; color:var(--muted);">
             <label for="speedMultiplierInput">⚡ Tốc độ phát Video AI:</label>
@@ -1088,6 +1091,12 @@
       const spd = parseFloat(document.getElementById("speedMultiplierInput").value || "1.55");
       await apiCall(`/api/projects/${currentProject.id}/assemble`, "POST", { speed_multiplier: spd });
       await loadSelectedProject();
+    }
+
+    async function generateElevenLabsVoice() {
+      if (!currentProject) return;
+      await apiCall(`/api/projects/${currentProject.id}/elevenlabs-voice`, "POST", {});
+      pollUserJob();
     }
 
     async function uploadProjectAsset(input) {

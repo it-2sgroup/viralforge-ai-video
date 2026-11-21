@@ -27,6 +27,7 @@ from .flow_worker import (
     get_active_flow_account_for_user,
     get_user_tracker,
     run_cleanup_flow_cloud_worker,
+    run_elevenlabs_voice_worker,
     run_project_scenes_worker,
     run_quick_playground_worker,
 )
@@ -446,9 +447,10 @@ def api_create_project(req: CreateProjectReq, user: dict = Depends(get_current_u
 
     default_refs = []
     for cand_ref in (
-        "work_saiza_max_kleen_30s/saiza_ref_2_dissolve.jpg",
         "work_saiza_max_kleen_30s/saiza_pouch_ref.png",
         "work_saiza_max_kleen_30s/saiza_sheets_ref.png",
+        "reference/saiza_ref_2_dissolve.jpg",
+        "work_saiza_max_kleen_30s/saiza_ref_2_dissolve.jpg",
         "work_saiza_max_kleen_30s/saiza_max_kleen_product_ref.jpg",
     ):
         if (PROJECT_ROOT / cand_ref).exists():
@@ -840,12 +842,33 @@ class AssembleReq(BaseModel):
     speed_multiplier: Optional[float] = None
 
 
+class ElevenLabsVoiceReq(BaseModel):
+    api_key: Optional[str] = ""
+    voice_id: Optional[str] = ""
+
+
 @app.post("/api/projects/{project_id}/assemble")
 def api_assemble_project(project_id: int, req: Optional[AssembleReq] = None, user: dict = Depends(get_current_user)):
     tracker = get_user_tracker(user["id"])
     spd = req.speed_multiplier if req and req.speed_multiplier else None
     rel = assemble_project_video(project_id, tracker=tracker, speed_override=spd)
     return {"ok": bool(rel), "merged_video_url": f"/media/{rel}?t={int(time.time())}" if rel else None}
+
+
+@app.post("/api/projects/{project_id}/elevenlabs-voice")
+def api_generate_elevenlabs_voice(project_id: int, req: Optional[ElevenLabsVoiceReq] = None, user: dict = Depends(get_current_user)):
+    tracker = get_user_tracker(user["id"])
+    if tracker.status == "running":
+        raise HTTPException(status_code=409, detail="Đang có tiến trình đang chạy. Vui lòng đợi hoàn tất!")
+    api_k = (req.api_key if req else "") or ""
+    v_id = (req.voice_id if req else "") or ""
+    t = threading.Thread(
+        target=run_elevenlabs_voice_worker,
+        args=(user["id"], project_id, api_k, v_id),
+        daemon=True,
+    )
+    t.start()
+    return {"ok": True, "started": True}
 
 
 @app.get("/api/job-status")

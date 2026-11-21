@@ -159,6 +159,18 @@ def build_dynamic_scenes(
     cameras = ["push 1.00>1.12", "pull 1.10>1.00", "pan right 6%", "push 1.02>1.14", "pan left 6%"]
     transitions = ["pushCut", "slide left", "zoomThrough", "fade", "slide right"]
     framings = ["CLOSE-UP / MACRO", "MEDIUM / POV", "WIDE / ESTABLISHING", "CLOSE-UP / DETAIL"]
+    expressive_tags = [
+        "[excited gasp] [exclaims]",
+        "[chuckles] [excitedly]",
+        "[cheerfully] [chuckles]",
+        "[excited gasp] [exclaims]",
+        "[cheerfully] [chuckles]",
+        "[sighs] [exclaims]",
+        "[giggles] [excitedly]",
+        "[exclaims] [chuckles]",
+        "[laughs] [shouting]",
+    ]
+    consistency_lock = f"[CONSISTENCY LOCK: Same character ({char}); same environment ({env}); same product ({prod})] "
 
     scenes: List[dict] = []
 
@@ -176,13 +188,14 @@ def build_dynamic_scenes(
             cam = cameras[i % len(cameras)]
             trans = "–" if i == 0 else transitions[i % len(transitions)]
             frm = framings[i % len(framings)]
+            vo_tagged = line_vi if ("[" in line_vi and "]" in line_vi) else f"{expressive_tags[i % len(expressive_tags)]} {line_vi}"
 
             img_p = (
-                f"{frm} shot in {env}: {line_vi}. Featuring {prod} and {char}. "
+                f"{consistency_lock}{frm} shot in {env}: {line_vi}. Featuring {prod} and {char}. "
                 f"Visual style: {cam_style}, photorealistic lighting and textures."
             )
             vid_p = (
-                f"Camera performs {cam} in {aspect_ratio} format. Action in scene: {line_vi}. "
+                f"{consistency_lock}Camera performs {cam} in {aspect_ratio} format. Action in scene: {line_vi}. "
                 f"Smooth realistic physical motion, consistent lighting in {env}, duration {avg_dur:.1f}s."
             )
             scenes.append({
@@ -193,7 +206,7 @@ def build_dynamic_scenes(
                 "camera_move": cam,
                 "transition_type": trans,
                 "description_vi": line_vi,
-                "voiceover_vi": line_vi,
+                "voiceover_vi": vo_tagged,
                 "on_screen_text": f"CẢNH {s_num:02d} · {topic.upper()[:24]}",
                 "image_prompt": img_p,
                 "video_prompt": vid_p,
@@ -364,6 +377,9 @@ def build_dynamic_scenes(
 
         phase, frm, cam, desc_vi, vo_vi, ost, img_p, vid_p = bp
         trans = "–" if i == 0 else transitions[i % len(transitions)]
+        vo_tagged = vo_vi if ("[" in vo_vi and "]" in vo_vi) else f"{expressive_tags[i % len(expressive_tags)]} {vo_vi}"
+        img_locked = img_p if img_p.startswith("[CONSISTENCY LOCK:") else f"{consistency_lock}{img_p}"
+        vid_locked = vid_p if vid_p.startswith("[CONSISTENCY LOCK:") else f"{consistency_lock}{vid_p}"
 
         scenes.append({
             "scene_order": s_num,
@@ -373,10 +389,10 @@ def build_dynamic_scenes(
             "camera_move": cam,
             "transition_type": trans,
             "description_vi": desc_vi,
-            "voiceover_vi": vo_vi,
+            "voiceover_vi": vo_tagged,
             "on_screen_text": ost,
-            "image_prompt": img_p,
-            "video_prompt": f"{vid_p} Target duration: {avg_dur:.1f}s.",
+            "image_prompt": img_locked,
+            "video_prompt": f"{vid_locked} Target duration: {avg_dur:.1f}s.",
         })
 
     return scenes

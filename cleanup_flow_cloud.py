@@ -13,8 +13,15 @@ from playwright.async_api import async_playwright
 if sys.platform == "win32":
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
-PROJECT_URL = "https://flow.google.com/u/0/project/YOUR_PROJECT_ID"
-CLOUD_BACKUP_DIR = Path(__file__).resolve().parent / "SAVED_GOOGLE_FLOW_MEDIA" / "Tat_Ca_Tu_Google_Flow_Cloud"
+PROJECT_ROOT = Path(__file__).resolve().parent
+sys.path.insert(0, str(PROJECT_ROOT))
+from flow_studio_app.database import load_dotenv_file
+load_dotenv_file()
+
+PROJECT_URL = os.environ.get("FLOW_PROJECT_URL") or "https://flow.google.com/u/0/project/YOUR_PROJECT_ID"
+if "YOUR_PROJECT_ID" in PROJECT_URL:
+    PROJECT_URL = "https://flow.google.com/"
+CLOUD_BACKUP_DIR = PROJECT_ROOT / "SAVED_GOOGLE_FLOW_MEDIA" / "Tat_Ca_Tu_Google_Flow_Cloud"
 CLOUD_BACKUP_DIR.mkdir(parents=True, exist_ok=True)
 
 

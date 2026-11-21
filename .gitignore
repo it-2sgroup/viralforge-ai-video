@@ -20,3 +20,6 @@ debug/
 *.mp3
 # submodule/clone riêng
 short-video-kit/
+
+# cấu hình cục bộ của agent
+.claude/settings.local.json
