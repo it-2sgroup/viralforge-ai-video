@@ -1,0 +1,28 @@
+#!/usr/bin/env python3
+"""Launcher for FLOW ULTRA STUDIO v2.0 (FastAPI + SQLite Multi-User AI Video Platform)."""
+from __future__ import annotations
+
+import argparse
+import uvicorn
+from flow_studio_app.database import init_db
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Khởi chạy FLOW ULTRA STUDIO v2.0 (FastAPI + SQLite Multi-User).")
+    parser.add_argument("--host", type=str, default="127.0.0.1", help="Host address (default: 127.0.0.1)")
+    parser.add_argument("--port", type=int, default=8765, help="Port number (default: 8765)")
+    args = parser.parse_args()
+
+    init_db()
+    print("=" * 78)
+    print("🚀 FLOW ULTRA STUDIO v2.0 (MULTI-USER · MULTI-GENRE · SQLITE + FASTAPI)")
+    print(f"🌐 Truy cập hệ thống tại: http://{args.host}:{args.port}")
+    print("👤 Tài khoản mặc định  : admin / admin123 | editor1 / 123456 | creator2 / 123456")
+    print("=" * 78)
+
+    uvicorn.run("flow_studio_app.server:app", host=args.host, port=args.port, log_level="info")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

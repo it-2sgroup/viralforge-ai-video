@@ -1,0 +1,1 @@
+# Dán cookie tài khoản Google Flow (https://labs.google/fx/tools/flow) vào file flow_cookies.txt (đã được .gitignore)

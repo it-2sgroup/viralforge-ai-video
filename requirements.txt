@@ -1,0 +1,9 @@
+fastapi
+uvicorn
+pydantic
+requests
+playwright
+numpy
+opencv-python
+# Phân tích video tham chiếu (STT) - xem thêm short-video-kit/requirements.txt
+faster-whisper==1.2.1

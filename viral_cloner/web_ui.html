@@ -1,0 +1,872 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Viral Cloner × Google Flow ULTRA Studio</title>
+  <style>
+    :root {
+      --bg: #0b0f17;
+      --panel: #131a27;
+      --panel-2: #1a2334;
+      --border: #263249;
+      --accent: #38bdf8;
+      --accent-2: #6366f1;
+      --success: #22c55e;
+      --warning: #f59e0b;
+      --danger: #ef4444;
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+    }
+    /* Header */
+    header {
+      background: rgba(19, 26, 39, 0.95);
+      border-bottom: 1px solid var(--border);
+      padding: 14px 24px;
+      position: sticky;
+      top: 0;
+      z-index: 100;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      backdrop-filter: blur(8px);
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    .brand-badge {
+      background: linear-gradient(135deg, #38bdf8, #6366f1);
+      color: #fff;
+      font-weight: 800;
+      padding: 6px 12px;
+      border-radius: 8px;
+      font-size: 14px;
+      letter-spacing: 0.5px;
+    }
+    .brand h1 {
+      font-size: 18px;
+      font-weight: 700;
+    }
+    .status-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      background: rgba(34, 197, 94, 0.12);
+      border: 1px solid rgba(34, 197, 94, 0.35);
+      color: #4ade80;
+      padding: 6px 14px;
+      border-radius: 999px;
+      font-size: 13px;
+      font-weight: 600;
+    }
+    .status-pill.warn {
+      background: rgba(245, 158, 11, 0.12);
+      border-color: rgba(245, 158, 11, 0.35);
+      color: #fbbf24;
+    }
+    .header-actions {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    select, input, textarea {
+      background: var(--bg);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 8px 12px;
+      font-size: 13px;
+      font-family: inherit;
+    }
+    select:focus, input:focus, textarea:focus {
+      outline: none;
+      border-color: var(--accent);
+    }
+    button {
+      cursor: pointer;
+      border: none;
+      border-radius: 8px;
+      padding: 8px 14px;
+      font-size: 13px;
+      font-weight: 600;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      transition: all 0.15s ease;
+    }
+    button:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+    }
+    .btn-primary {
+      background: linear-gradient(135deg, #0ea5e9, #4f46e5);
+      color: #fff;
+    }
+    .btn-primary:hover:not(:disabled) { filter: brightness(1.12); }
+    .btn-success {
+      background: linear-gradient(135deg, #16a34a, #059669);
+      color: #fff;
+    }
+    .btn-success:hover:not(:disabled) { filter: brightness(1.12); }
+    .btn-warning {
+      background: linear-gradient(135deg, #d97706, #ea580c);
+      color: #fff;
+    }
+    .btn-outline {
+      background: var(--panel-2);
+      color: var(--text);
+      border: 1px solid var(--border);
+    }
+    .btn-outline:hover:not(:disabled) {
+      border-color: var(--accent);
+      color: var(--accent);
+    }
+
+    /* Layout */
+    .container {
+      max-width: 1600px;
+      margin: 0 auto;
+      padding: 20px 24px;
+      display: grid;
+      grid-template-columns: 370px 1fr;
+      gap: 22px;
+    }
+    @media (max-width: 1150px) {
+      .container { grid-template-columns: 1fr; }
+    }
+
+    /* Sidebar */
+    .sidebar {
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+    }
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 16px;
+    }
+    .card h2 {
+      font-size: 15px;
+      margin-bottom: 12px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      color: #e2e8f0;
+    }
+    .batch-grid {
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
+    }
+    .batch-grid button {
+      width: 100%;
+      justify-content: center;
+      padding: 10px 14px;
+    }
+
+    /* Console Log */
+    .console-box {
+      background: #070a10;
+      border: 1px solid #1e293b;
+      border-radius: 8px;
+      padding: 10px 12px;
+      height: 220px;
+      overflow-y: auto;
+      font-family: 'Cascadia Code', Consolas, monospace;
+      font-size: 12px;
+      color: #38bdf8;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .progress-bar-wrap {
+      background: #1e293b;
+      height: 8px;
+      border-radius: 999px;
+      overflow: hidden;
+      margin: 10px 0 6px;
+    }
+    .progress-bar-fill {
+      background: linear-gradient(90deg, #38bdf8, #22c55e);
+      height: 100%;
+      width: 0%;
+      transition: width 0.3s ease;
+    }
+    .ref-thumbs {
+      display: flex;
+      gap: 10px;
+      flex-wrap: wrap;
+      margin-top: 8px;
+    }
+    .ref-thumbs img {
+      width: 90px;
+      height: 90px;
+      object-fit: cover;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+    }
+
+    /* Main Storyboard Grid */
+    .main-area {
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+    }
+    .pack-banner {
+      background: linear-gradient(135deg, rgba(14,165,233,0.12), rgba(99,102,241,0.12));
+      border: 1px solid rgba(56, 189, 248, 0.3);
+      border-radius: 12px;
+      padding: 16px 20px;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+    }
+    .pack-banner h2 {
+      font-size: 18px;
+      color: #fff;
+    }
+    .pack-stats {
+      display: flex;
+      gap: 14px;
+      font-size: 13px;
+      color: var(--muted);
+      margin-top: 4px;
+    }
+    .pack-stats span strong { color: var(--accent); }
+
+    .shots-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(560px, 1fr));
+      gap: 18px;
+    }
+    @media (max-width: 700px) {
+      .shots-grid { grid-template-columns: 1fr; }
+    }
+    .shot-card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      transition: border-color 0.2s;
+    }
+    .shot-card.ready-video {
+      border-color: rgba(34, 197, 94, 0.45);
+    }
+    .shot-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 10px;
+    }
+    .shot-title {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .shot-num {
+      background: var(--accent-2);
+      color: #fff;
+      font-weight: 800;
+      padding: 3px 10px;
+      border-radius: 6px;
+      font-size: 13px;
+    }
+    .phase-badge {
+      background: rgba(56, 189, 248, 0.15);
+      color: var(--accent);
+      border: 1px solid rgba(56, 189, 248, 0.3);
+      padding: 2px 9px;
+      border-radius: 6px;
+      font-size: 11px;
+      font-weight: 700;
+    }
+    .shot-time {
+      font-size: 12px;
+      color: var(--muted);
+      font-family: monospace;
+    }
+
+    /* Media Pair inside Shot Card */
+    .media-pair {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+    }
+    .media-box {
+      background: #080c14;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 8px;
+    }
+    .media-box-title {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--muted);
+      width: 100%;
+      display: flex;
+      justify-content: space-between;
+    }
+    .media-frame {
+      width: 100%;
+      aspect-ratio: 9 / 16;
+      max-height: 290px;
+      background: #0d131f;
+      border-radius: 8px;
+      overflow: hidden;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      position: relative;
+    }
+    .media-frame img, .media-frame video {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+    .empty-media {
+      color: #475569;
+      font-size: 12px;
+      text-align: center;
+      padding: 16px;
+    }
+
+    /* Prompt Editors */
+    .field-group {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .field-group label {
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 0.4px;
+    }
+    .field-group textarea {
+      resize: vertical;
+      min-height: 60px;
+      font-size: 12px;
+      line-height: 1.45;
+    }
+    .shot-footer {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      padding-top: 4px;
+    }
+
+    /* Modals */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.75);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      z-index: 200;
+      padding: 20px;
+    }
+    .modal-backdrop.open { display: flex; }
+    .modal {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      max-width: 680px;
+      width: 100%;
+      padding: 22px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .modal h3 { font-size: 17px; }
+  </style>
+</head>
+<body>
+
+  <header>
+    <div class="brand">
+      <span class="brand-badge">FLOW ULTRA STUDIO</span>
+      <div>
+        <h1>Hệ Thống Nghiên Cứu Viral & Tạo Video AI Tự Động (0đ API)</h1>
+      </div>
+    </div>
+
+    <div id="cookieStatusPill" class="status-pill">
+      🟢 Đang kiểm tra kết nối Google Flow...
+    </div>
+
+    <div class="header-actions">
+      <select id="packSelector" onchange="onSelectPack()"></select>
+      <button class="btn-outline" onclick="openNewCampaignModal()">➕ Chiến Dịch / Giải Phẫu Mới</button>
+      <button class="btn-outline" onclick="openCookieModal()">🔑 Cấu Hình Cookie Flow</button>
+    </div>
+  </header>
+
+  <div class="container">
+    <!-- Left Sidebar -->
+    <aside class="sidebar">
+      <div class="card">
+        <h2>⚡ Điều Khiển Tự Động Hàng Loạt</h2>
+        <div class="batch-grid">
+          <button class="btn-warning" onclick="triggerBatch('image')">
+            🍌 1. Tạo Toàn Bộ Ảnh First-Frame (0 Tín Dụng)
+          </button>
+          <button class="btn-primary" onclick="triggerBatch('video')">
+            🎬 2. Tạo Toàn Bộ Video AI Trên Flow (Veo 9:16)
+          </button>
+          <button class="btn-success" onclick="triggerBatch('both')">
+            🚀 Chạy Khép Kín: Tạo Ảnh + Tạo Video Toàn Bộ
+          </button>
+          <button class="btn-outline" onclick="triggerAssemblePreview()">
+            🎞️ Ghép Nhanh Các Clip Đã Có Thành Video Preview
+          </button>
+        </div>
+        <div style="margin-top: 10px; font-size: 12px; color: var(--muted);">
+          <label style="display:flex; align-items:center; gap:6px; cursor:pointer;">
+            <input type="checkbox" id="useFirstFrameCheckbox" checked />
+            Ưu tiên đính kèm ảnh First-Frame khi tạo Video
+          </label>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>
+          <span>📟 Tiến Trình Google Flow Live</span>
+          <span id="jobStatusBadge" style="font-size:12px; color:var(--accent);">IDLE</span>
+        </h2>
+        <div class="progress-bar-wrap">
+          <div id="jobProgressBar" class="progress-bar-fill"></div>
+        </div>
+        <div id="consoleBox" class="console-box">
+          <div>[Hệ thống] Sẵn sàng điều khiển tài khoản Google Flow ULTRA.</div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>📺 Video Xem Trước Đã Ghép (Preview)</h2>
+        <div class="media-frame" style="max-height: 360px;">
+          <video id="mergedPreviewPlayer" controls loop style="display:none;"></video>
+          <div id="mergedEmptyNote" class="empty-media">
+            Bấm "Ghép Nhanh Các Clip Đã Có" để xem thử video nối liền các cảnh.
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>📦 Ảnh Gốc Sản Phẩm Tham Chiếu</h2>
+        <div id="refImagesBox" class="ref-thumbs"></div>
+        <div style="margin-top:10px;">
+          <label style="font-size:11px; color:var(--muted); font-weight:700;">KỊCH BẢN VOICEOVER TOÀN BÀI:</label>
+          <textarea id="fullVoiceoverBox" readonly style="width:100%; height:95px; margin-top:4px; font-size:12px;"></textarea>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Main Storyboard Area -->
+    <main class="main-area">
+      <div class="pack-banner">
+        <div>
+          <h2 id="packTitle">Đang tải hồ sơ kịch bản...</h2>
+          <div class="pack-stats">
+            <span>Mô-típ: <strong id="statMotif">-</strong></span>
+            <span>Thời lượng chuẩn: <strong id="statDuration">-</strong></span>
+            <span>Số cảnh: <strong id="statShots">-</strong></span>
+            <span>Đã có Video: <strong id="statCompletedClips">0/0</strong></span>
+          </div>
+        </div>
+        <div style="display:flex; gap:8px;">
+          <button class="btn-outline" onclick="refreshPack()">🔄 Làm mới trạng thái file</button>
+        </div>
+      </div>
+
+      <div id="shotsGrid" class="shots-grid"></div>
+    </main>
+  </div>
+
+  <!-- Modal 1: Cookie & Flow URL Settings -->
+  <div id="cookieModal" class="modal-backdrop">
+    <div class="modal">
+      <h3>🔑 Cấu Hình Cookie & Dự Án Google Flow ULTRA</h3>
+      <div class="field-group">
+        <label>Link Dự Án Google Flow (Flow Project URL):</label>
+        <input type="text" id="flowProjectUrlInput" placeholder="https://flow.google.com/u/3/project/..." />
+      </div>
+      <div class="field-group">
+        <label>Chế độ hiển thị trình duyệt tự động:</label>
+        <select id="flowHeadlessSelect">
+          <option value="true">Chạy ngầm (Headless - Không bật cửa sổ Chrome làm phiền)</option>
+          <option value="false">Hiển thị trực tiếp cửa sổ Chrome khi Google Flow đang bấm tạo</option>
+        </select>
+      </div>
+      <div class="field-group">
+        <label>Dán Cookie (JSON từ Cookie-Editor hoặc Header String):</label>
+        <textarea id="cookieTextInput" style="height: 180px; font-family: monospace;" placeholder="Dán JSON xuất từ Cookie-Editor trên trang flow.google.com vào đây..."></textarea>
+      </div>
+      <div style="display:flex; justify-content:flex-end; gap:10px;">
+        <button class="btn-outline" onclick="closeModal('cookieModal')">Đóng</button>
+        <button class="btn-primary" onclick="saveCookiesAndConfig()">💾 Lưu & Kiểm Tra Kết Nối</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal 2: Create New Campaign / Deconstruct Viral Video -->
+  <div id="campaignModal" class="modal-backdrop">
+    <div class="modal">
+      <h3>➕ Tạo Chiến Dịch Sản Phẩm Mới & Giải Phẫu Video Viral</h3>
+      <div class="field-group">
+        <label>Tên sản phẩm / Ý tưởng (VD: Miếng lau sàn hòa tan SAIZA MAX-KLEEN ULTRA):</label>
+        <input type="text" id="newIdeaInput" value="Miếng lau sàn hòa tan SAIZA MAX-KLEEN ULTRA" />
+      </div>
+      <div class="field-group">
+        <label>Điểm mạnh USP sản phẩm (Cách nhau bằng dấu chấm phẩy ; - để trống sẽ tự động sinh):</label>
+        <input type="text" id="newUspInput" placeholder="1 tờ tự tan trong 3 giây; Hương nước hoa dễ chịu; Túi 30 tờ tiết kiệm..." />
+      </div>
+      <div class="field-group">
+        <label>Link Video Viral mẫu cần tải về & giải phẫu nhịp cắt (Facebook Reel / TikTok / Shorts - tùy chọn):</label>
+        <input type="text" id="newViralUrlInput" placeholder="https://www.facebook.com/share/r/... hoặc https://www.tiktok.com/..." />
+      </div>
+      <div style="display:flex; justify-content:flex-end; gap:10px;">
+        <button class="btn-outline" onclick="closeModal('campaignModal')">Hủy</button>
+        <button class="btn-success" onclick="createNewCampaign()">🚀 Phân Tích & Tạo Bộ Kịch Bản</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    let allPacks = [];
+    let currentWorkDir = "work_saiza_max_kleen_30s";
+    let currentMotifId = "extreme-stain-transformation";
+    let currentPackData = null;
+
+    async function apiGet(path) {
+      const r = await fetch(path);
+      return await r.json();
+    }
+
+    async function apiPost(path, body) {
+      const r = await fetch(path, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body || {})
+      });
+      return await r.json();
+    }
+
+    async function initStudio() {
+      await checkCookieStatus();
+      await loadPacksList();
+      setInterval(pollJobState, 2500);
+    }
+
+    async function checkCookieStatus() {
+      const res = await apiGet("/api/cookie-status");
+      const pill = document.getElementById("cookieStatusPill");
+      if (res.ok) {
+        pill.className = "status-pill";
+        pill.innerText = `🟢 Google Flow ULTRA (${res.cookie_count} cookies) · Nano Banana 2.1 (0đ) + Veo 9:16`;
+      } else {
+        pill.className = "status-pill warn";
+        pill.innerText = `⚠️ Chưa cấu hình Cookie Flow (${res.error || "Bấm Cấu Hình Cookie"})`;
+      }
+      if (res.config) {
+        document.getElementById("flowProjectUrlInput").value = res.config.flow_project_url || "";
+        document.getElementById("flowHeadlessSelect").value = String(res.config.headless !== false);
+      }
+    }
+
+    async function loadPacksList() {
+      const res = await apiGet("/api/packs");
+      allPacks = res.packs || [];
+      const sel = document.getElementById("packSelector");
+      sel.innerHTML = "";
+      allPacks.forEach(p => {
+        const opt = document.createElement("option");
+        opt.value = `${p.work_dir}:::${p.motif_id}`;
+        opt.innerText = `[${p.work_dir}] ${p.motif_name_vi.slice(0, 58)} (${p.shot_count} cảnh - ${p.target_duration}s)`;
+        if (p.work_dir === currentWorkDir && p.motif_id === currentMotifId) {
+          opt.selected = true;
+        }
+        sel.appendChild(opt);
+      });
+      if (allPacks.length > 0 && !sel.value) {
+        sel.selectedIndex = 0;
+      }
+      await onSelectPack();
+    }
+
+    async function onSelectPack() {
+      const val = document.getElementById("packSelector").value;
+      if (!val) return;
+      const parts = val.split(":::");
+      currentWorkDir = parts[0];
+      currentMotifId = parts[1];
+      await refreshPack();
+    }
+
+    async function refreshPack() {
+      const res = await apiGet(`/api/pack-detail?work_dir=${encodeURIComponent(currentWorkDir)}&motif_id=${encodeURIComponent(currentMotifId)}`);
+      if (!res.ok || !res.pack) return;
+      currentPackData = res.pack;
+      renderPack(currentPackData);
+    }
+
+    function renderPack(pack) {
+      document.getElementById("packTitle").innerText = `${pack.product_name_vi} — ${pack.motif_name_vi}`;
+      document.getElementById("statMotif").innerText = pack.motif_id;
+      document.getElementById("statDuration").innerText = `${pack.target_duration} giây`;
+      const shots = pack.shots || [];
+      document.getElementById("statShots").innerText = `${shots.length} cảnh`;
+      const doneClips = shots.filter(s => s.video_clip_url).length;
+      document.getElementById("statCompletedClips").innerText = `${doneClips}/${shots.length} clip`;
+      document.getElementById("fullVoiceoverBox").value = pack.full_voiceover_vi || "";
+
+      // Reference images
+      const refBox = document.getElementById("refImagesBox");
+      refBox.innerHTML = "";
+      (pack.ref_images || []).forEach(url => {
+        const img = document.createElement("img");
+        img.src = url;
+        img.title = "Ảnh sản phẩm tham chiếu";
+        refBox.appendChild(img);
+      });
+
+      // Merged preview player
+      const player = document.getElementById("mergedPreviewPlayer");
+      const emptyNote = document.getElementById("mergedEmptyNote");
+      if (pack.merged_video_url) {
+        player.src = pack.merged_video_url;
+        player.style.display = "block";
+        emptyNote.style.display = "none";
+      } else {
+        player.style.display = "none";
+        emptyNote.style.display = "block";
+      }
+
+      // Render Shot Cards
+      const grid = document.getElementById("shotsGrid");
+      grid.innerHTML = "";
+      shots.forEach(s => {
+        const sNum = s.shot_number;
+        const card = document.createElement("div");
+        card.className = "shot-card" + (s.video_clip_url ? " ready-video" : "");
+
+        const imgHtml = s.first_frame_url
+          ? `<img src="${s.first_frame_url}" alt="Shot ${sNum} First Frame" />`
+          : `<div class="empty-media">Chưa có ảnh First-Frame<br/>(Tạo miễn phí 0 tín dụng với Nano Banana 2.1)</div>`;
+
+        const vidHtml = s.video_clip_url
+          ? `<video src="${s.video_clip_url}" controls loop preload="metadata"></video>`
+          : `<div class="empty-media">Chưa có clip shot_${String(sNum).padStart(2, '0')}.mp4<br/>Bấm "Tạo Video Flow" bên dưới</div>`;
+
+        card.innerHTML = `
+          <div class="shot-header">
+            <div class="shot-title">
+              <span class="shot-num">SHOT #${String(sNum).padStart(2, '0')}</span>
+              <span class="phase-badge">${s.phase}</span>
+              <span style="font-size:12px; color:var(--muted);">${s.framing}</span>
+            </div>
+            <div class="shot-time">${s.start.toFixed(2)}s → ${s.end.toFixed(2)}s (${s.duration.toFixed(2)}s) · ${s.camera}</div>
+          </div>
+
+          <div style="font-size:13px; color:#cbd5e1;">
+            <strong>Mô tả cảnh:</strong> ${s.scene_description_vi}
+          </div>
+
+          <div class="media-pair">
+            <div class="media-box">
+              <div class="media-box-title">
+                <span>🖼️ ẢNH FIRST-FRAME (9:16)</span>
+                <span style="color:#4ade80;">0 tín dụng</span>
+              </div>
+              <div class="media-frame">${imgHtml}</div>
+              <button class="btn-warning" style="width:100%; justify-content:center;" onclick="generateSingleShot(${sNum}, 'image')">
+                🍌 Tạo Ảnh Trên Flow
+              </button>
+            </div>
+
+            <div class="media-box">
+              <div class="media-box-title">
+                <span>🎬 VIDEO AI (shot_${String(sNum).padStart(2, '0')}.mp4)</span>
+                <span style="color:var(--accent);">${s.video_size_kb ? s.video_size_kb + ' KB' : 'Veo 9:16'}</span>
+              </div>
+              <div class="media-frame">${vidHtml}</div>
+              <button class="btn-primary" style="width:100%; justify-content:center;" onclick="generateSingleShot(${sNum}, 'video')">
+                🎥 Tạo Video Trên Flow
+              </button>
+            </div>
+          </div>
+
+          <div class="field-group">
+            <label>🎙️ Lời thoại Voiceover (${s.word_count} từ) & 🔤 Chữ trên màn hình:</label>
+            <input type="text" id="vo_${sNum}" value="${escapeAttr(s.voiceover_vi)}" />
+            <input type="text" id="ost_${sNum}" value="${escapeAttr(s.on_screen_text_vi)}" style="margin-top:4px;" />
+          </div>
+
+          <div class="field-group">
+            <label>🖼️ Image Prompt (Nano Banana 2.1 - 9:16):</label>
+            <textarea id="imgp_${sNum}">${escapeHtml(s.image_prompt_en)}</textarea>
+          </div>
+
+          <div class="field-group">
+            <label>🎥 Video Motion Prompt (Google Flow Veo - 9:16):</label>
+            <textarea id="vidp_${sNum}">${escapeHtml(s.video_motion_prompt_en)}</textarea>
+          </div>
+
+          <div class="shot-footer">
+            <button class="btn-outline" onclick="saveShotEdits(${sNum})">💾 Lưu chỉnh sửa cảnh #${sNum}</button>
+            <button class="btn-success" onclick="generateSingleShot(${sNum}, 'both')">⚡ Tạo Ảnh + Video Cảnh #${sNum}</button>
+          </div>
+        `;
+        grid.appendChild(card);
+      });
+    }
+
+    function escapeHtml(str) {
+      return (str || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+    }
+    function escapeAttr(str) {
+      return (str || "").replace(/&/g, "&amp;").replace(/"/g, "&quot;");
+    }
+
+    async function saveShotEdits(shotNum) {
+      const body = {
+        work_dir: currentWorkDir,
+        motif_id: currentMotifId,
+        shot_number: shotNum,
+        voiceover_vi: document.getElementById(`vo_${shotNum}`).value,
+        on_screen_text_vi: document.getElementById(`ost_${shotNum}`).value,
+        image_prompt_en: document.getElementById(`imgp_${shotNum}`).value,
+        video_motion_prompt_en: document.getElementById(`vidp_${shotNum}`).value,
+      };
+      const res = await apiPost("/api/update-shot", body);
+      if (res.ok) {
+        await refreshPack();
+      }
+    }
+
+    async function generateSingleShot(shotNum, mode) {
+      await saveShotEdits(shotNum);
+      const useFF = document.getElementById("useFirstFrameCheckbox").checked;
+      await apiPost("/api/run-flow", {
+        work_dir: currentWorkDir,
+        motif_id: currentMotifId,
+        shot_numbers: [shotNum],
+        gen_mode: mode,
+        use_first_frame: useFF
+      });
+      pollJobState();
+    }
+
+    async function triggerBatch(mode) {
+      if (!currentPackData) return;
+      const allNums = (currentPackData.shots || []).map(s => s.shot_number);
+      const useFF = document.getElementById("useFirstFrameCheckbox").checked;
+      await apiPost("/api/run-flow", {
+        work_dir: currentWorkDir,
+        motif_id: currentMotifId,
+        shot_numbers: allNums,
+        gen_mode: mode,
+        use_first_frame: useFF
+      });
+      pollJobState();
+    }
+
+    async function triggerAssemblePreview() {
+      const res = await apiPost("/api/assemble-preview", {
+        work_dir: currentWorkDir,
+        motif_id: currentMotifId
+      });
+      await refreshPack();
+    }
+
+    let lastJobStatus = "idle";
+    async function pollJobState() {
+      try {
+        const st = await apiGet("/api/job-status");
+        const badge = document.getElementById("jobStatusBadge");
+        badge.innerText = (st.status || "idle").toUpperCase();
+        const pct = st.total_steps > 0 ? Math.min(100, Math.round((st.completed_steps / st.total_steps) * 100)) : 0;
+        document.getElementById("jobProgressBar").style.width = (st.status === "running" ? Math.max(10, pct) : pct) + "%";
+
+        const box = document.getElementById("consoleBox");
+        if (st.logs && st.logs.length > 0) {
+          box.innerHTML = st.logs.map(l => `<div>${escapeHtml(l)}</div>`).join("");
+          box.scrollTop = box.scrollHeight;
+        }
+
+        if (lastJobStatus === "running" && st.status !== "running") {
+          await refreshPack();
+        }
+        lastJobStatus = st.status;
+      } catch (e) {}
+    }
+
+    function openCookieModal() {
+      document.getElementById("cookieModal").classList.add("open");
+    }
+    function openNewCampaignModal() {
+      document.getElementById("campaignModal").classList.add("open");
+    }
+    function closeModal(id) {
+      document.getElementById(id).classList.remove("open");
+    }
+
+    async function saveCookiesAndConfig() {
+      const rawCookies = document.getElementById("cookieTextInput").value.trim();
+      const projUrl = document.getElementById("flowProjectUrlInput").value.trim();
+      const headless = document.getElementById("flowHeadlessSelect").value === "true";
+      const res = await apiPost("/api/save-cookies", {
+        cookies_text: rawCookies,
+        flow_project_url: projUrl,
+        headless: headless
+      });
+      closeModal("cookieModal");
+      await checkCookieStatus();
+    }
+
+    async function createNewCampaign() {
+      const idea = document.getElementById("newIdeaInput").value.trim();
+      const usps = document.getElementById("newUspInput").value.trim();
+      const url = document.getElementById("newViralUrlInput").value.trim();
+      closeModal("campaignModal");
+      const res = await apiPost("/api/create-campaign", {
+        idea: idea,
+        usps: usps,
+        viral_url: url
+      });
+      if (res.ok) {
+        currentWorkDir = res.work_dir;
+        await loadPacksList();
+      }
+    }
+
+    window.addEventListener("DOMContentLoaded", initStudio);
+  </script>
+</body>
+</html>

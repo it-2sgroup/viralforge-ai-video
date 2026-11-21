@@ -1,0 +1,889 @@
+"""FastAPI Multi-User Server for Google Flow AI Video Production Platform."""
+from __future__ import annotations
+
+import json
+import shutil
+import threading
+import time
+from pathlib import Path
+from typing import List, Optional
+
+from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, Request, UploadFile
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
+from pydantic import BaseModel
+
+from .database import (
+    MEDIA_STORAGE_DIR,
+    PROJECT_ROOT,
+    create_session,
+    get_db,
+    get_user_by_token,
+    hash_password,
+    init_db,
+    verify_password,
+)
+from .flow_worker import (
+    assemble_project_video,
+    get_active_flow_account_for_user,
+    get_user_tracker,
+    run_cleanup_flow_cloud_worker,
+    run_project_scenes_worker,
+    run_quick_playground_worker,
+)
+from .genre_templates import VIDEO_GENRES, build_default_style_bible, build_dynamic_scenes
+from viral_cloner.flow_generator import parse_cookies_any_format
+from viral_cloner.harvester import collect_videos_from_inputs
+from viral_cloner.deconstructor import deconstruct_single_video
+
+
+app = FastAPI(title="Google Flow ULTRA Multi-User AI Video Studio", version="2.0.0")
+TEMPLATE_PATH = Path(__file__).resolve().parent / "templates" / "app.html"
+
+
+@app.on_event("startup")
+def on_startup() -> None:
+    init_db()
+
+
+def get_current_user(authorization: Optional[str] = Header(None)) -> dict:
+    token = ""
+    if authorization and authorization.startswith("Bearer "):
+        token = authorization[7:].strip()
+    user = get_user_by_token(token)
+    if not user:
+        raise HTTPException(status_code=401, detail="Vui lòng đăng nhập để tiếp tục.")
+    return user
+
+
+# --- Pydantic Schemas ---
+class LoginReq(BaseModel):
+    username: str
+    password: str
+
+
+class RegisterReq(BaseModel):
+    username: str
+    display_name: str
+    password: str
+    role: str = "member"
+
+
+class FlowAccountReq(BaseModel):
+    id: Optional[int] = None
+    label: str
+    project_url: str
+    cookies_raw: str
+    is_shared: bool = True
+    headless: bool = True
+
+
+class CreateProjectReq(BaseModel):
+    title: str
+    video_genre: str = "viral-url-clone"
+    aspect_ratio: str = "9:16"
+    scene_count: int = 9
+    target_duration: float = 37.5
+    speed_multiplier: float = 1.55
+    topic_or_product: str = ""
+    custom_script: str = ""
+    viral_url: str = ""
+
+
+class UpdateProjectReq(BaseModel):
+    title: Optional[str] = None
+    aspect_ratio: Optional[str] = None
+    speed_multiplier: Optional[float] = None
+    topic_or_product: Optional[str] = None
+    style_bible: Optional[dict] = None
+
+
+class AddSceneReq(BaseModel):
+    after_order: Optional[int] = None
+    phase_label: str = "SCENE"
+    duration_sec: float = 3.0
+    framing: str = "MEDIUM / POV"
+    camera_move: str = "push 1.00>1.10"
+    description_vi: str = ""
+    voiceover_vi: str = ""
+    on_screen_text: str = ""
+    image_prompt: str = ""
+    video_prompt: str = ""
+
+
+class UpdateSceneReq(BaseModel):
+    phase_label: Optional[str] = None
+    duration_sec: Optional[float] = None
+    framing: Optional[str] = None
+    camera_move: Optional[str] = None
+    transition_type: Optional[str] = None
+    description_vi: Optional[str] = None
+    voiceover_vi: Optional[str] = None
+    on_screen_text: Optional[str] = None
+    image_prompt: Optional[str] = None
+    video_prompt: Optional[str] = None
+
+
+class MoveSceneReq(BaseModel):
+    direction: str  # 'up' | 'down'
+
+
+class GenerateProjectReq(BaseModel):
+    scene_ids: List[int]
+    gen_mode: str = "video"  # 'image' | 'video' | 'both'
+    use_first_frame: bool = True
+
+
+class QuickCreateReq(BaseModel):
+    media_type: str = "video"  # 'image' | 'video'
+    aspect_ratio: str = "9:16"
+    prompt: str
+
+
+# --- Frontend SPA Route ---
+@app.get("/", response_class=HTMLResponse)
+def serve_spa() -> HTMLResponse:
+    return HTMLResponse(TEMPLATE_PATH.read_text(encoding="utf-8"))
+
+
+# --- Media File Serving ---
+@app.get("/media/{file_path:path}")
+def serve_media(file_path: str):
+    target = (PROJECT_ROOT / file_path).resolve()
+    if not str(target).startswith(str(PROJECT_ROOT.resolve())) or not target.is_file():
+        raise HTTPException(status_code=404, detail="Media file not found")
+    return FileResponse(str(target))
+
+
+# --- Auth & Multi-User Endpoints ---
+@app.post("/api/auth/login")
+def api_login(req: LoginReq):
+    conn = get_db()
+    row = conn.execute("SELECT * FROM users WHERE username = ?", (req.username.strip(),)).fetchone()
+    conn.close()
+    if not row or not verify_password(req.password, row["password_hash"], row["salt"]):
+        raise HTTPException(status_code=401, detail="Sai tên đăng nhập hoặc mật khẩu!")
+    token = create_session(row["id"])
+    return {
+        "ok": True,
+        "token": token,
+        "user": {
+            "id": row["id"],
+            "username": row["username"],
+            "display_name": row["display_name"],
+            "role": row["role"],
+        },
+    }
+
+
+@app.post("/api/auth/register")
+def api_register(req: RegisterReq):
+    uname = req.username.strip().lower()
+    if len(uname) < 3 or len(req.password) < 4:
+        raise HTTPException(status_code=400, detail="Tên đăng nhập >= 3 ký tự và mật khẩu >= 4 ký tự.")
+    conn = get_db()
+    exists = conn.execute("SELECT id FROM users WHERE username = ?", (uname,)).fetchone()
+    if exists:
+        conn.close()
+        raise HTTPException(status_code=400, detail="Tên đăng nhập này đã tồn tại!")
+    ph, salt = hash_password(req.password)
+    now = time.time()
+    cur = conn.execute(
+        "INSERT INTO users (username, display_name, role, password_hash, salt, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+        (uname, req.display_name.strip() or uname, req.role if req.role in ("admin", "member") else "member", ph, salt, now),
+    )
+    uid = cur.lastrowid
+    conn.commit()
+    conn.close()
+    token = create_session(uid)
+    return {
+        "ok": True,
+        "token": token,
+        "user": {"id": uid, "username": uname, "display_name": req.display_name or uname, "role": req.role},
+    }
+
+
+@app.get("/api/auth/me")
+def api_me(user: dict = Depends(get_current_user)):
+    acc = get_active_flow_account_for_user(user["id"])
+    return {
+        "ok": True,
+        "user": user,
+        "flow_account": {
+            "id": acc["id"],
+            "label": acc["label"],
+            "project_url": acc["project_url"],
+            "cookie_count": acc["cookie_count"],
+            "is_shared": bool(acc["is_shared"]),
+            "headless": bool(acc["headless"]),
+        } if acc else None,
+    }
+
+
+@app.get("/api/users")
+def api_list_users(user: dict = Depends(get_current_user)):
+    conn = get_db()
+    rows = conn.execute(
+        """SELECT u.id, u.username, u.display_name, u.role, u.created_at,
+                  (SELECT COUNT(*) FROM projects p WHERE p.user_id = u.id) AS project_count
+           FROM users u ORDER BY u.id ASC"""
+    ).fetchall()
+    conn.close()
+    return {"ok": True, "users": [dict(r) for r in rows]}
+
+
+@app.post("/api/users")
+def api_create_user(req: RegisterReq, user: dict = Depends(get_current_user)):
+    return api_register(req)
+
+
+@app.delete("/api/users/{target_uid}")
+def api_delete_user(target_uid: int, user: dict = Depends(get_current_user)):
+    if user["role"] != "admin" and user["id"] != target_uid:
+        raise HTTPException(status_code=403, detail="Chỉ Admin mới có quyền xóa tài khoản khác.")
+    if target_uid == 1:
+        raise HTTPException(status_code=400, detail="Không thể xóa tài khoản Admin gốc.")
+    conn = get_db()
+    conn.execute("DELETE FROM users WHERE id = ?", (target_uid,))
+    conn.commit()
+    conn.close()
+    return {"ok": True}
+
+
+# --- Google Flow Accounts Pool Endpoints ---
+@app.get("/api/flow-accounts")
+def api_list_flow_accounts(user: dict = Depends(get_current_user)):
+    conn = get_db()
+    rows = conn.execute(
+        """SELECT f.id, f.owner_user_id, f.label, f.project_url, f.cookie_count,
+                  f.is_shared, f.headless, f.status, f.updated_at, u.display_name AS owner_name
+           FROM flow_accounts f JOIN users u ON f.owner_user_id = u.id
+           WHERE f.owner_user_id = ? OR f.is_shared = 1
+           ORDER BY f.id ASC""",
+        (user["id"],),
+    ).fetchall()
+    conn.close()
+    return {"ok": True, "accounts": [dict(r) for r in rows]}
+
+
+@app.post("/api/flow-accounts")
+def api_save_flow_account(req: FlowAccountReq, user: dict = Depends(get_current_user)):
+    conn = get_db()
+    now = time.time()
+    raw_cookies = req.cookies_raw.strip()
+
+    if req.id:
+        existing = conn.execute("SELECT * FROM flow_accounts WHERE id = ?", (req.id,)).fetchone()
+        if not existing:
+            conn.close()
+            raise HTTPException(status_code=404, detail="Không tìm thấy tài khoản Flow.")
+        if not raw_cookies:
+            raw_cookies = existing["cookies_raw"]
+        _, pw = parse_cookies_any_format(raw_cookies)
+        conn.execute(
+            """UPDATE flow_accounts
+               SET label = ?, project_url = ?, cookies_raw = ?, cookie_count = ?,
+                   is_shared = ?, headless = ?, status = ?, updated_at = ?
+               WHERE id = ?""",
+            (
+                req.label.strip(),
+                req.project_url.strip(),
+                raw_cookies,
+                len(pw),
+                1 if req.is_shared else 0,
+                1 if req.headless else 0,
+                "active" if len(pw) > 0 else "empty",
+                now,
+                req.id,
+            ),
+        )
+    else:
+        _, pw = parse_cookies_any_format(raw_cookies)
+        conn.execute(
+            """INSERT INTO flow_accounts
+               (owner_user_id, label, project_url, cookies_raw, cookie_count, is_shared, headless, status, updated_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            (
+                user["id"],
+                req.label.strip() or f"Google Flow ULTRA ({user['display_name']})",
+                req.project_url.strip() or "https://flow.google.com",
+                raw_cookies,
+                len(pw),
+                1 if req.is_shared else 0,
+                1 if req.headless else 0,
+                "active" if len(pw) > 0 else "empty",
+                now,
+            ),
+        )
+    if raw_cookies:
+        (PROJECT_ROOT / "flow_cookies.txt").write_text(raw_cookies + "\n", encoding="utf-8")
+    conn.commit()
+    conn.close()
+    return {"ok": True}
+
+
+@app.post("/api/flow-accounts/cleanup-cloud")
+def api_cleanup_flow_cloud(user: dict = Depends(get_current_user)):
+    tracker = get_user_tracker(user["id"])
+    if tracker.status == "running":
+        raise HTTPException(status_code=409, detail="Đang có tiến trình Google Flow đang chạy. Vui lòng đợi!")
+    t = threading.Thread(target=run_cleanup_flow_cloud_worker, args=(user["id"],), daemon=True)
+    t.start()
+    return {"ok": True, "started": True}
+
+
+# --- Genres & Dynamic Projects Endpoints ---
+@app.get("/api/genres")
+def api_get_genres():
+    return {"ok": True, "genres": VIDEO_GENRES}
+
+
+@app.get("/api/projects")
+def api_list_projects(scope: str = "all", user: dict = Depends(get_current_user)):
+    conn = get_db()
+    if scope == "mine":
+        rows = conn.execute(
+            """SELECT p.*, u.display_name AS author_name,
+                      (SELECT COUNT(*) FROM scenes s WHERE s.project_id = p.id) AS scene_count,
+                      (SELECT COUNT(*) FROM scenes s WHERE s.project_id = p.id AND s.video_clip_relpath != '') AS done_clips
+               FROM projects p JOIN users u ON p.user_id = u.id
+               WHERE p.user_id = ? ORDER BY p.updated_at DESC""",
+            (user["id"],),
+        ).fetchall()
+    else:
+        rows = conn.execute(
+            """SELECT p.*, u.display_name AS author_name,
+                      (SELECT COUNT(*) FROM scenes s WHERE s.project_id = p.id) AS scene_count,
+                      (SELECT COUNT(*) FROM scenes s WHERE s.project_id = p.id AND s.video_clip_relpath != '') AS done_clips
+               FROM projects p JOIN users u ON p.user_id = u.id
+               ORDER BY p.updated_at DESC"""
+        ).fetchall()
+    conn.close()
+    return {"ok": True, "projects": [dict(r) for r in rows]}
+
+
+@app.post("/api/projects")
+def api_create_project(req: CreateProjectReq, user: dict = Depends(get_current_user)):
+    now = time.time()
+    title = req.title.strip() or req.topic_or_product.strip() or "Dự Án Video Mới"
+    topic = req.topic_or_product.strip() or title
+    genre = req.video_genre or "freeform-script"
+    ar = req.aspect_ratio or "9:16"
+    bible = build_default_style_bible(topic, genre, ar)
+
+    tracker = get_user_tracker(user["id"])
+
+    # If the user passed 1 or more viral video URLs (TikTok / Facebook Reel / Shorts), download & extract keyframes!
+    dynamic_scenes = []
+    raw_urls = [u.strip() for u in (req.viral_url or "").replace("\n", " ").split(" ") if u.strip().startswith("http")]
+    if raw_urls:
+        url_str = raw_urls[0]
+        tracker.start(f"Tải & Giải phẫu Khung Hình Khóa (Keyframes) từ {len(raw_urls)} link video...", total_steps=3)
+        dl_dir = MEDIA_STORAGE_DIR / f"viral_refs_{int(now)}"
+        cands = collect_videos_from_inputs(urls=raw_urls, download_dir=dl_dir, top_k=len(raw_urls))
+        if cands:
+            tracker.log(f"✅ Đã tải video mẫu ({cands[0].duration_sec}s). Đang giải phẫu khung hình & Whisper STT...")
+            dec = deconstruct_single_video(cands[0], out_dir=dl_dir, whisper_lang="auto")
+            merged = []
+            for s in dec.shots:
+                sd = s.to_dict()
+                if merged and (sd["duration"] < 1.2 or merged[-1]["duration"] < 1.2) and (sd["end"] - merged[-1]["start"] <= 5.5):
+                    merged[-1]["end"] = sd["end"]
+                    merged[-1]["duration"] = round(merged[-1]["end"] - merged[-1]["start"], 2)
+                    if sd["spoken_text"]:
+                        merged[-1]["spoken_text"] = (merged[-1]["spoken_text"] + " " + sd["spoken_text"]).strip()
+                    continue
+                merged.append(sd)
+
+            # Extract high-res Keyframe image for every merged scene via ffmpeg
+            import subprocess
+            kf_dir = dl_dir / "keyframes"
+            kf_dir.mkdir(parents=True, exist_ok=True)
+            src_mp4 = Path(cands[0].file_path)
+
+            built = build_dynamic_scenes(
+                topic=topic,
+                genre="product-demo",
+                aspect_ratio=ar,
+                scene_count=len(merged),
+                target_duration=req.target_duration or 37.5,
+                style_bible=bible,
+            )
+            scale_factor = (req.target_duration or 37.5) / max(dec.duration, 1.0)
+            for idx, (m_shot, b_sc) in enumerate(zip(merged, built), 1):
+                mid_t = round((float(m_shot["start"]) + float(m_shot["end"])) / 2.0, 2)
+                kf_path = kf_dir / f"kf_scene_{idx:02d}.jpg"
+                try:
+                    subprocess.run(
+                        ["ffmpeg", "-y", "-ss", str(mid_t), "-i", str(src_mp4), "-frames:v", "1", "-q:v", "2", str(kf_path)],
+                        capture_output=True, check=True, timeout=15,
+                    )
+                    if kf_path.exists():
+                        b_sc["ref_keyframe_relpath"] = kf_path.relative_to(PROJECT_ROOT).as_posix()
+                except Exception:
+                    b_sc["ref_keyframe_relpath"] = ""
+
+                b_sc["duration_sec"] = round(max(2.5, min(6.0, float(m_shot["duration"]) * scale_factor)), 2)
+                b_sc["camera_move"] = m_shot.get("svk_camera") or b_sc["camera_move"]
+                b_sc["framing"] = m_shot.get("framing_scale") or b_sc["framing"]
+                if m_shot.get("spoken_text"):
+                    b_sc["description_vi"] = f"[Khung mẫu {m_shot['start']:.1f}s-{m_shot['end']:.1f}s] {b_sc['description_vi']} | Thoại gốc: \"{m_shot['spoken_text']}\""
+            dynamic_scenes = built
+            tracker.finish(True, f"🎉 Đã trích xuất {len(dynamic_scenes)} Khung Hình Khóa (Keyframes) & Prompt AI!")
+
+    if not dynamic_scenes:
+        dynamic_scenes = build_dynamic_scenes(
+            topic=topic,
+            genre=genre,
+            aspect_ratio=ar,
+            scene_count=req.scene_count,
+            target_duration=req.target_duration,
+            custom_script=req.custom_script,
+            style_bible=bible,
+        )
+
+    total_dur = round(sum(float(s["duration_sec"]) for s in dynamic_scenes), 2)
+    spd = max(0.5, min(2.5, float(req.speed_multiplier or 1.55)))
+
+    default_refs = []
+    for cand_ref in (
+        "work_saiza_max_kleen_30s/saiza_ref_2_dissolve.jpg",
+        "work_saiza_max_kleen_30s/saiza_pouch_ref.png",
+        "work_saiza_max_kleen_30s/saiza_sheets_ref.png",
+        "work_saiza_max_kleen_30s/saiza_max_kleen_product_ref.jpg",
+    ):
+        if (PROJECT_ROOT / cand_ref).exists():
+            default_refs.append(cand_ref)
+
+    conn = get_db()
+    cur = conn.cursor()
+    cur.execute(
+        """INSERT INTO projects
+           (user_id, title, video_genre, aspect_ratio, target_duration, topic_or_product,
+            style_bible_json, reference_assets_json, merged_video_relpath, speed_multiplier, ref_video_url, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, '', ?, ?, ?, ?)""",
+        (
+            user["id"],
+            title,
+            genre,
+            ar,
+            total_dur,
+            topic,
+            json.dumps(bible, ensure_ascii=False),
+            json.dumps(default_refs, ensure_ascii=False),
+            spd,
+            req.viral_url.strip() if req.viral_url else "",
+            now,
+            now,
+        ),
+    )
+    proj_id = cur.lastrowid
+
+    for s in dynamic_scenes:
+        ref_img_rel = s.get("ref_image_relpath") or (default_refs[0] if default_refs else "")
+        cur.execute(
+            """INSERT INTO scenes
+               (project_id, scene_order, phase_label, duration_sec, framing, camera_move,
+                transition_type, description_vi, voiceover_vi, on_screen_text,
+                image_prompt, video_prompt, ref_image_relpath, ref_keyframe_relpath, first_frame_relpath,
+                video_clip_relpath, status, updated_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', '', 'draft', ?)""",
+            (
+                proj_id,
+                s["scene_order"],
+                s["phase_label"],
+                s["duration_sec"],
+                s["framing"],
+                s["camera_move"],
+                s["transition_type"],
+                s["description_vi"],
+                s["voiceover_vi"],
+                s["on_screen_text"],
+                s["image_prompt"],
+                s["video_prompt"],
+                ref_img_rel,
+                s.get("ref_keyframe_relpath", ""),
+                now,
+            ),
+        )
+    conn.commit()
+    conn.close()
+    return {"ok": True, "project_id": proj_id}
+
+
+@app.get("/api/projects/{project_id}")
+def api_get_project_detail(project_id: int, user: dict = Depends(get_current_user)):
+    conn = get_db()
+    proj = conn.execute(
+        """SELECT p.*, u.display_name AS author_name
+           FROM projects p JOIN users u ON p.user_id = u.id WHERE p.id = ?""",
+        (project_id,),
+    ).fetchone()
+    if not proj:
+        conn.close()
+        raise HTTPException(status_code=404, detail="Không tìm thấy dự án.")
+
+    scenes_rows = conn.execute(
+        "SELECT * FROM scenes WHERE project_id = ? ORDER BY scene_order ASC, id ASC",
+        (project_id,),
+    ).fetchall()
+    conn.close()
+
+    p_dict = dict(proj)
+    p_dict["style_bible"] = json.loads(p_dict.get("style_bible_json") or "{}")
+    ref_list = json.loads(p_dict.get("reference_assets_json") or "[]")
+    p_dict["reference_assets"] = [f"/media/{r}" for r in ref_list if (PROJECT_ROOT / r).exists()]
+
+    merged_rel = p_dict.get("merged_video_relpath") or ""
+    if merged_rel and (PROJECT_ROOT / merged_rel).exists():
+        mtime = int((PROJECT_ROOT / merged_rel).stat().st_mtime)
+        p_dict["merged_video_url"] = f"/media/{merged_rel}?t={mtime}"
+    else:
+        p_dict["merged_video_url"] = None
+
+    scenes_out = []
+    t_cursor = 0.0
+    for idx, r in enumerate(scenes_rows, 1):
+        sc = dict(r)
+        dur = round(float(sc["duration_sec"] or 3.0), 2)
+        sc["scene_order"] = idx
+        sc["start_time"] = round(t_cursor, 2)
+        sc["end_time"] = round(t_cursor + dur, 2)
+        t_cursor += dur
+
+        ff = sc.get("first_frame_relpath") or ""
+        if ff and (PROJECT_ROOT / ff).exists():
+            mt = int((PROJECT_ROOT / ff).stat().st_mtime)
+            sc["first_frame_url"] = f"/media/{ff}?t={mt}"
+        else:
+            sc["first_frame_url"] = None
+
+        rk = sc.get("ref_keyframe_relpath") or ""
+        if rk and (PROJECT_ROOT / rk).exists():
+            sc["ref_keyframe_url"] = f"/media/{rk}"
+        else:
+            sc["ref_keyframe_url"] = None
+
+        ri = sc.get("ref_image_relpath") or ""
+        if ri and (PROJECT_ROOT / ri).exists():
+            sc["ref_image_url"] = f"/media/{ri}"
+        else:
+            sc["ref_image_url"] = None
+
+        vc = sc.get("video_clip_relpath") or ""
+        if vc and (PROJECT_ROOT / vc).exists():
+            vp = PROJECT_ROOT / vc
+            mt = int(vp.stat().st_mtime)
+            sc["video_clip_url"] = f"/media/{vc}?t={mt}"
+            sc["video_size_kb"] = round(vp.stat().st_size / 1024, 1)
+        else:
+            sc["video_clip_url"] = None
+            sc["video_size_kb"] = 0
+
+        scenes_out.append(sc)
+
+    p_dict["target_duration"] = round(t_cursor, 2)
+    p_dict["scenes"] = scenes_out
+    p_dict["full_voiceover"] = " ".join(s["voiceover_vi"] for s in scenes_out if s.get("voiceover_vi"))
+    return {"ok": True, "project": p_dict}
+
+
+@app.put("/api/projects/{project_id}")
+def api_update_project(project_id: int, req: UpdateProjectReq, user: dict = Depends(get_current_user)):
+    conn = get_db()
+    proj = conn.execute("SELECT * FROM projects WHERE id = ?", (project_id,)).fetchone()
+    if not proj:
+        conn.close()
+        raise HTTPException(status_code=404, detail="Không tìm thấy dự án.")
+
+    p_dict = dict(proj)
+    title = req.title.strip() if req.title else proj["title"]
+    ar = req.aspect_ratio if req.aspect_ratio else proj["aspect_ratio"]
+    spd = float(req.speed_multiplier) if req.speed_multiplier is not None else float(p_dict.get("speed_multiplier") or 1.55)
+    topic = req.topic_or_product.strip() if req.topic_or_product is not None else proj["topic_or_product"]
+    bible_str = json.dumps(req.style_bible, ensure_ascii=False) if req.style_bible is not None else proj["style_bible_json"]
+
+    conn.execute(
+        "UPDATE projects SET title = ?, aspect_ratio = ?, speed_multiplier = ?, topic_or_product = ?, style_bible_json = ?, updated_at = ? WHERE id = ?",
+        (title, ar, spd, topic, bible_str, time.time(), project_id),
+    )
+    conn.commit()
+    conn.close()
+    return {"ok": True}
+
+
+@app.delete("/api/projects/{project_id}")
+def api_delete_project(project_id: int, user: dict = Depends(get_current_user)):
+    conn = get_db()
+    conn.execute("DELETE FROM projects WHERE id = ?", (project_id,))
+    conn.commit()
+    conn.close()
+    return {"ok": True}
+
+
+@app.post("/api/projects/{project_id}/upload-asset")
+def api_upload_project_asset(project_id: int, file: UploadFile = File(...), user: dict = Depends(get_current_user)):
+    conn = get_db()
+    proj = conn.execute("SELECT * FROM projects WHERE id = ?", (project_id,)).fetchone()
+    if not proj:
+        conn.close()
+        raise HTTPException(status_code=404, detail="Không tìm thấy dự án.")
+
+    proj_dir = MEDIA_STORAGE_DIR / f"proj_{project_id}" / "assets"
+    proj_dir.mkdir(parents=True, exist_ok=True)
+    safe_name = f"ref_{int(time.time())}_{Path(file.filename or 'asset.png').name}"
+    dest = proj_dir / safe_name
+    with open(dest, "wb") as f:
+        shutil.copyfileobj(file.file, f)
+
+    rel = dest.relative_to(PROJECT_ROOT).as_posix()
+    assets = json.loads(proj["reference_assets_json"] or "[]")
+    assets.insert(0, rel)
+    conn.execute(
+        "UPDATE projects SET reference_assets_json = ?, updated_at = ? WHERE id = ?",
+        (json.dumps(assets, ensure_ascii=False), time.time(), project_id),
+    )
+    conn.commit()
+    conn.close()
+    return {"ok": True, "url": f"/media/{rel}"}
+
+
+# --- Dynamic Scene CRUD Endpoints (Add, Edit, Reorder, Duplicate, Delete) ---
+def _renumber_project_scenes(conn, project_id: int) -> None:
+    rows = conn.execute(
+        "SELECT id, duration_sec FROM scenes WHERE project_id = ? ORDER BY scene_order ASC, id ASC",
+        (project_id,),
+    ).fetchall()
+    total_dur = 0.0
+    for idx, r in enumerate(rows, 1):
+        conn.execute("UPDATE scenes SET scene_order = ? WHERE id = ?", (idx, r["id"]))
+        total_dur += float(r["duration_sec"] or 3.0)
+    conn.execute("UPDATE projects SET target_duration = ?, updated_at = ? WHERE id = ?", (round(total_dur, 2), time.time(), project_id))
+
+
+@app.post("/api/projects/{project_id}/scenes")
+def api_add_scene(project_id: int, req: AddSceneReq, user: dict = Depends(get_current_user)):
+    conn = get_db()
+    proj = conn.execute("SELECT * FROM projects WHERE id = ?", (project_id,)).fetchone()
+    if not proj:
+        conn.close()
+        raise HTTPException(status_code=404, detail="Không tìm thấy dự án.")
+
+    bible = json.loads(proj["style_bible_json"] or "{}")
+    prod = bible.get("product_anchor", proj["topic_or_product"])
+    env = bible.get("environment_anchor", "bright modern interior")
+    cam_style = bible.get("camera_style", f"{proj['aspect_ratio']} video")
+
+    max_order_row = conn.execute("SELECT COALESCE(MAX(scene_order), 0) AS m FROM scenes WHERE project_id = ?", (project_id,)).fetchone()
+    new_order = (max_order_row["m"] or 0) + 1
+
+    desc = req.description_vi.strip() or f"Cảnh quay mới #{new_order} cho {proj['topic_or_product']}"
+    img_p = req.image_prompt.strip() or f"{req.framing} shot in {env}: {desc}. Featuring {prod}. Style: {cam_style}"
+    vid_p = req.video_prompt.strip() or f"Camera performs {req.camera_move} in {proj['aspect_ratio']} format. Action: {desc}. Duration {req.duration_sec:.1f}s."
+
+    conn.execute(
+        """INSERT INTO scenes
+           (project_id, scene_order, phase_label, duration_sec, framing, camera_move,
+            transition_type, description_vi, voiceover_vi, on_screen_text,
+            image_prompt, video_prompt, status, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, 'pushCut', ?, ?, ?, ?, ?, 'draft', ?)""",
+        (
+            project_id,
+            new_order,
+            req.phase_label or f"SCENE-{new_order:02d}",
+            req.duration_sec,
+            req.framing,
+            req.camera_move,
+            desc,
+            req.voiceover_vi.strip(),
+            req.on_screen_text.strip(),
+            img_p,
+            vid_p,
+            time.time(),
+        ),
+    )
+    _renumber_project_scenes(conn, project_id)
+    conn.commit()
+    conn.close()
+    return {"ok": True}
+
+
+@app.put("/api/scenes/{scene_id}")
+def api_update_scene(scene_id: int, req: UpdateSceneReq, user: dict = Depends(get_current_user)):
+    conn = get_db()
+    sc = conn.execute("SELECT * FROM scenes WHERE id = ?", (scene_id,)).fetchone()
+    if not sc:
+        conn.close()
+        raise HTTPException(status_code=404, detail="Không tìm thấy cảnh.")
+
+    fields = {
+        "phase_label": req.phase_label if req.phase_label is not None else sc["phase_label"],
+        "duration_sec": float(req.duration_sec) if req.duration_sec is not None else sc["duration_sec"],
+        "framing": req.framing if req.framing is not None else sc["framing"],
+        "camera_move": req.camera_move if req.camera_move is not None else sc["camera_move"],
+        "transition_type": req.transition_type if req.transition_type is not None else sc["transition_type"],
+        "description_vi": req.description_vi if req.description_vi is not None else sc["description_vi"],
+        "voiceover_vi": req.voiceover_vi if req.voiceover_vi is not None else sc["voiceover_vi"],
+        "on_screen_text": req.on_screen_text if req.on_screen_text is not None else sc["on_screen_text"],
+        "image_prompt": req.image_prompt if req.image_prompt is not None else sc["image_prompt"],
+        "video_prompt": req.video_prompt if req.video_prompt is not None else sc["video_prompt"],
+    }
+    conn.execute(
+        """UPDATE scenes
+           SET phase_label = ?, duration_sec = ?, framing = ?, camera_move = ?,
+               transition_type = ?, description_vi = ?, voiceover_vi = ?,
+               on_screen_text = ?, image_prompt = ?, video_prompt = ?, updated_at = ?
+           WHERE id = ?""",
+        (*fields.values(), time.time(), scene_id),
+    )
+    _renumber_project_scenes(conn, sc["project_id"])
+    conn.commit()
+    conn.close()
+    return {"ok": True}
+
+
+@app.post("/api/scenes/{scene_id}/move")
+def api_move_scene(scene_id: int, req: MoveSceneReq, user: dict = Depends(get_current_user)):
+    conn = get_db()
+    sc = conn.execute("SELECT * FROM scenes WHERE id = ?", (scene_id,)).fetchone()
+    if not sc:
+        conn.close()
+        raise HTTPException(status_code=404, detail="Không tìm thấy cảnh.")
+
+    pid = sc["project_id"]
+    cur_order = sc["scene_order"]
+    target_order = cur_order - 1 if req.direction == "up" else cur_order + 1
+
+    neighbor = conn.execute(
+        "SELECT id, scene_order FROM scenes WHERE project_id = ? AND scene_order = ?",
+        (pid, target_order),
+    ).fetchone()
+    if neighbor:
+        conn.execute("UPDATE scenes SET scene_order = ? WHERE id = ?", (target_order, scene_id))
+        conn.execute("UPDATE scenes SET scene_order = ? WHERE id = ?", (cur_order, neighbor["id"]))
+        _renumber_project_scenes(conn, pid)
+        conn.commit()
+    conn.close()
+    return {"ok": True}
+
+
+@app.post("/api/scenes/{scene_id}/duplicate")
+def api_duplicate_scene(scene_id: int, user: dict = Depends(get_current_user)):
+    conn = get_db()
+    sc = conn.execute("SELECT * FROM scenes WHERE id = ?", (scene_id,)).fetchone()
+    if not sc:
+        conn.close()
+        raise HTTPException(status_code=404, detail="Không tìm thấy cảnh.")
+
+    conn.execute(
+        """INSERT INTO scenes
+           (project_id, scene_order, phase_label, duration_sec, framing, camera_move,
+            transition_type, description_vi, voiceover_vi, on_screen_text,
+            image_prompt, video_prompt, ref_image_relpath, first_frame_relpath,
+            video_clip_relpath, status, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', 'draft', ?)""",
+        (
+            sc["project_id"],
+            sc["scene_order"] + 1,
+            sc["phase_label"] + "-COPY",
+            sc["duration_sec"],
+            sc["framing"],
+            sc["camera_move"],
+            sc["transition_type"],
+            sc["description_vi"],
+            sc["voiceover_vi"],
+            sc["on_screen_text"],
+            sc["image_prompt"],
+            sc["video_prompt"],
+            sc["ref_image_relpath"],
+            sc["first_frame_relpath"],
+            time.time(),
+        ),
+    )
+    _renumber_project_scenes(conn, sc["project_id"])
+    conn.commit()
+    conn.close()
+    return {"ok": True}
+
+
+@app.delete("/api/scenes/{scene_id}")
+def api_delete_scene(scene_id: int, user: dict = Depends(get_current_user)):
+    conn = get_db()
+    sc = conn.execute("SELECT * FROM scenes WHERE id = ?", (scene_id,)).fetchone()
+    if not sc:
+        conn.close()
+        raise HTTPException(status_code=404, detail="Không tìm thấy cảnh.")
+    pid = sc["project_id"]
+    conn.execute("DELETE FROM scenes WHERE id = ?", (scene_id,))
+    _renumber_project_scenes(conn, pid)
+    conn.commit()
+    conn.close()
+    return {"ok": True}
+
+
+# --- Google Flow Generation & Assembly Endpoints ---
+@app.post("/api/projects/{project_id}/generate")
+def api_generate_project_scenes(project_id: int, req: GenerateProjectReq, user: dict = Depends(get_current_user)):
+    tracker = get_user_tracker(user["id"])
+    if tracker.status == "running":
+        raise HTTPException(status_code=409, detail="Đang có tiến trình Google Flow đang chạy. Vui lòng đợi hoàn tất!")
+
+    t = threading.Thread(
+        target=run_project_scenes_worker,
+        args=(user["id"], project_id, req.scene_ids, req.gen_mode, req.use_first_frame),
+        daemon=True,
+    )
+    t.start()
+    return {"ok": True, "started": True}
+
+
+class AssembleReq(BaseModel):
+    speed_multiplier: Optional[float] = None
+
+
+@app.post("/api/projects/{project_id}/assemble")
+def api_assemble_project(project_id: int, req: Optional[AssembleReq] = None, user: dict = Depends(get_current_user)):
+    tracker = get_user_tracker(user["id"])
+    spd = req.speed_multiplier if req and req.speed_multiplier else None
+    rel = assemble_project_video(project_id, tracker=tracker, speed_override=spd)
+    return {"ok": bool(rel), "merged_video_url": f"/media/{rel}?t={int(time.time())}" if rel else None}
+
+
+@app.get("/api/job-status")
+def api_get_job_status(user: dict = Depends(get_current_user)):
+    return get_user_tracker(user["id"]).to_dict()
+
+
+# --- Quick Single-Prompt Playground Endpoints ---
+@app.get("/api/quick")
+def api_list_quick_creations(user: dict = Depends(get_current_user)):
+    conn = get_db()
+    rows = conn.execute(
+        """SELECT q.*, u.display_name AS author_name
+           FROM quick_creations q JOIN users u ON q.user_id = u.id
+           ORDER BY q.id DESC LIMIT 30"""
+    ).fetchall()
+    conn.close()
+    items = []
+    for r in rows:
+        d = dict(r)
+        rel = d.get("output_relpath") or ""
+        d["output_url"] = f"/media/{rel}" if rel and (PROJECT_ROOT / rel).exists() else None
+        items.append(d)
+    return {"ok": True, "items": items}
+
+
+@app.post("/api/quick")
+def api_create_quick(req: QuickCreateReq, user: dict = Depends(get_current_user)):
+    conn = get_db()
+    cur = conn.execute(
+        """INSERT INTO quick_creations (user_id, media_type, aspect_ratio, prompt, status, created_at)
+           VALUES (?, ?, ?, ?, 'running', ?)""",
+        (user["id"], req.media_type, req.aspect_ratio, req.prompt.strip(), time.time()),
+    )
+    cid = cur.lastrowid
+    conn.commit()
+    conn.close()
+
+    t = threading.Thread(target=run_quick_playground_worker, args=(user["id"], cid), daemon=True)
+    t.start()
+    return {"ok": True, "creation_id": cid}

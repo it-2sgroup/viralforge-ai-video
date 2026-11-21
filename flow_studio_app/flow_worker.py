@@ -1,0 +1,860 @@
+"""Multi-User Google Flow Worker Engine for Dynamic Projects & Quick Playground.
+
+Supports:
+- Per-user live job logs and progress tracking
+- Multi-account Google Flow Cookie Pool (User's own account or Shared Team ULTRA account)
+- Dynamic aspect ratios: 9:16 (Portrait), 16:9 (Landscape), 1:1, 4:3, 3:4
+- Dynamic scene lists (1 to 35+ scenes per project)
+- Quick Single-Prompt Image / Video Playground
+- FFmpeg Dynamic Timeline Assembler (trims each scene to its custom `duration_sec` and merges)
+"""
+from __future__ import annotations
+
+import json
+import subprocess
+import threading
+import time
+from datetime import datetime
+from pathlib import Path
+from typing import Dict, List, Optional
+
+from .database import MEDIA_STORAGE_DIR, PROJECT_ROOT, get_db
+from viral_cloner.flow_generator import (
+    FLOW_BASE_URL,
+    parse_cookies_any_format,
+    _attach_reference_image_if_present,
+    _extract_all_video_urls_on_page,
+)
+
+
+class UserJobTracker:
+    """Thread-safe per-user job progress and console log tracker."""
+
+    def __init__(self) -> None:
+        self.lock = threading.Lock()
+        self.status: str = "idle"
+        self.task_title: str = ""
+        self.total_steps: int = 0
+        self.completed_steps: int = 0
+        self.logs: List[str] = []
+
+    def log(self, msg: str) -> None:
+        ts = datetime.now().strftime("%H:%M:%S")
+        line = f"[{ts}] {msg}"
+        print(line)
+        with self.lock:
+            self.logs.append(line)
+            if len(self.logs) > 200:
+                self.logs = self.logs[-200:]
+
+    def start(self, title: str, total_steps: int = 1) -> None:
+        with self.lock:
+            self.status = "running"
+            self.task_title = title
+            self.total_steps = max(1, total_steps)
+            self.completed_steps = 0
+        self.log(f"🚀 Bắt đầu: {title}")
+
+    def finish(self, ok: bool, msg: str = "") -> None:
+        with self.lock:
+            self.status = "completed" if ok else "error"
+        if msg:
+            self.log(msg)
+
+    def to_dict(self) -> dict:
+        with self.lock:
+            return {
+                "status": self.status,
+                "task_title": self.task_title,
+                "total_steps": self.total_steps,
+                "completed_steps": self.completed_steps,
+                "logs": list(self.logs[-80:]),
+            }
+
+
+_USER_TRACKERS: Dict[int, UserJobTracker] = {}
+_FLOW_BROWSER_LOCK = threading.Lock()
+
+
+def get_user_tracker(user_id: int) -> UserJobTracker:
+    if user_id not in _USER_TRACKERS:
+        _USER_TRACKERS[user_id] = UserJobTracker()
+    return _USER_TRACKERS[user_id]
+
+
+def get_active_flow_account_for_user(user_id: int) -> Optional[dict]:
+    """Return the user's own Google Flow account if configured, otherwise the shared Team ULTRA account.
+    Also auto-syncs with flow_cookies.txt if the user edited the text file directly."""
+    conn = get_db()
+    row = conn.execute(
+        """SELECT * FROM flow_accounts
+           WHERE (owner_user_id = ? OR is_shared = 1) AND cookie_count > 0
+           ORDER BY (owner_user_id = ?) DESC, updated_at DESC LIMIT 1""",
+        (user_id, user_id),
+    ).fetchone()
+    acc = dict(row) if row else None
+
+    cookie_txt = PROJECT_ROOT / "flow_cookies.txt"
+    if cookie_txt.exists():
+        try:
+            txt_mtime = cookie_txt.stat().st_mtime
+            txt_raw = cookie_txt.read_text(encoding="utf-8", errors="ignore").strip()
+            if txt_raw and (not acc or txt_mtime > float(acc.get("updated_at") or 0) + 1.0 or txt_raw != acc.get("cookies_raw", "").strip()):
+                _, pw = parse_cookies_any_format(txt_raw)
+                if len(pw) > 0:
+                    if acc:
+                        conn.execute(
+                            "UPDATE flow_accounts SET cookies_raw = ?, cookie_count = ?, updated_at = ? WHERE id = ?",
+                            (txt_raw, len(pw), txt_mtime, acc["id"]),
+                        )
+                        conn.commit()
+                        acc["cookies_raw"] = txt_raw
+                        acc["cookie_count"] = len(pw)
+                        acc["updated_at"] = txt_mtime
+        except Exception:
+            pass
+    conn.close()
+    return acc
+
+
+def _configure_flow_settings_dynamic(
+    page,
+    media_type: str = "video",  # 'image' | 'video'
+    aspect_ratio: str = "9:16",
+    use_frames_mode: bool = False,
+    fixed_model_name: str = "",
+) -> str:
+    """Configure Google Flow settings and lock a fixed AI model across all scenes."""
+    selected_model = fixed_model_name
+    trig = page.locator("button.settings-trigger-button")
+    if trig.count() == 0:
+        return selected_model
+    trig.first.click()
+    page.wait_for_timeout(1000)
+
+    overlay = page.locator(".cdk-overlay-container")
+    if media_type == "image":
+        tab = overlay.locator("mat-button-toggle").filter(has_text="Hình ảnh")
+        if tab.count() > 0:
+            tab.first.click()
+            page.wait_for_timeout(600)
+        ar_btn = overlay.locator("mat-button-toggle").filter(has_text=aspect_ratio)
+        if ar_btn.count() > 0:
+            ar_btn.first.click()
+            page.wait_for_timeout(400)
+    else:
+        tab = overlay.locator("mat-button-toggle").filter(has_text="Video")
+        if tab.count() > 0:
+            tab.first.click()
+            page.wait_for_timeout(600)
+        mode_text = "Khung hình" if use_frames_mode else "Thành phần"
+        m_btn = overlay.locator("mat-button-toggle").filter(has_text=mode_text)
+        if m_btn.count() > 0:
+            m_btn.first.click()
+            page.wait_for_timeout(400)
+        vid_ar = "9:16" if aspect_ratio in ("9:16", "3:4", "1:1") else "16:9"
+        ar_btn = overlay.locator("mat-button-toggle").filter(has_text=vid_ar)
+        if ar_btn.count() > 0:
+            ar_btn.first.click()
+            page.wait_for_timeout(400)
+        res_btn = overlay.locator("mat-button-toggle").filter(has_text="720p")
+        if res_btn.count() > 0:
+            res_btn.first.click()
+            page.wait_for_timeout(300)
+
+    x1_btn = overlay.locator("mat-button-toggle").filter(has_text="x1")
+    if x1_btn.count() > 0:
+        x1_btn.first.click()
+        page.wait_for_timeout(300)
+
+    # Read or lock the fixed model selector inside the settings popover
+    try:
+        model_select = overlay.locator("mat-select, button.model-select, [role='combobox']").first
+        if model_select.count() > 0:
+            cur_model_txt = (model_select.inner_text() or "").strip().replace("\n", " ")
+            if fixed_model_name and fixed_model_name.lower() not in cur_model_txt.lower():
+                model_select.click()
+                page.wait_for_timeout(500)
+                opt = page.locator("mat-option, [role='option']").filter(has_text=fixed_model_name).first
+                if opt.count() > 0:
+                    opt.click()
+                    page.wait_for_timeout(500)
+                    selected_model = fixed_model_name
+                else:
+                    page.keyboard.press("Escape")
+                    page.wait_for_timeout(300)
+                    selected_model = cur_model_txt
+            else:
+                selected_model = cur_model_txt or fixed_model_name
+    except Exception:
+        pass
+
+    page.keyboard.press("Escape")
+    page.wait_for_timeout(600)
+    return selected_model
+
+
+def _extract_all_image_urls(page) -> List[str]:
+    imgs = page.evaluate("""() => {
+        return Array.from(document.querySelectorAll('img')).map(img => ({
+            src: img.currentSrc || img.src || '',
+            w: img.naturalWidth || img.width || 0
+        })).filter(x => x.src && x.src.startsWith('http') && !x.src.includes('googleusercontent.com/a/') && (x.w > 120 || x.src.includes('/asb/'))).map(x => x.src);
+    }""")
+    return list(dict.fromkeys(imgs))
+
+
+def run_project_scenes_worker(
+    user_id: int,
+    project_id: int,
+    scene_ids: List[int],
+    gen_mode: str = "video",  # 'image' | 'video' | 'both'
+    use_first_frame: bool = True,
+) -> None:
+    """Background worker to generate First-Frame images and/or AI Videos for dynamic project scenes."""
+    from playwright.sync_api import sync_playwright
+
+    tracker = get_user_tracker(user_id)
+    acc = get_active_flow_account_for_user(user_id)
+    if not acc:
+        tracker.finish(False, "❌ Chưa có tài khoản Google Flow ULTRA nào được nạp Cookie!")
+        return
+
+    _, pw_cookies = parse_cookies_any_format(acc["cookies_raw"])
+    if not pw_cookies:
+        tracker.finish(False, "❌ Cookie trong tài khoản Google Flow không hợp lệ hoặc bị trống.")
+        return
+
+    conn = get_db()
+    proj = conn.execute("SELECT * FROM projects WHERE id = ?", (project_id,)).fetchone()
+    if not proj:
+        conn.close()
+        tracker.finish(False, f"❌ Không tìm thấy dự án #{project_id}")
+        return
+
+    placeholders = ",".join("?" for _ in scene_ids)
+    scenes = conn.execute(
+        f"SELECT * FROM scenes WHERE project_id = ? AND id IN ({placeholders}) ORDER BY scene_order ASC",
+        [project_id, *scene_ids],
+    ).fetchall()
+    conn.close()
+
+    if not scenes:
+        tracker.finish(False, "⚠️ Không có cảnh nào được chọn.")
+        return
+
+    aspect_ratio = proj["aspect_ratio"] or "9:16"
+    proj_ref_assets = json.loads(proj["reference_assets_json"] or "[]")
+    default_ref_path = (PROJECT_ROOT / proj_ref_assets[0]) if proj_ref_assets and (PROJECT_ROOT / proj_ref_assets[0]).exists() else None
+
+    proj_dir = MEDIA_STORAGE_DIR / f"proj_{project_id}"
+    proj_dir.mkdir(parents=True, exist_ok=True)
+
+    total_steps = len(scenes) * (2 if gen_mode == "both" else 1)
+    tracker.start(f"Dự án [{proj['title'][:32]}] · Tạo {gen_mode.upper()} ({len(scenes)} cảnh · Tỉ lệ {aspect_ratio})", total_steps)
+
+    with _FLOW_BROWSER_LOCK:
+        try:
+            with sync_playwright() as p:
+                headless = bool(acc.get("headless", 1))
+                try:
+                    browser = p.chromium.launch(channel="chrome", headless=headless)
+                except Exception:
+                    browser = p.chromium.launch(channel="msedge", headless=headless)
+
+                context = browser.new_context(viewport={"width": 1440, "height": 900}, accept_downloads=True)
+                context.add_cookies(pw_cookies)
+                page = context.new_page()
+
+                flow_url = acc.get("project_url") or FLOW_BASE_URL
+                tracker.log(f"🌐 Đang kết nối tài khoản [{acc['label']}]...")
+                page.goto(flow_url, wait_until="domcontentloaded", timeout=60000)
+                page.wait_for_timeout(6500)
+
+                if "/about" in page.url or "accounts.google.com" in page.url:
+                    tracker.log("⚠️ Phiên Cookie Google Flow đã hết hạn xoay vòng (2 giờ). Vui lòng mở Tab [🔑 3. Tài Khoản Google Flow] và dán lại Cookie mới từ Cookie-Editor!")
+                    browser.close()
+                    tracker.finish(False, "❌ Cookie hết hạn — Hãy cập nhật lại Cookie mới trên giao diện.")
+                    return
+
+                # Auto-persist rotated cookies back to DB and flow_cookies.txt so session stays alive
+                try:
+                    fresh_cookies = context.cookies()
+                    if fresh_cookies and len(fresh_cookies) >= 10:
+                        raw_fresh = json.dumps(fresh_cookies, ensure_ascii=False, indent=2)
+                        (PROJECT_ROOT / "flow_cookies.txt").write_text(raw_fresh + "\n", encoding="utf-8")
+                        c_ck = get_db()
+                        c_ck.execute("UPDATE flow_accounts SET cookies_raw = ?, cookie_count = ?, updated_at = ? WHERE id = ?",
+                                     (raw_fresh, len(fresh_cookies), time.time(), acc["id"]))
+                        c_ck.commit()
+                        c_ck.close()
+                except Exception:
+                    pass
+
+                tracker.log(f"✅ Đã mở Google Flow ULTRA: {page.title()}")
+
+                # STEP 1: IMAGE GENERATION (Nano Banana 2.1 - 0 credits) WITH REFERENCE IMAGE
+                if gen_mode in ("image", "both"):
+                    locked_img_model = _configure_flow_settings_dynamic(
+                        page, media_type="image", aspect_ratio=aspect_ratio, fixed_model_name="Nano Banana"
+                    ) or "Nano Banana 2.1"
+                    tracker.log(f"🔒 [KHÓA MODEL HÌNH ẢNH CỐ ĐỊNH QUA TỪNG CẢNH]: {locked_img_model} · Tỉ lệ {aspect_ratio} · x1 (0 tín dụng)")
+                    known_imgs = set(_extract_all_image_urls(page))
+
+                    for sc in scenes:
+                        sc_id = sc["id"]
+                        sc_order = sc["scene_order"]
+                        if len(scenes) > 1 and sc["first_frame_relpath"] and (PROJECT_ROOT / sc["first_frame_relpath"]).exists():
+                            tracker.log(f"⏭️ [Cảnh #{sc_order:02d}] Đã có sẵn ảnh First-Frame, chuyển sang cảnh tiếp theo.")
+                            tracker.completed_steps += 1
+                            continue
+
+                        img_prompt = (sc["image_prompt"] or sc["description_vi"]).split("--ar")[0].strip()
+
+                        if page.locator(".cdk-overlay-backdrop").count() > 0:
+                            page.keyboard.press("Escape")
+                            page.wait_for_timeout(500)
+
+                        # Determine reference image to attach alongside the Image Prompt
+                        ref_rel = sc["ref_image_relpath"] or ""
+                        ref_file = (PROJECT_ROOT / ref_rel) if ref_rel and (PROJECT_ROOT / ref_rel).exists() else default_ref_path
+                        if ref_file and ref_file.exists():
+                            tracker.log(f"📎 [Cảnh #{sc_order:02d}] Đang gửi kèm Hình Ảnh Tham Chiếu `{ref_file.name}` + Image Prompt...")
+                            attached_ok = _attach_reference_image_if_present(page, ref_file)
+                            if attached_ok:
+                                tracker.log(f"   ✅ Đã đính kèm `{ref_file.name}` vào ô câu lệnh!")
+
+                        if page.locator(".cdk-overlay-backdrop").count() > 0:
+                            page.keyboard.press("Escape")
+                            page.wait_for_timeout(400)
+
+                        tracker.log(f"🖼️ [Cảnh #{sc_order:02d}] Đang gửi Image Prompt lên Nano Banana 2.1 (0 tín dụng)...")
+                        pbox = page.locator('div[contenteditable="true"]').first
+                        pbox.click(force=True)
+                        page.wait_for_timeout(200)
+                        pbox.fill(img_prompt)
+                        page.keyboard.type(" ")
+                        page.wait_for_timeout(500)
+
+                        sbtn = page.locator('button[aria-label="Bắt đầu tạo"]').first
+                        if sbtn.count() > 0:
+                            sbtn.click()
+                        else:
+                            page.keyboard.press("Enter")
+
+                        t0 = time.time()
+                        saved = False
+                        while time.time() - t0 < 120:
+                            page.wait_for_timeout(5000)
+                            cur_imgs = _extract_all_image_urls(page)
+                            new_imgs = [u for u in cur_imgs if u not in known_imgs]
+                            if new_imgs:
+                                known_imgs.update(new_imgs)
+                                resp = context.request.get(new_imgs[0], timeout=45000)
+                                if resp.ok and len(resp.body()) > 4000:
+                                    out_img = proj_dir / f"scene_{sc_id}_first_frame.jpg"
+                                    out_img.write_bytes(resp.body())
+                                    rel_out = out_img.relative_to(PROJECT_ROOT).as_posix()
+                                    c2 = get_db()
+                                    c2.execute(
+                                        "UPDATE scenes SET first_frame_relpath = ?, status = CASE WHEN video_clip_relpath != '' THEN 'completed' ELSE 'image_ready' END, updated_at = ? WHERE id = ?",
+                                        (rel_out, time.time(), sc_id),
+                                    )
+                                    c2.commit()
+                                    c2.close()
+                                    tracker.log(f"🎉 [Cảnh #{sc_order:02d}] Đã lưu ảnh First-Frame ({len(resp.body()) // 1024} KB)!")
+                                    saved = True
+                                    break
+                        if not saved:
+                            tracker.log(f"⚠️ [Cảnh #{sc_order:02d}] Hết thời gian chờ tạo ảnh.")
+                        tracker.completed_steps += 1
+
+                # STEP 2: VIDEO GENERATION (Veo 720p) WITH REFERENCE IMAGE / FIRST-FRAME ATTACHMENT
+                if gen_mode in ("video", "both"):
+                    # Use 'Thành phần' (Ingredients mode) so we can attach Reference Images / First-Frames directly with the prompt!
+                    locked_vid_model = _configure_flow_settings_dynamic(
+                        page, media_type="video", aspect_ratio=aspect_ratio, use_frames_mode=False, fixed_model_name="Omni 1.2 Flash"
+                    ) or "Omni 1.2 Flash (Veo 720p)"
+                    tracker.log(f"🔒 [KHÓA MODEL VIDEO CỐ ĐỊNH QUA TỪNG CẢNH]: {locked_vid_model} · Thành phần Tham Chiếu · Tỉ lệ {aspect_ratio} · 720p · x1")
+                    existing_vids = _extract_all_video_urls_on_page(page)
+                    known_vids = {v["src"] for v in existing_vids if v.get("src")}
+
+                    for sc in scenes:
+                        sc_id = sc["id"]
+                        sc_order = sc["scene_order"]
+                        c_sc = get_db()
+                        fresh_sc = c_sc.execute("SELECT * FROM scenes WHERE id = ?", (sc_id,)).fetchone()
+                        c_sc.close()
+
+                        if len(scenes) > 1 and fresh_sc["video_clip_relpath"] and (PROJECT_ROOT / fresh_sc["video_clip_relpath"]).exists():
+                            tracker.log(f"⏭️ [Cảnh #{sc_order:02d}] Đã có sẵn video `{fresh_sc['video_clip_relpath']}`, bỏ qua.")
+                            tracker.completed_steps += 1
+                            continue
+
+                        if page.locator(".cdk-overlay-backdrop").count() > 0:
+                            page.keyboard.press("Escape")
+                            page.wait_for_timeout(500)
+
+                        # Determine image to attach with the Video Prompt:
+                        # Priority: 1. Scene First-Frame Image -> 2. Scene Reference Product Image -> 3. Project Reference Asset
+                        ff_rel = fresh_sc["first_frame_relpath"] or ""
+                        ref_rel = fresh_sc["ref_image_relpath"] or ""
+                        attach_img = None
+                        if use_first_frame and ff_rel and (PROJECT_ROOT / ff_rel).exists():
+                            attach_img = PROJECT_ROOT / ff_rel
+                        elif ref_rel and (PROJECT_ROOT / ref_rel).exists():
+                            attach_img = PROJECT_ROOT / ref_rel
+                        elif default_ref_path and default_ref_path.exists():
+                            attach_img = default_ref_path
+
+                        if attach_img and attach_img.exists():
+                            # Clear any leftover attachment chip in the composer box before attaching new image
+                            try:
+                                clear_btns = page.locator('button:has-text("close"), button[aria-label*="Xoá"], button[aria-label*="Xóa"]')
+                                if clear_btns.count() > 0 and clear_btns.first.is_visible():
+                                    clear_btns.first.click(timeout=1500)
+                                    page.wait_for_timeout(400)
+                            except Exception:
+                                pass
+
+                            tracker.log(f"📎 [Cảnh #{sc_order:02d}] Đang đính kèm Hình Ảnh Tham Chiếu `{attach_img.name}` kèm theo Video Prompt...")
+                            att_ok = _attach_reference_image_if_present(page, attach_img)
+                            if att_ok:
+                                tracker.log(f"   ✅ Đã đính kèm hình ảnh `{attach_img.name}` vào câu lệnh Video!")
+
+                        if page.locator(".cdk-overlay-backdrop").count() > 0:
+                            page.keyboard.press("Escape")
+                            page.wait_for_timeout(400)
+
+                        vid_prompt = (fresh_sc["video_prompt"] or fresh_sc["description_vi"]).strip()
+                        tracker.log(f"🎬 [Cảnh #{sc_order:02d}] Đang gửi Video Prompt + Ảnh Tham Chiếu lên Google Flow Veo...")
+
+                        pbox = page.locator('div[contenteditable="true"]').first
+                        pbox.click(force=True)
+                        page.wait_for_timeout(200)
+                        pbox.fill(vid_prompt)
+                        page.keyboard.type(" ")
+                        page.wait_for_timeout(500)
+
+                        sbtn = page.locator('button[aria-label="Bắt đầu tạo"]').first
+                        if sbtn.count() > 0:
+                            sbtn.click()
+                        else:
+                            page.keyboard.press("Enter")
+
+                        t0 = time.time()
+                        saved_v = False
+                        while time.time() - t0 < 240:
+                            page.wait_for_timeout(8000)
+                            cur_vids = _extract_all_video_urls_on_page(page)
+                            new_vids = [v["src"] for v in cur_vids if v.get("src") and v["src"] not in known_vids]
+                            elapsed = int(time.time() - t0)
+                            tracker.log(f"   ⏳ Đang đợi Veo render Cảnh #{sc_order:02d}... ({elapsed}s)")
+                            if new_vids:
+                                known_vids.update(new_vids)
+                                dl = context.request.get(new_vids[0], timeout=60000)
+                                if dl.ok and len(dl.body()) > 10000:
+                                    out_mp4 = proj_dir / f"scene_{sc_id}_clip.mp4"
+                                    out_mp4.write_bytes(dl.body())
+                                    rel_mp4 = out_mp4.relative_to(PROJECT_ROOT).as_posix()
+
+                                    # If first_frame_relpath is empty, extract frame at 0.2s from the newly generated AI video
+                                    ff_save_rel = fresh_sc["first_frame_relpath"] or ""
+                                    if not ff_save_rel or not (PROJECT_ROOT / ff_save_rel).exists():
+                                        out_ff = proj_dir / f"scene_{sc_id}_first_frame.jpg"
+                                        try:
+                                            subprocess.run(
+                                                ["ffmpeg", "-y", "-ss", "0.2", "-i", str(out_mp4), "-frames:v", "1", "-q:v", "2", str(out_ff)],
+                                                capture_output=True, check=True, timeout=15,
+                                            )
+                                            if out_ff.exists():
+                                                ff_save_rel = out_ff.relative_to(PROJECT_ROOT).as_posix()
+                                        except Exception:
+                                            pass
+
+                                    c3 = get_db()
+                                    c3.execute(
+                                        "UPDATE scenes SET first_frame_relpath = ?, video_clip_relpath = ?, status = 'completed', updated_at = ? WHERE id = ?",
+                                        (ff_save_rel, rel_mp4, time.time(), sc_id),
+                                    )
+                                    c3.commit()
+                                    c3.close()
+                                    mb = len(dl.body()) / (1024 * 1024)
+                                    tracker.log(f"🎉 [Cảnh #{sc_order:02d}] Đã tải xong video `{out_mp4.name}` ({mb:.2f} MB)!")
+                                    assemble_project_video(project_id)
+                                    saved_v = True
+                                    break
+                        if not saved_v:
+                            tracker.log(f"⚠️ [Cảnh #{sc_order:02d}] Hết thời gian chờ render video.")
+                        tracker.completed_steps += 1
+
+                browser.close()
+
+            assemble_project_video(project_id, tracker=tracker)
+            tracker.finish(True, "✅ Hoàn tất toàn bộ tác vụ trên Google Flow ULTRA!")
+        except Exception as e:
+            tracker.finish(False, f"❌ Lỗi thực thi Google Flow: {e}")
+
+
+def run_quick_playground_worker(user_id: int, creation_id: int) -> None:
+    """Generate a standalone single Image or Video in the Quick Playground."""
+    from playwright.sync_api import sync_playwright
+
+    tracker = get_user_tracker(user_id)
+    acc = get_active_flow_account_for_user(user_id)
+    if not acc:
+        tracker.finish(False, "❌ Chưa cấu hình tài khoản Google Flow ULTRA.")
+        return
+
+    _, pw_cookies = parse_cookies_any_format(acc["cookies_raw"])
+    conn = get_db()
+    item = conn.execute("SELECT * FROM quick_creations WHERE id = ?", (creation_id,)).fetchone()
+    conn.close()
+    if not item:
+        return
+
+    mtype = item["media_type"]  # 'image' | 'video'
+    ar = item["aspect_ratio"] or "9:16"
+    prompt = item["prompt"]
+    ref_rel = item["ref_image_relpath"]
+    ref_path = (PROJECT_ROOT / ref_rel) if ref_rel and (PROJECT_ROOT / ref_rel).exists() else None
+
+    quick_dir = MEDIA_STORAGE_DIR / "quick_playground"
+    quick_dir.mkdir(parents=True, exist_ok=True)
+
+    tracker.start(f"Tạo nhanh {mtype.upper()} ({ar}): {prompt[:40]}...", total_steps=1)
+
+    with _FLOW_BROWSER_LOCK:
+        try:
+            with sync_playwright() as p:
+                headless = bool(acc.get("headless", 1))
+                try:
+                    browser = p.chromium.launch(channel="chrome", headless=headless)
+                except Exception:
+                    browser = p.chromium.launch(channel="msedge", headless=headless)
+                context = browser.new_context(viewport={"width": 1440, "height": 900})
+                context.add_cookies(pw_cookies)
+                page = context.new_page()
+
+                page.goto(acc.get("project_url") or FLOW_BASE_URL, wait_until="domcontentloaded", timeout=60000)
+                page.wait_for_timeout(6500)
+
+                _configure_flow_settings_dynamic(page, media_type=mtype, aspect_ratio=ar, use_frames_mode=bool(ref_path))
+                if mtype == "image":
+                    known = set(_extract_all_image_urls(page))
+                else:
+                    known = {v["src"] for v in _extract_all_video_urls_on_page(page) if v.get("src")}
+
+                if ref_path:
+                    tracker.log(f"📎 Đính kèm ảnh tham chiếu `{ref_path.name}`...")
+                    _attach_reference_image_if_present(page, ref_path)
+
+                pbox = page.locator('div[contenteditable="true"]').first
+                pbox.click()
+                page.keyboard.press("Control+A")
+                page.keyboard.press("Backspace")
+                pbox.fill(prompt.split("--ar")[0].strip())
+                page.wait_for_timeout(500)
+
+                sbtn = page.locator('button[aria-label="Bắt đầu tạo"]').first
+                if sbtn.count() > 0:
+                    sbtn.click()
+                else:
+                    page.keyboard.press("Enter")
+
+                t0 = time.time()
+                timeout_s = 120 if mtype == "image" else 240
+                saved_rel = ""
+                while time.time() - t0 < timeout_s:
+                    page.wait_for_timeout(6000)
+                    if mtype == "image":
+                        cur = _extract_all_image_urls(page)
+                        new_urls = [u for u in cur if u not in known]
+                    else:
+                        cur = _extract_all_video_urls_on_page(page)
+                        new_urls = [v["src"] for v in cur if v.get("src") and v["src"] not in known]
+
+                    if new_urls:
+                        dl = context.request.get(new_urls[0], timeout=60000)
+                        if dl.ok and len(dl.body()) > 4000:
+                            ext = "jpg" if mtype == "image" else "mp4"
+                            out_f = quick_dir / f"quick_{creation_id}.{ext}"
+                            out_f.write_bytes(dl.body())
+                            saved_rel = out_f.relative_to(PROJECT_ROOT).as_posix()
+                            break
+
+                browser.close()
+
+            c2 = get_db()
+            if saved_rel:
+                c2.execute("UPDATE quick_creations SET output_relpath = ?, status = 'completed' WHERE id = ?", (saved_rel, creation_id))
+                tracker.completed_steps = 1
+                tracker.finish(True, f"🎉 Đã tạo xong {mtype.upper()} tại `{saved_rel}`!")
+            else:
+                c2.execute("UPDATE quick_creations SET status = 'error' WHERE id = ?", (creation_id,))
+                tracker.finish(False, "⚠️ Hết thời gian chờ tạo media.")
+            c2.commit()
+            c2.close()
+        except Exception as e:
+            tracker.finish(False, f"❌ Lỗi Quick Playground: {e}")
+
+
+def assemble_project_video(project_id: int, tracker: Optional[UserJobTracker] = None, speed_override: Optional[float] = None) -> Optional[str]:
+    """Dynamically speed-up each scene clip by `speed_multiplier` (default 1.55x), trim to `duration_sec`, and merge."""
+    conn = get_db()
+    proj = conn.execute("SELECT * FROM projects WHERE id = ?", (project_id,)).fetchone()
+    scenes = conn.execute(
+        "SELECT * FROM scenes WHERE project_id = ? ORDER BY scene_order ASC",
+        (project_id,),
+    ).fetchall()
+    conn.close()
+    if not proj or not scenes:
+        return None
+
+    proj_dict = dict(proj)
+    speed = float(speed_override or proj_dict.get("speed_multiplier") or 1.55)
+    speed = max(0.5, min(2.5, round(speed, 2)))
+
+    ar = proj["aspect_ratio"] or "9:16"
+    if ar == "16:9":
+        w, h = 1280, 720
+    elif ar == "1:1":
+        w, h = 1080, 1080
+    else:
+        w, h = 720, 1280
+
+    proj_dir = MEDIA_STORAGE_DIR / f"proj_{project_id}"
+    trim_dir = proj_dir / "_trimmed"
+    trim_dir.mkdir(parents=True, exist_ok=True)
+
+    trimmed_files: List[Path] = []
+    for sc in scenes:
+        rel = sc["video_clip_relpath"]
+        if not rel:
+            continue
+        src = PROJECT_ROOT / rel
+        if not src.exists() or src.stat().st_size < 5000:
+            continue
+        dur = max(0.5, float(sc["duration_sec"] or 4.0))
+        t_out = trim_dir / f"trim_{sc['scene_order']:03d}_{sc['id']}_spd{int(speed*100)}.mp4"
+
+        # Apply speed-up filter (setpts=PTS/speed for video, atempo=speed for audio) and trim to target duration_sec
+        vf_str = f"setpts=PTS/{speed:.2f},scale={w}:{h}:force_original_aspect_ratio=decrease,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,fps=24"
+        cmd = [
+            "ffmpeg", "-y",
+            "-i", str(src),
+            "-t", f"{dur:.2f}",
+            "-vf", vf_str,
+            "-af", f"atempo={speed:.2f}",
+            "-c:v", "libx264", "-preset", "veryfast", "-crf", "22",
+            "-c:a", "aac", "-ar", "44100", "-ac", "2",
+            str(t_out),
+        ]
+        try:
+            subprocess.run(cmd, capture_output=True, check=True, timeout=45)
+        except Exception:
+            # Fallback if source clip has no audio track
+            cmd_no_aud = [
+                "ffmpeg", "-y",
+                "-i", str(src),
+                "-t", f"{dur:.2f}",
+                "-vf", vf_str,
+                "-an",
+                "-c:v", "libx264", "-preset", "veryfast", "-crf", "22",
+                str(t_out),
+            ]
+            try:
+                subprocess.run(cmd_no_aud, capture_output=True, check=True, timeout=45)
+            except Exception:
+                pass
+        if t_out.exists() and t_out.stat().st_size > 1000:
+            trimmed_files.append(t_out)
+
+    if not trimmed_files:
+        return None
+
+    concat_txt = trim_dir / "concat.txt"
+    concat_txt.write_text(
+        "\n".join(f"file '{f.resolve().as_posix()}'" for f in trimmed_files) + "\n",
+        encoding="utf-8",
+    )
+    merged_out = proj_dir / "merged_master.mp4"
+    try:
+        subprocess.run(
+            ["ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", str(concat_txt), "-c", "copy", str(merged_out)],
+            capture_output=True,
+            check=True,
+            timeout=60,
+        )
+        rel_merged = merged_out.relative_to(PROJECT_ROOT).as_posix()
+        c2 = get_db()
+        c2.execute("UPDATE projects SET merged_video_relpath = ?, speed_multiplier = ?, updated_at = ? WHERE id = ?",
+                   (rel_merged, speed, time.time(), project_id))
+        c2.commit()
+        c2.close()
+        if tracker:
+            tracker.log(f"🎞️ Đã tăng tốc {speed:.2f}x và ghép {len(trimmed_files)} cảnh thành video hoàn chỉnh ({w}x{h})!")
+        return rel_merged
+    except Exception as e:
+        if tracker:
+            tracker.log(f"⚠️ Lỗi khi ghép video: {e}")
+        return None
+
+
+def run_cleanup_flow_cloud_worker(user_id: int) -> None:
+    """Backup any remaining media on Google Flow cloud and delete all images, videos,
+    uploaded files, and empty Trash on the Google Flow project via the user's cookie."""
+    from playwright.sync_api import sync_playwright
+
+    tracker = get_user_tracker(user_id)
+    acc = get_active_flow_account_for_user(user_id)
+    if not acc:
+        tracker.start("Dọn sạch & Xóa toàn bộ ảnh/video trên Google Flow", 1)
+        tracker.finish(False, "❌ Chưa có Cookie Google Flow.")
+        return
+
+    _, pw_cookies = parse_cookies_any_format(acc["cookies_raw"])
+    cloud_backup_dir = PROJECT_ROOT / "SAVED_GOOGLE_FLOW_MEDIA" / "Tat_Ca_Tu_Google_Flow_Cloud"
+    cloud_backup_dir.mkdir(parents=True, exist_ok=True)
+
+    tracker.start("Sao lưu & Xóa toàn bộ Ảnh/Video/Tệp tải lên trên Google Flow ULTRA", 5)
+
+    def _delete_cards_in_tab(page, tab_name: str) -> int:
+        deleted = 0
+        for _ in range(80):
+            page.evaluate("window.scrollTo(0, 0)")
+            page.wait_for_timeout(600)
+            more_btns = page.locator('button[aria-label="Tuỳ chọn khác"], button[aria-label="More options"]')
+            if more_btns.count() == 0:
+                break
+            try:
+                more_btns.first.click(force=True, timeout=4000)
+                page.wait_for_timeout(600)
+                menu_items = page.locator('.cdk-overlay-container [role="menuitem"]')
+                clicked = False
+                for i in range(menu_items.count()):
+                    it = menu_items.nth(i)
+                    txt = (it.inner_text() or "").strip().lower()
+                    if any(k in txt for k in ["chuyển vào thùng rác", "xoá vĩnh viễn", "xóa vĩnh viễn", "xoá", "xóa", "delete", "move to trash"]) and "xem trong" not in txt:
+                        it.click(force=True, timeout=3000)
+                        clicked = True
+                        deleted += 1
+                        tracker.log(f"🗑️ [{tab_name}] Đã xóa mục #{deleted} ({txt.replace(chr(10), ' ')})")
+                        break
+                if not clicked:
+                    page.keyboard.press("Escape")
+                    break
+                page.wait_for_timeout(700)
+                # Confirm dialog if present
+                c_btns = page.locator('mat-dialog-container button, [role="dialog"] button')
+                for i in range(c_btns.count()):
+                    cb = c_btns.nth(i)
+                    ctxt = (cb.inner_text() or "").strip().lower()
+                    if any(k in ctxt for k in ["xoá", "xóa", "delete", "xác nhận", "confirm", "đồng ý"]):
+                        cb.click(force=True, timeout=3000)
+                        page.wait_for_timeout(700)
+                        break
+            except Exception:
+                page.keyboard.press("Escape")
+                page.wait_for_timeout(400)
+        return deleted
+
+    with _FLOW_BROWSER_LOCK:
+        try:
+            with sync_playwright() as p:
+                headless = bool(acc.get("headless", 1))
+                try:
+                    browser = p.chromium.launch(channel="chrome", headless=headless)
+                except Exception:
+                    browser = p.chromium.launch(channel="msedge", headless=headless)
+
+                context = browser.new_context(viewport={"width": 1440, "height": 900})
+                context.add_cookies(pw_cookies)
+                page = context.new_page()
+
+                flow_url = acc.get("project_url") or FLOW_BASE_URL
+                tracker.log(f"🌐 Đang mở dự án Google Flow: {flow_url}")
+                page.goto(flow_url, wait_until="domcontentloaded", timeout=60000)
+                page.wait_for_timeout(6500)
+
+                if "/about" in page.url or "accounts.google.com" in page.url:
+                    browser.close()
+                    tracker.finish(False, "❌ Cookie Google Flow đã hết hạn xoay vòng (2 giờ). Hãy dán lại Cookie mới và bấm [🗑️ Xóa Toàn Bộ Ảnh & Video Trên Flow]!")
+                    return
+
+                # Step 1: Backup any remaining visible media
+                tracker.log("📥 Bước 1/4: Kiểm tra và tải sao lưu mọi ảnh/video còn trên Google Flow về D:\\project\\SAVED_GOOGLE_FLOW_MEDIA...")
+                media_list = page.evaluate("""() => {
+                    const out = [];
+                    document.querySelectorAll('video').forEach(v => {
+                        const s = v.currentSrc || v.src;
+                        if (s && !s.startsWith('blob:')) out.push({type:'video', url:s});
+                    });
+                    document.querySelectorAll('img').forEach(i => {
+                        const s = i.currentSrc || i.src;
+                        if (s && (s.includes('/asb/') || s.includes('fife'))) out.push({type:'image', url:s});
+                    });
+                    return out;
+                }""")
+                seen = set()
+                for idx, m in enumerate(media_list):
+                    u = m["url"]
+                    if u in seen:
+                        continue
+                    seen.add(u)
+                    ext = ".mp4" if m["type"] == "video" else ".jpg"
+                    f_out = cloud_backup_dir / f"cloud_{m['type']}_{idx+1:02d}{ext}"
+                    if not f_out.exists():
+                        try:
+                            r = context.request.get(u, timeout=30000)
+                            if r.ok and len(r.body()) > 1000:
+                                f_out.write_bytes(r.body())
+                        except Exception:
+                            pass
+                tracker.completed_steps = 1
+
+                # Step 2: Delete all in 'Tất cả nội dung nghe nhìn'
+                tracker.log("🗑️ Bước 2/4: Đang xóa toàn bộ Hình ảnh & Video đã tạo trong dự án...")
+                n1 = _delete_cards_in_tab(page, "Tất cả nội dung")
+                tracker.completed_steps = 2
+
+                # Step 3: Delete all in 'Tệp tải lên' (Uploaded Reference Images)
+                tracker.log("🗑️ Bước 3/4: Đang xóa toàn bộ Hình ảnh tham chiếu trong mục [Tệp tải lên]...")
+                up_tab = page.locator('text="Tệp tải lên"').first
+                if up_tab.count() > 0:
+                    up_tab.click(force=True)
+                    page.wait_for_timeout(2000)
+                    n2 = _delete_cards_in_tab(page, "Tệp tải lên")
+                else:
+                    n2 = 0
+                tracker.completed_steps = 3
+
+                # Step 4: Empty Trash ('Thùng rác')
+                tracker.log("🗑️ Bước 4/4: Đang dọn sạch vĩnh viễn mục [Thùng rác]...")
+                tr_tab = page.locator('text="Thùng rác"').first
+                if tr_tab.count() > 0:
+                    tr_tab.click(force=True)
+                    page.wait_for_timeout(2000)
+                    empty_btn = page.locator('button:has-text("Dọn sạch"), button:has-text("Xoá tất cả"), button:has-text("Xóa tất cả"), button:has-text("Empty")')
+                    if empty_btn.count() > 0:
+                        empty_btn.first.click(force=True)
+                        page.wait_for_timeout(1000)
+                        c_btns = page.locator('.cdk-overlay-container button')
+                        for i in range(c_btns.count()):
+                            cb = c_btns.nth(i)
+                            ctxt = (cb.inner_text() or "").strip().lower()
+                            if any(k in ctxt for k in ["xoá", "xóa", "delete", "xác nhận", "dọn"]):
+                                cb.click(force=True)
+                                page.wait_for_timeout(1500)
+                                break
+                    else:
+                        _delete_cards_in_tab(page, "Thùng rác")
+                tracker.completed_steps = 5
+
+                shot_path = PROJECT_ROOT / "SAVED_GOOGLE_FLOW_MEDIA" / "flow_cleaned_verification.png"
+                page.screenshot(path=str(shot_path))
+                browser.close()
+                tracker.finish(True, f"✅ HOÀN TẤT! Đã xóa sạch toàn bộ {n1 + n2} Hình ảnh, Video & Tệp tải lên trên Google Flow và dọn sạch Thùng rác!")
+        except Exception as e:
+            tracker.finish(False, f"❌ Lỗi khi xóa trên Google Flow: {e}")
+
