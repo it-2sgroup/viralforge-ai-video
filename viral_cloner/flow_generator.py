@@ -29,7 +29,7 @@ from typing import Dict, List, Optional, Tuple
 import requests
 
 
-FLOW_BASE_URL = "https://flow.google.com/u/3/project/acc2e54a-127e-43cc-a851-2b1ee56e7b91"
+FLOW_BASE_URL = "https://flow.google.com/u/0/project/YOUR_PROJECT_ID"
 FLOW_ROOT_URL = "https://flow.google.com"
 FLOW_SESSION_URL = "https://labs.google/fx/api/auth/session"
 AISANDBOX_BASE = "https://aisandbox-pa.googleapis.com/v1"

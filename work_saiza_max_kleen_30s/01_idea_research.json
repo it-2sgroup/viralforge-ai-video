@@ -1,0 +1,98 @@
+{
+  "idea": "Miếng lau sàn hòa tan SAIZA MAX-KLEEN ULTRA",
+  "category": "household-cleaning",
+  "product_name_vi": "Miếng lau sàn hòa tan SAIZA MAX-KLEEN ULTRA (Túi 30 tờ)",
+  "product_name_zh": "浓缩生物酶地板清洁片",
+  "product_name_en": "SAIZA MAX-KLEEN ULTRA Dissolvable Floor Cleaning Sheets (30 Sheets)",
+  "usps": [
+    "1 tờ mỏng màu xanh hòa tan hoàn toàn trong nước chỉ sau 3 giây, định lượng chuẩn cho 1 lần lau",
+    "Làm sạch bóng bề mặt sàn nhanh chóng, đánh bay vết dầu mỡ, nước tương, bụi bẩn bám dính",
+    "Hạn chế nấm mốc, khô nhanh không bết rít và không gây hại bề mặt (dùng cho mọi loại sàn: gạch men, sàn gỗ)",
+    "Hương thơm nước hoa dễ chịu lan tỏa khắp nhà, túi zip 30 tờ siêu tiết kiệm thay thế can nước lau sàn 5L nặng nề"
+  ],
+  "pain_points": [
+    "Lau nhà bằng nước lã hoặc nước lau sàn thường bị bết rít, đi chân trần dính nhớp nháp",
+    "Sàn nhà có mùi tanh hôi ẩm mốc khó chịu sau khi lau, nhất là ngày nồm ẩm hoặc nhà có trẻ nhỏ, thú cưng",
+    "Vết dầu mỡ bếp, nước tương, cà phê, tóc rụng bám chặt trên gạch men trắng",
+    "Can nước lau sàn 3-5 lít cồng kềnh, nặng tay, mỗi lần đong đổ dễ quá tay gây lãng phí"
+  ],
+  "visual_triggers": [
+    "Cận cảnh vết bẩn tương phản mạnh (nước tương đen + dầu ăn + tóc) trên nền gạch men trắng bóng",
+    "Khoảnh khắc thả 1 tờ giấy mỏng màu xanh dương nhạt SAIZA vào chậu nước trong suốt -> tự tan sủi bọt mịn ngay lập tức",
+    "Một đường kéo cây lau nhà phẳng màu trắng dứt khoát đi qua vết bẩn -> chia đôi màn hình 1 bên đen bẩn, 1 bên trắng bóng",
+    "Dùng khăn giấy trắng tinh quẹt mạnh lên sàn vừa lau để chứng minh không còn vết bẩn và khô ráo",
+    "So sánh 1 bên xách can nước lau sàn 5kg cồng kềnh vs 1 bên cầm túi zip SAIZA MAX-KLEEN ULTRA 30 tờ mỏng nhẹ"
+  ],
+  "visual_anchors": {
+    "product_anchor": "a square pastel-sky-blue dissolvable floor cleaning sheet (11cm x 11cm, smooth matte paper-like sheet texture) pulled from a wide horizontal white-and-light-blue resealable zip pouch printed with 'SAIZA MAX-KLEEN ULTRA' navy-blue logo with pink outline, pink/white camellia and blue cornflower blossoms, and a '30 TỜ' pink badge",
+    "environment_anchor": "a bright modern Vietnamese apartment living room and kitchen with large glossy white 80x80cm porcelain floor tiles reflecting soft natural daylight from a balcony window, paired with a clean white flat microfiber mop with a stainless steel handle",
+    "character_anchor": "a young Vietnamese woman's clean hands (25-32 years old, natural nails, wearing light beige home loungewear and barefoot on the clean tile floor)",
+    "camera_style": "9:16 vertical short-form video, crisp smartphone camera aesthetic (iPhone 16 Pro 24mm lens, 4K 60fps), natural indoor daylight, locked-off tripod perspective for before/after comparisons, realistic fluid and surface reflections"
+  },
+  "tiktok_vi_queries": [
+    "miếng lau sàn tự tan",
+    "giấy lau sàn cô đặc",
+    "review miếng lau sàn",
+    "miếng lau sàn đa năng có tốt không",
+    "cách lau sàn nhà hết mùi tanh không bết dính",
+    "viên lau sàn thơm lâu",
+    "bảo bối lau nhà sạch bóng"
+  ],
+  "douyin_zh_queries": [
+    "地板清洁片",
+    "浓缩地板清洁片 测评",
+    "多效地板清洁片 去污测试",
+    "拖地神器 地板清洁片",
+    "地板清洁片 水溶 强力去污",
+    "擦地不留水痕 地板片"
+  ],
+  "global_en_queries": [
+    "dissolvable floor cleaning sheets demo",
+    "floor cleaning tablets sheet viral tiktok",
+    "satisfying floor mop stain test cleaning sheet",
+    "concentrated floor cleaner sheet before after"
+  ],
+  "hashtags_vi": [
+    "#mienglausan",
+    "#giaylausan",
+    "#donnhathongminh",
+    "#reviewgiadung",
+    "#meovatgiadinh",
+    "#nhasach"
+  ],
+  "hashtags_zh": [
+    "#地板清洁片",
+    "#拖地神器",
+    "#家务好物",
+    "#清洁神器",
+    "#好物推荐"
+  ],
+  "search_urls": {
+    "tiktok_vi": [
+      "https://www.tiktok.com/search/video?q=mi%E1%BA%BFng%20lau%20s%C3%A0n%20t%E1%BB%B1%20tan",
+      "https://www.tiktok.com/search/video?q=gi%E1%BA%A5y%20lau%20s%C3%A0n%20c%C3%B4%20%C4%91%E1%BA%B7c",
+      "https://www.tiktok.com/search/video?q=review%20mi%E1%BA%BFng%20lau%20s%C3%A0n",
+      "https://www.tiktok.com/search/video?q=mi%E1%BA%BFng%20lau%20s%C3%A0n%20%C4%91a%20n%C4%83ng%20c%C3%B3%20t%E1%BB%91t%20kh%C3%B4ng",
+      "https://www.tiktok.com/search/video?q=c%C3%A1ch%20lau%20s%C3%A0n%20nh%C3%A0%20h%E1%BA%BFt%20m%C3%B9i%20tanh%20kh%C3%B4ng%20b%E1%BA%BFt%20d%C3%ADnh"
+    ],
+    "douyin_zh": [
+      "https://www.douyin.com/search/%E5%9C%B0%E6%9D%BF%E6%B8%85%E6%B4%81%E7%89%87?type=video",
+      "https://www.douyin.com/search/%E6%B5%93%E7%BC%A9%E5%9C%B0%E6%9D%BF%E6%B8%85%E6%B4%81%E7%89%87%20%E6%B5%8B%E8%AF%84?type=video",
+      "https://www.douyin.com/search/%E5%A4%9A%E6%95%88%E5%9C%B0%E6%9D%BF%E6%B8%85%E6%B4%81%E7%89%87%20%E5%8E%BB%E6%B1%A1%E6%B5%8B%E8%AF%95?type=video",
+      "https://www.douyin.com/search/%E6%8B%96%E5%9C%B0%E7%A5%9E%E5%99%A8%20%E5%9C%B0%E6%9D%BF%E6%B8%85%E6%B4%81%E7%89%87?type=video",
+      "https://www.douyin.com/search/%E5%9C%B0%E6%9D%BF%E6%B8%85%E6%B4%81%E7%89%87%20%E6%B0%B4%E6%BA%B6%20%E5%BC%BA%E5%8A%9B%E5%8E%BB%E6%B1%A1?type=video"
+    ],
+    "tiktok_global": [
+      "https://www.tiktok.com/search/video?q=dissolvable%20floor%20cleaning%20sheets%20demo",
+      "https://www.tiktok.com/search/video?q=floor%20cleaning%20tablets%20sheet%20viral%20tiktok",
+      "https://www.tiktok.com/search/video?q=satisfying%20floor%20mop%20stain%20test%20cleaning%20sheet"
+    ]
+  },
+  "compliance_rules": [
+    "TUYỆT ĐỐI KHÔNG dùng từ tuyệt đối hóa bị cấm trên TikTok Shop & Luật Quảng Cáo VN: 'tốt nhất thị trường', 'số 1', 'độc quyền'.",
+    "KHÔNG cam kết hiệu quả tức thì/tuyệt đối: Thay 'tẩy sạch 100% mọi vết bẩn ngay lập tức' -> 'hỗ trợ làm sạch nhanh các vết bẩn bám trên sàn'.",
+    "KHÔNG cam kết hoàn tiền: Tránh các câu 'Không sạch hoàn tiền', 'Hổng sạch hổng lấy tiền' (dễ bị quét vi phạm chính sách TikTok Shop).",
+    "KHÔNG tự nhận chỉ số y tế khi chưa có giấy công bố trên màn hình: Thay 'Diệt khuẩn 99.9%' -> 'Làm sạch bụi bẩn, khử mùi hôi giúp sàn nhà thoáng sạch'.",
+    "Nếu dự định chạy Ads (Quảng cáo TikTok): Tránh chia đôi màn hình gắn nhãn chữ 'TRƯỚC / SAU' trực diện gây phản cảm; hãy để cảnh quay liền mạch (match-frame) tự chứng minh kết quả."
+  ]
+}

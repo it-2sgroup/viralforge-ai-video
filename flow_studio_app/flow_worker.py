@@ -783,7 +783,7 @@ def run_cleanup_flow_cloud_worker(user_id: int) -> None:
                     return
 
                 # Step 1: Backup any remaining visible media
-                tracker.log("📥 Bước 1/4: Kiểm tra và tải sao lưu mọi ảnh/video còn trên Google Flow về D:\\project\\SAVED_GOOGLE_FLOW_MEDIA...")
+                tracker.log("📥 Bước 1/4: Kiểm tra và tải sao lưu mọi ảnh/video còn trên Google Flow về SAVED_GOOGLE_FLOW_MEDIA...")
                 media_list = page.evaluate("""() => {
                     const out = [];
                     document.querySelectorAll('video').forEach(v => {

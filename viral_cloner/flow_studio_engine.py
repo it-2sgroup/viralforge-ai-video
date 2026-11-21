@@ -121,7 +121,7 @@ def save_flow_config(updates: dict) -> dict:
 
 
 def list_all_workspaces_and_packs() -> List[dict]:
-    """Scan d:\\project\\work_* folders for all generated production packs."""
+    """Scan work_* folders for all generated production packs."""
     items = []
     for wdir in sorted(PROJECT_ROOT.glob("work_*")):
         if not wdir.is_dir():

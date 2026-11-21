@@ -175,7 +175,7 @@ def init_db() -> None:
             (
                 admin_id,
                 "Google Flow ULTRA #1 (Tài khoản chung Team)",
-                "https://flow.google.com/u/3/project/acc2e54a-127e-43cc-a851-2b1ee56e7b91",
+                "https://flow.google.com/u/0/project/YOUR_PROJECT_ID",
                 raw_cookies,
                 c_count,
                 1,

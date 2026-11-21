@@ -57,6 +57,10 @@ python flow_web_studio.py --port 8765
 python generate_elevenlabs_voice_and_mux.py
 ```
 
+## Dữ liệu mẫu
+
+`work_saiza_max_kleen_30s/` và `work_papacart_fb_reel/` chứa bộ nghiên cứu và production pack mẫu (chỉ text và ảnh tham chiếu, không có video). Web studio dùng chúng để tạo dự án demo. Thay `YOUR_PROJECT_ID` trong URL Flow bằng URL project Google Flow của bạn.
+
 ## Bảo mật
 
 `flow_cookies.txt`, `.env`, `*.db`, media sinh ra đều nằm trong `.gitignore`. **Không commit cookie hoặc API key.**

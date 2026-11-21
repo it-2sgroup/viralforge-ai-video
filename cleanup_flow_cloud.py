@@ -13,7 +13,7 @@ from playwright.async_api import async_playwright
 if sys.platform == "win32":
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
-PROJECT_URL = "https://flow.google.com/u/3/project/acc2e54a-127e-43cc-a851-2b1ee56e7b91"
+PROJECT_URL = "https://flow.google.com/u/0/project/YOUR_PROJECT_ID"
 CLOUD_BACKUP_DIR = Path(__file__).resolve().parent / "SAVED_GOOGLE_FLOW_MEDIA" / "Tat_Ca_Tu_Google_Flow_Cloud"
 CLOUD_BACKUP_DIR.mkdir(parents=True, exist_ok=True)
 

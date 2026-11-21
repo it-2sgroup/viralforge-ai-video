@@ -2,7 +2,7 @@
 """Google Flow (Veo) Automated Video Generator CLI for Viral Cloner Production Packs.
 
 Usage:
-  1. Dán cookie tài khoản Google Flow (`https://labs.google/fx/tools/flow`) vào file `d:\\project\\flow_cookies.txt`
+  1. Dán cookie tài khoản Google Flow (`https://labs.google/fx/tools/flow`) vào file `flow_cookies.txt`
   2. Kiểm tra kết nối Cookie & lấy Access Token:
      python flow_auto.py --check
   3. Tạo tự động thử nghiệm Shot #01 của Mô-típ #1 (SAIZA MAX-KLEEN ULTRA):
@@ -29,8 +29,8 @@ from viral_cloner.flow_generator import (
 DEFAULT_COOKIE_FILE = Path(__file__).resolve().parent / "flow_cookies.txt"
 DEFAULT_PACK_JSON = (
     Path(__file__).resolve().parent
-    / "examples"
-    / "saiza_max_kleen_30s"
+    / "work_saiza_max_kleen_30s"
+    / "05_production_packs"
     / "extreme-stain-transformation"
     / "production_pack.json"
 )
@@ -55,7 +55,7 @@ def run_auto_generation(
     simple_cookies, pw_cookies = load_cookies_from_file(cookie_file)
     if not simple_cookies:
         print(f"⚠️ File `{cookie_file.name}` hiện đang trống hoặc chưa có cookie.")
-        print("👉 Hãy mở file `d:\\project\\flow_cookies.txt`, dán cookie Google Flow của bạn vào rồi chạy lại!")
+        print("👉 Hãy mở file `flow_cookies.txt`, dán cookie Google Flow của bạn vào rồi chạy lại!")
         return 1
 
     print(f"🔑 Đã nạp {len(simple_cookies)} trường cookie từ `{cookie_file.name}`.")

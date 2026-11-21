@@ -1,7 +1,7 @@
 """Module 2: Viral Video Harvester & Empirical Viral Scorer.
 
 Ingests reference viral videos from:
-1. Local directories of downloaded TikTok / Douyin `.mp4` videos (e.g., `d:\\project\\downloads`)
+1. Local directories of downloaded TikTok / Douyin `.mp4` videos (e.g., `downloads`)
 2. Specific `.mp4` file paths passed via CLI
 3. Optional companion metadata `.json` files (views, likes, saves/collects, shares)
 

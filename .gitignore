@@ -11,6 +11,10 @@ downloads/
 studio_storage/
 SAVED_GOOGLE_FLOW_MEDIA/
 work_*/
+# ...ngoại trừ dữ liệu mẫu (chỉ text + ảnh tham chiếu)
+!work_saiza_max_kleen_30s/
+!work_papacart_fb_reel/
+_trimmed_temp/
 debug/
 *.mp4
 *.mp3
