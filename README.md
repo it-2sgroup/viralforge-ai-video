@@ -1,28 +1,32 @@
 # ViralForge AI Video
 
-Luồng tạo video ngắn bằng AI (TikTok Shop / Reels) từ ý tưởng đến video hoàn chỉnh:
+**English** | [Tiếng Việt](README.vi.md)
+
+Turn an idea into a finished short vertical video (TikTok Shop / Reels / Shorts) with AI — by studying what already went viral and rebuilding it.
 
 ```
-Ý tưởng → Tìm video viral → Giải phẫu video mẫu → Mô-típ viral → Production pack
-        → Sinh clip bằng Google Flow (Veo) → Giọng đọc ElevenLabs → Dựng bằng short-video-kit
+Idea → Find viral videos → Deconstruct a reference → Viral motifs → Production pack
+     → Generate clips with Google Flow (Veo) → ElevenLabs voiceover → Edit with short-video-kit
 ```
 
-## Thành phần
+## Components
 
-| Thành phần | Vai trò |
+| Component | What it does |
 |---|---|
-| `download_tiktok.py` | Tải video TikTok không logo (đọc `links.txt` hoặc tham số) để làm video mẫu |
-| `viral_cloner.py` + `viral_cloner/` | Mở rộng từ khóa, chấm điểm video viral, giải phẫu (shot/cut/âm thanh/STT), tổng hợp mô-típ, sinh storyboard + prompt ảnh/video + `edit-plan.md` |
-| `flow_auto.py` | CLI tự động sinh các cảnh trên Google Flow (Veo) từ `production_pack.json` |
-| `flow_web_studio.py` + `flow_studio_app/` | Web Studio (FastAPI + SQLite, nhiều người dùng) quản lý dự án, cảnh, hàng đợi sinh clip |
-| `generate_elevenlabs_voice_and_mux.py` | Sinh giọng đọc ElevenLabs v3 theo từng cảnh, khớp thời lượng và ghép vào clip |
-| `prepare_fixed_model_project5.py` | Khóa nhân vật/bối cảnh/sản phẩm đồng nhất giữa các cảnh |
-| `cleanup_flow_cloud.py`, `clear_studio_media.py` | Sao lưu và dọn media trên Flow cloud / studio cục bộ |
-| `examples/` | Ví dụ đầu ra (production pack SAIZA MAX-KLEEN 30s) |
+| `download_tiktok.py` | Downloads TikTok videos without watermark (reads `links.txt` or CLI args) to use as references |
+| `viral_cloner.py` + `viral_cloner/` | Keyword expansion, viral scoring, video deconstruction (shots, cuts, audio, STT), motif synthesis, and generation of storyboard, image/video prompts and an `edit-plan.md` |
+| `flow_auto.py` | CLI that generates scenes on Google Flow (Veo) from a `production_pack.json` |
+| `flow_web_studio.py` + `flow_studio_app/` | Multi-user web studio (FastAPI + SQLite) for projects, scenes and the generation queue |
+| `generate_elevenlabs_voice_and_mux.py` | Generates ElevenLabs v3 voiceover per scene, fits it to scene length and muxes it into the clips |
+| `prepare_fixed_model_project5.py` | Locks character / setting / product continuity across scenes |
+| `cleanup_flow_cloud.py`, `clear_studio_media.py` | Back up and clean media on Flow cloud / local studio storage |
+| `examples/` | Sample output (a 30 s SAIZA MAX-KLEEN production pack) |
 
-Dựng video cuối dùng repo riêng [`short-video-kit`](https://github.com/it-2sgroup/short-video-kit) — clone vào thư mục `short-video-kit/` cạnh các file này.
+Final editing uses the separate [`short-video-kit`](https://github.com/it-2sgroup/short-video-kit) repo — clone it into a `short-video-kit/` folder next to these files.
 
-## Cài đặt
+## Setup
+
+Requires Python 3.12+ and `ffmpeg` on your PATH.
 
 ```powershell
 git clone https://github.com/it-2sgroup/short-video-kit.git short-video-kit
@@ -30,31 +34,37 @@ python -m venv .venv
 .venv\Scripts\activate
 pip install -r requirements.txt
 playwright install chromium
-copy .env.example .env   # rồi điền ELEVENLABS_API_KEY
+copy .env.example .env   # then set ELEVENLABS_API_KEY
 ```
 
-Cần `ffmpeg` trong PATH.
-
-## Sử dụng
+## Usage
 
 ```powershell
-# 1. Tải video mẫu
+# 1. Download reference videos
 python download_tiktok.py "https://www.tiktok.com/@user/video/..."
 
-# 2. Nghiên cứu + giải phẫu + sinh production pack
-python viral_cloner.py --idea "miếng lau sàn" --video-dir downloads --top 1 --out work_mieng_lau_san
+# 2. Research + deconstruct + generate a production pack
+python viral_cloner.py --idea "floor mop pads" --video-dir downloads --top 1 --out work_mop_pads
 
-# 3. Sinh clip trên Google Flow (dán cookie vào flow_cookies.txt trước)
+# 3. Generate clips on Google Flow (paste your cookies into flow_cookies.txt first)
 python flow_auto.py --check
 python flow_auto.py --all
 
-# Hoặc dùng Web Studio
+# Or use the web studio
 python flow_web_studio.py --port 8765
 
-# 4. Giọng đọc (đặt ELEVENLABS_API_KEY trong môi trường)
+# 4. Voiceover (set ELEVENLABS_API_KEY in your environment)
 python generate_elevenlabs_voice_and_mux.py
 ```
 
-## Bảo mật
+## Security
 
-`flow_cookies.txt`, `.env`, `*.db`, media sinh ra đều nằm trong `.gitignore`. **Không commit cookie hoặc API key.**
+`flow_cookies.txt`, `.env`, `*.db` and generated media are git-ignored. **Never commit cookies or API keys.**
+
+## Disclaimer
+
+This project automates third-party web services using your own account cookies; make sure your use complies with their terms of service. TikTok, Google Flow/Veo and ElevenLabs are trademarks of their respective owners and this project is not affiliated with them.
+
+## License
+
+[MIT](LICENSE)
