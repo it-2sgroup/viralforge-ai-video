@@ -127,7 +127,7 @@ def cmd_new(args: argparse.Namespace) -> int:
             "image_model": os.environ.get("FLOW_IMAGE_MODEL", "Nano Banana"),
             "video_model": os.environ.get("FLOW_VIDEO_MODEL", "Omni 1.2 Flash"),
             "voice_model": os.environ.get("ELEVENLABS_MODEL_ID", "eleven_v3"),
-            "voice_id": os.environ.get("ELEVENLABS_VOICE_ID", "FGY2WhTYpPnrIDTdsKH5"),
+            "voice_id": os.environ.get("ELEVENLABS_VOICE_ID", "pNInz6obpgDQGcFmaJgB"),
         },
         "db_project_id": 0,
     }

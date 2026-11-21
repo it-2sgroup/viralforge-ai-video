@@ -974,7 +974,7 @@ def run_elevenlabs_voice_worker(
     tracker = get_user_tracker(user_id)
 
     api_key = (api_key_override or os.environ.get("ELEVENLABS_API_KEY") or "").strip()
-    voice_id = (voice_id_override or os.environ.get("ELEVENLABS_VOICE_ID") or "FGY2WhTYpPnrIDTdsKH5").strip()
+    voice_id = (voice_id_override or os.environ.get("ELEVENLABS_VOICE_ID") or "pNInz6obpgDQGcFmaJgB").strip()
     model_id = (os.environ.get("ELEVENLABS_MODEL_ID") or "eleven_v3").strip()
 
     if not api_key:
@@ -1067,7 +1067,7 @@ def run_elevenlabs_voice_worker(
             raw_dur = _probe_audio_duration(trimmed_wav)
             usable_slot = max(1.0, dur - 0.12)
             if raw_dur > usable_slot:
-                tempo = min(1.45, max(1.0, raw_dur / usable_slot))
+                tempo = min(1.85, max(1.0, raw_dur / usable_slot))
             elif raw_dur < usable_slot * 0.72:
                 tempo = max(0.92, raw_dur / (usable_slot * 0.82))
             else:

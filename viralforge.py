@@ -393,7 +393,7 @@ def export_project_to_plan_json(project_id: int, out_json_path: Path) -> dict:
             "image_model": os.environ.get("FLOW_IMAGE_MODEL", "Nano Banana"),
             "video_model": os.environ.get("FLOW_VIDEO_MODEL", "Omni 1.2 Flash"),
             "voice_model": os.environ.get("ELEVENLABS_MODEL_ID", "eleven_v3"),
-            "voice_id": os.environ.get("ELEVENLABS_VOICE_ID", "FGY2WhTYpPnrIDTdsKH5"),
+            "voice_id": os.environ.get("ELEVENLABS_VOICE_ID", "pNInz6obpgDQGcFmaJgB"),
         },
         "style_bible": json.loads(p_dict.get("style_bible_json") or "{}"),
         "reference_assets": json.loads(p_dict.get("reference_assets_json") or "[]"),
