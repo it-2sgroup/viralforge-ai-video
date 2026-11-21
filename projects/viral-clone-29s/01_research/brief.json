@@ -1,0 +1,39 @@
+{
+  "product_name_vi": "Miếng Lau Sàn Hòa Tan Đa Năng SAIZA MAX-KLEEN ULTRA (Túi 30 tờ)",
+  "category": "product-demo",
+  "mode": "clone_reference_video",
+  "source_reference_video": "projects/viral-clone-29s/01_research/refs/source_reference.mp4",
+  "source_author": "@zghph1022",
+  "source_duration_sec": 29.12,
+  "usps": [
+    "Mở túi ra là hương hoa thơm ngát lan tỏa ngay lập tức, khử sạch mùi tanh ẩm",
+    "1 tờ giấy mỏng hòa tan nhanh trong thùng cây lau nhà xoay/phẳng chỉ trong vài giây, tạo bọt mịn làm sạch sâu",
+    "Đa năng: Dùng lau sàn gỗ đỏ, gạch men vân đá xám, gạch nhà tắm, mặt bếp đều sạch bóng không ăn mòn",
+    "Túi zip 30 tờ siêu tiết kiệm, mỗi lần lau nhà chỉ cần rút đúng 1 tờ, thân thiện với thú cưng và an toàn cho da tay"
+  ],
+  "pain_points": [
+    "Sàn gỗ, gạch đá hoa và nhà tắm bám bẩn, dầu mỡ, vết ố lâu ngày lau nước thường không sạch",
+    "Nước lau sàn chai lớn cồng kềnh, đổ quá tay gây trơn trượt và bết rít"
+  ],
+  "visual_triggers": [
+    "Cảnh #01 (0.0s-4.0s): Góc nhìn Top-down thẳng xuống thùng cây lau nhà chứa nước trong suốt, thả miếng giấy lau sàn hòa tan tan nhanh tạo xoáy nước sạch",
+    "Cảnh #02 (4.0s-7.5s): Chổi chà sàn tạo lớp bọt trắng mịn dày đặc cuốn trôi vết bẩn trên nền gạch xám nhà tắm",
+    "Cảnh #03 (7.5s-11.0s): Cây lau sàn phẳng màu trắng lướt trên sàn gỗ nâu đỏ phủ bọt mịn, kéo tới đâu sàn gỗ bóng loáng tới đó",
+    "Cảnh #04 (11.0s-14.5s): Bàn tay cầm xấp giấy lau sàn hòa tan xòe rộng như cánh quạt bên cửa sổ thoáng đãng",
+    "Cảnh #05 (14.5s-18.5s): Cận cảnh thả 1 tờ giấy lau sàn màu xanh dương vào thùng vắt cây lau nhà tròn màu trắng -> tờ giấy tự tan ngay trên mặt nước",
+    "Cảnh #06 (18.5s-22.0s): Cận cảnh hai bàn tay tách xấp 30 tờ giấy lau sàn mỏng mịn phía trước túi zip sản phẩm SAIZA MAX-KLEEN ULTRA",
+    "Cảnh #07 (22.0s-25.5s): Đẩy cây lau sàn trên nền gạch men vân đá cẩm thạch xám bóng loáng như gương phản chiếu khung cửa sổ",
+    "Cảnh #08 (25.5s-29.1s): Cận cảnh hai bàn tay lật từng tờ giấy lau sàn xốp mịn + giơ túi SAIZA MAX-KLEEN ULTRA 30 tờ chốt đơn"
+  ],
+  "visual_anchors": {
+    "character_anchor": "Same 28-year-old Vietnamese woman's clean fair-skinned hands wearing dark-navy home loungewear",
+    "environment_anchor": "Same bright modern apartment featuring a mop bucket with clear water, grey marble-veined porcelain floor tiles, warm reddish-brown hardwood floor planks, and a sunny window",
+    "product_anchor": "Rectangular sky-blue dissolvable floor cleaning sheets (11cm x 15cm, matte porous paper-like texture) and the horizontal light-blue-and-white SAIZA MAX-KLEEN ULTRA resealable zip pouch (30 TỜ)",
+    "camera_style": "9:16 vertical TikTok UGC product demo aesthetic, iPhone 16 Pro 4K 60fps, crisp natural daylight, high-contrast water/foam/mirror-tile physics, playback speed 1.55x"
+  },
+  "reference_images": [
+    "work_saiza_max_kleen_30s/saiza_pouch_ref.png",
+    "work_saiza_max_kleen_30s/saiza_sheets_ref.png",
+    "reference/saiza_ref_2_dissolve.jpg"
+  ]
+}
