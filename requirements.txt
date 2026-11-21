@@ -1,9 +1,12 @@
-fastapi
-uvicorn
-pydantic
-requests
-playwright
-numpy
-opencv-python
-# Phân tích video tham chiếu (STT) - xem thêm short-video-kit/requirements.txt
-faster-whisper==1.2.1
+# Đã kiểm tra với Python 3.12 (Windows). Các dòng ghim chính xác là phiên bản đang chạy tốt.
+fastapi==0.165.0
+uvicorn==0.54.0
+pydantic==2.14.3
+python-multipart==0.0.34   # upload ảnh tham chiếu trong Web Studio
+requests==2.34.2
+playwright==1.65.2         # sau đó: playwright install chromium
+numpy==2.5.3
+# Chưa kiểm tra trong venv hiện tại (cài trong venv của short-video-kit): dùng khoảng phiên bản
+opencv-python>=4.9,<5      # phân tích khung hình (deconstructor)
+yt-dlp>=2025.1.1           # tải Facebook Reels / Shorts (harvester)
+faster-whisper==1.2.1      # bóc băng lời thoại, giữ khớp short-video-kit

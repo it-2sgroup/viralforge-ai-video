@@ -1,3 +1,5 @@
+> Nguồn chính cho agent là [AGENTS.md](AGENTS.md). File này là hướng dẫn chi tiết bổ sung.
+
 # 🤖 AGENT_GUIDE.md — Hướng Dẫn Chuẩn Cho AI Agent Vận Hành ViralForge AI Video
 
 Tài liệu này giúp bất kỳ AI Agent nào (Antigravity, Claude Code, Cursor, Codex...) khi mở repo `viralforge-ai-video` đều có thể **tái tạo chính xác 100% quy trình sản xuất video AI thương mại (TikTok / Reels / Shorts)** với:

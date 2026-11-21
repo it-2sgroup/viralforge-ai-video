@@ -61,6 +61,10 @@ python generate_elevenlabs_voice_and_mux.py
 
 `work_saiza_max_kleen_30s/` and `work_papacart_fb_reel/` hold sample research and production packs (text and reference images only; no video). The web studio seeds its demo projects from them. Replace `YOUR_PROJECT_ID` in the Flow URLs with your own Google Flow project URL.
 
+## For AI agents
+
+Read [AGENTS.md](AGENTS.md) first. Roadmap: [docs/ANALYSIS-AND-ROADMAP.md](docs/ANALYSIS-AND-ROADMAP.md).
+
 ## Security
 
 `flow_cookies.txt`, `.env`, `*.db` and generated media are git-ignored. **Never commit cookies or API keys.**
