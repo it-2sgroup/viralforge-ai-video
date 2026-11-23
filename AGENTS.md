@@ -108,6 +108,8 @@ python vf.py plan-validate <slug> --sync-db --json
    ```
    *(Nếu chỉ muốn tạo lại một vài cảnh cụ thể, thêm `--scenes 3,4`)*.
 
+   **Độ bền khi render:** `gen --step images|videos` chạy theo lô nhỏ (`--batch-size 5`, mỗi lô một phiên Chrome mới), tự thử lại riêng từng cảnh còn thiếu một lần, và trả `ok:false` kèm `missing_scenes` nếu vẫn thiếu. Mọi tiến trình dùng hồ sơ Chrome cố định (CLI, Web Studio, luồng xoay cookie 25 phút) đều qua khoá liên tiến trình `studio_storage/.flow_browser.lock`, nên luồng xoay cookie tự bỏ qua khi đang render. Nếu một cảnh hết thời gian chờ ngay cả khi chạy riêng, nhiều khả năng Flow âm thầm lọc prompt: viết lại `video_prompt` đơn giản hơn rồi chạy `vf.py retry <slug> --scenes N --video-prompt "..."`. Kiểm thử khoá: `python -m unittest tests.test_flow_browser_lock`.
+
 ---
 
 ### 🟣 GIAI ĐOẠN 4: Hậu Kỳ Tăng Tốc `1.55x` & Bộ Kit Edit Video (`vf.py edit`)

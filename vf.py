@@ -657,25 +657,71 @@ def cmd_gen(args: argparse.Namespace) -> int:
 
     from viralforge import cmd_generate
     step_map = {"images": "image", "image": "image", "videos": "video", "video": "video", "voice": "voice", "both": "both", "all": "all"}
-    cmd_generate(
-        argparse.Namespace(
-            project_id=pid,
-            step=step_map.get(args.step.lower(), "all"),
-            scenes=args.scenes,
-            with_first_frame_images=False,
+    step = step_map.get(args.step.lower(), "all")
+
+    def _run(scene_orders: list[int] | None) -> None:
+        cmd_generate(
+            argparse.Namespace(
+                project_id=pid,
+                step=step,
+                scenes=",".join(str(n) for n in scene_orders) if scene_orders else args.scenes,
+                with_first_frame_images=False,
+            )
         )
-    )
-    _sync_storage_to_project_folder(slug, pid)
+
+    missing: list[int] = []
+    batch_size = max(0, int(getattr(args, "batch_size", 0) or 0))
+    if step in ("image", "video") and batch_size > 0:
+        # Short browser sessions: a fresh Chrome per small batch keeps one stuck page from sinking the whole run.
+        orders = _selected_scene_orders(pid, args.scenes)
+        for i in range(0, len(orders), batch_size):
+            _run(orders[i:i + batch_size])
+            _sync_storage_to_project_folder(slug, pid)
+        # Flow sometimes silently drops a render: retry each missing scene once on its own.
+        for od in _missing_scene_orders(pid, orders, step):
+            _run([od])
+        _sync_storage_to_project_folder(slug, pid)
+        missing = _missing_scene_orders(pid, orders, step)
+    else:
+        _run(None)
+        _sync_storage_to_project_folder(slug, pid)
+
+    ok = not missing
     emit_output(
         {
-            "ok": True,
+            "ok": ok,
             "command": "gen",
-            "summary": f"Đã thực thi xong bước `{args.step}` cho dự án `projects/{slug}/`",
+            "summary": (
+                f"Đã thực thi xong bước `{args.step}` cho dự án `projects/{slug}/`"
+                if ok
+                else f"Chưa tạo được cảnh {missing} sau khi đã tự thử lại. Nếu vẫn lỗi, hãy đơn giản hoá "
+                     f"`video_prompt` của cảnh đó (Flow có thể âm thầm lọc prompt) rồi chạy "
+                     f"`python vf.py retry {slug} --scenes {','.join(map(str, missing))} --video-prompt \"...\"`."
+            ),
+            "missing_scenes": missing,
             "state_json": str(get_project_dir(slug) / "03_assets" / "state.json"),
         },
         as_json=args.json,
     )
-    return 0
+    return 0 if ok else 2
+
+
+def _selected_scene_orders(pid: int, scenes_arg: str) -> list[int]:
+    conn = get_db()
+    rows = conn.execute("SELECT scene_order FROM scenes WHERE project_id = ? ORDER BY scene_order ASC", (pid,)).fetchall()
+    conn.close()
+    orders = [int(r["scene_order"]) for r in rows]
+    wanted = {int(x) for x in (scenes_arg or "").split(",") if x.strip().isdigit()}
+    return [o for o in orders if o in wanted] if wanted else orders
+
+
+def _missing_scene_orders(pid: int, orders: list[int], step: str) -> list[int]:
+    col = "first_frame_relpath" if step == "image" else "video_clip_relpath"
+    conn = get_db()
+    rows = conn.execute(f"SELECT scene_order, {col} AS rel FROM scenes WHERE project_id = ?", (pid,)).fetchall()
+    conn.close()
+    have = {int(r["scene_order"]) for r in rows if r["rel"] and (PROJECT_ROOT / r["rel"]).exists()}
+    return [o for o in orders if o not in have]
 
 
 def cmd_edit(args: argparse.Namespace) -> int:
@@ -759,6 +805,9 @@ def cmd_retry(args: argparse.Namespace) -> int:
     sdir = PROJECT_ROOT / "studio_storage" / f"proj_{pid}"
     voice_dir = sdir / "elevenlabs_voices"
     trim_dir = sdir / "trimmed_voiced"
+    # Projects made without voiceover never created these folders; the silent-backup copy below needs them.
+    voice_dir.mkdir(parents=True, exist_ok=True)
+    trim_dir.mkdir(parents=True, exist_ok=True)
     scene_ids = []
 
     for r in rows:
@@ -889,6 +938,7 @@ def main() -> None:
     p_gen.add_argument("slug", type=str)
     p_gen.add_argument("--step", choices=["images", "image", "videos", "video", "voice", "both", "all"], default="all")
     p_gen.add_argument("--scenes", type=str, default="")
+    p_gen.add_argument("--batch-size", type=int, default=5, help="Số cảnh mỗi phiên trình duyệt khi tạo ảnh/video (0 = một phiên duy nhất)")
     p_gen.add_argument("--json", action="store_true")
 
     p_ed = sub.add_parser("edit", help="Assemble 1.55x voiced master video & export short-video-kit project")

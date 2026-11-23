@@ -92,6 +92,176 @@ def get_cookie_rotation_state() -> dict:
     return dict(_COOKIE_ROTATION_STATE)
 
 
+# ------------------------------------------------------------------------------
+# Cross-process lock for the persistent Chrome profile
+# ------------------------------------------------------------------------------
+# `_FLOW_BROWSER_LOCK` only serialises threads of ONE process. `vf.py gen` (CLI) and the Web Studio
+# server (with its 25-minute cookie keep-alive daemon) are separate processes that share the same
+# `chrome_flow_profile` directory; when the daemon opened that profile in the middle of a render it
+# hijacked/closed the render browser and every following scene silently timed out. This lock file
+# makes every code path that drives the profile mutually exclusive across processes as well.
+FLOW_BROWSER_LOCK_FILE = MEDIA_STORAGE_DIR / ".flow_browser.lock"
+_LOCK_STALE_SEC = 6 * 3600  # guards against PID reuse after a crash
+
+
+class FlowBrowserBusy(RuntimeError):
+    """Another process/thread is currently driving the persistent Chrome profile."""
+
+
+def _pid_alive(pid: int) -> bool:
+    if pid <= 0:
+        return False
+    if os.name == "nt":
+        import ctypes
+
+        k32 = ctypes.windll.kernel32
+        handle = k32.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+        if not handle:
+            return False
+        try:
+            code = ctypes.c_ulong()
+            if not k32.GetExitCodeProcess(handle, ctypes.byref(code)):
+                return True
+            return code.value == 259  # STILL_ACTIVE
+        finally:
+            k32.CloseHandle(handle)
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
+
+
+def _read_lock_owner() -> Optional[dict]:
+    try:
+        data = json.loads(FLOW_BROWSER_LOCK_FILE.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else None
+    except Exception:
+        return None
+
+
+def _foreign_lock_owner() -> Optional[dict]:
+    """Return the live owner (a different process) of the lock file, or None. Stale files are removed."""
+    if not FLOW_BROWSER_LOCK_FILE.exists():
+        return None
+    owner = _read_lock_owner()
+    if owner is None:
+        # Empty/partial file: another process may be writing it right now.
+        try:
+            if time.time() - FLOW_BROWSER_LOCK_FILE.stat().st_mtime < 5:
+                return {"pid": 0, "owner": "unknown"}
+            FLOW_BROWSER_LOCK_FILE.unlink()
+        except OSError:
+            pass
+        return None
+    pid = int(owner.get("pid") or 0)
+    stale = (
+        pid == os.getpid()  # we hold the thread lock when we get here, so this is a leftover of ours
+        or not _pid_alive(pid)
+        or time.time() - float(owner.get("ts") or 0) > _LOCK_STALE_SEC
+    )
+    if stale:
+        try:
+            FLOW_BROWSER_LOCK_FILE.unlink()
+        except OSError:
+            pass
+        return None
+    return owner
+
+
+def flow_browser_busy() -> bool:
+    """True when this process or another process is currently driving the persistent Chrome profile."""
+    if _FLOW_BROWSER_LOCK.locked():
+        return True
+    owner = _foreign_lock_owner()
+    return owner is not None and int(owner.get("pid") or 0) != os.getpid()
+
+
+class FlowBrowserLock:
+    """Thread lock + lock file. `acquire()` returns False if the browser stays busy for `timeout` seconds;
+    `with lock:` raises FlowBrowserBusy instead when it could not acquire."""
+
+    def __init__(self, owner: str, timeout: float = 0.0) -> None:
+        self.owner = owner
+        self.timeout = max(0.0, float(timeout))
+        self.busy_with = ""
+        self._held = False
+
+    def _try_create_file(self) -> bool:
+        foreign = _foreign_lock_owner()
+        if foreign is not None:
+            self.busy_with = f"{foreign.get('owner', '?')} (pid {foreign.get('pid', '?')})"
+            return False
+        try:
+            fd = os.open(str(FLOW_BROWSER_LOCK_FILE), os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+        except FileExistsError:
+            return False
+        except OSError:
+            FLOW_BROWSER_LOCK_FILE.parent.mkdir(parents=True, exist_ok=True)
+            return False
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            json.dump({"pid": os.getpid(), "owner": self.owner, "ts": time.time()}, fh)
+        return True
+
+    def acquire(self) -> bool:
+        if self._held:
+            return True
+        if not _FLOW_BROWSER_LOCK.acquire(True, self.timeout):
+            self.busy_with = "một tác vụ khác trong cùng tiến trình"
+            return False
+        deadline = time.time() + self.timeout
+        while True:
+            try:
+                if self._try_create_file():
+                    self._held = True
+                    return True
+            except Exception:
+                _FLOW_BROWSER_LOCK.release()
+                raise
+            if time.time() >= deadline:
+                _FLOW_BROWSER_LOCK.release()
+                return False
+            time.sleep(1.0)
+
+    def release(self) -> None:
+        if not self._held:
+            return
+        self._held = False
+        try:
+            owner = _read_lock_owner()
+            if owner is None or int(owner.get("pid") or 0) == os.getpid():
+                FLOW_BROWSER_LOCK_FILE.unlink()
+        except OSError:
+            pass
+        finally:
+            _FLOW_BROWSER_LOCK.release()
+
+    def __enter__(self) -> "FlowBrowserLock":
+        if not self.acquire():
+            raise FlowBrowserBusy(
+                f"Trình duyệt Google Flow đang được {self.busy_with or 'tiến trình khác'} sử dụng."
+            )
+        return self
+
+    def __exit__(self, *exc) -> None:
+        self.release()
+
+
+def _acquire_browser_or_finish(tracker: "UserJobTracker", owner: str, timeout: float = 180.0) -> Optional[FlowBrowserLock]:
+    """Acquire the browser lock for a long-running worker, or finish the tracker with a clear error."""
+    lock = FlowBrowserLock(owner, timeout=timeout)
+    if lock.acquire():
+        return lock
+    tracker.finish(
+        False,
+        f"❌ Trình duyệt Google Flow đang được {lock.busy_with or 'tiến trình khác'} sử dụng "
+        f"(đã chờ {int(timeout)}s). Hãy chờ tác vụ đó xong rồi chạy lại.",
+    )
+    return None
+
+
 def _cleanup_stale_profile_processes() -> None:
     """Wait briefly if another process is finishing with CHROME_PROFILE_DIR."""
     lockfile = CHROME_PROFILE_DIR / "lockfile"
@@ -207,12 +377,24 @@ def persist_rotated_cookies(context, acc_id: Optional[int] = None) -> int:
 
 
 def refresh_flow_cookie_session_once(user_id: int = 1, interactive_login: bool = False, wait_login_sec: int = 240) -> dict:
-    """Solution 1 + 2: Open Google Flow with the Persistent Chrome Profile to either:
+    """Open Google Flow with the Persistent Chrome Profile to either:
     - Headlessly ping & rotate `__Secure-1PSIDTS` every 25 minutes (`interactive_login=False`), or
-    - Open a visible Chrome window (`interactive_login=True`) so the user can log in once permanently."""
+    - Open a visible Chrome window (`interactive_login=True`) so the user can log in once permanently.
+
+    Never touches the profile while another process/thread is rendering with it: the background
+    rotation is skipped, and an interactive login reports that the browser is busy."""
+    try:
+        return _refresh_flow_cookie_session_impl(user_id, interactive_login, wait_login_sec)
+    except FlowBrowserBusy as busy:
+        if interactive_login:
+            return {"ok": False, "alive": False, "error": str(busy)}
+        return {"ok": True, "skipped": True, "reason": f"{busy} Bỏ qua lượt xoay vòng cookie này."}
+
+
+def _refresh_flow_cookie_session_impl(user_id: int, interactive_login: bool, wait_login_sec: int) -> dict:
     from playwright.sync_api import sync_playwright
 
-    if not interactive_login and _FLOW_BROWSER_LOCK.locked():
+    if not interactive_login and flow_browser_busy():
         return {
             "ok": True,
             "skipped": True,
@@ -228,7 +410,7 @@ def refresh_flow_cookie_session_once(user_id: int = 1, interactive_login: bool =
     if "YOUR_PROJECT_ID" in flow_url:
         flow_url = "https://flow.google.com/"
 
-    with _FLOW_BROWSER_LOCK:
+    with FlowBrowserLock("flow-login" if interactive_login else "cookie-rotation", timeout=60 if interactive_login else 0):
         try:
             with sync_playwright() as p:
                 headless = False if interactive_login else True
@@ -520,7 +702,11 @@ def run_project_scenes_worker(
     total_steps = len(scenes) * (2 if gen_mode == "both" else 1)
     tracker.start(f"Dự án [{proj['title'][:32]}] · Tạo {gen_mode.upper()} ({len(scenes)} cảnh · Tỉ lệ {aspect_ratio})", total_steps)
 
-    with _FLOW_BROWSER_LOCK:
+    browser_lock = _acquire_browser_or_finish(tracker, f"render-project-{project_id}")
+    if browser_lock is None:
+        return
+
+    with browser_lock:
         try:
             with sync_playwright() as p:
                 headless = bool(acc.get("headless", 1))
@@ -716,6 +902,12 @@ def run_project_scenes_worker(
                         saved_v = False
                         while time.time() - t0 < 240:
                             page.wait_for_timeout(8000)
+                            # Fail fast instead of silently burning 240s per scene when the browser is gone
+                            # (e.g. another process hijacked the profile) or the Google session was logged out.
+                            if page.is_closed():
+                                raise RuntimeError(f"Trình duyệt Google Flow đã bị đóng giữa chừng khi đang render Cảnh #{sc_order:02d}.")
+                            if "/about" in page.url or "accounts.google.com" in page.url:
+                                raise RuntimeError(f"Phiên Google Flow bị đăng xuất khi đang render Cảnh #{sc_order:02d}.")
                             cur_vids = _extract_all_video_urls_on_page(page)
                             new_vids = [v["src"] for v in cur_vids if v.get("src") and v["src"] not in known_vids]
                             elapsed = int(time.time() - t0)
@@ -805,7 +997,11 @@ def run_quick_playground_worker(user_id: int, creation_id: int) -> None:
 
     tracker.start(f"Tạo nhanh {mtype.upper()} ({ar}): {prompt[:40]}...", total_steps=1)
 
-    with _FLOW_BROWSER_LOCK:
+    browser_lock = _acquire_browser_or_finish(tracker, "quick-playground")
+    if browser_lock is None:
+        return
+
+    with browser_lock:
         try:
             with sync_playwright() as p:
                 headless = bool(acc.get("headless", 1))
@@ -1064,7 +1260,11 @@ def run_cleanup_flow_cloud_worker(user_id: int) -> None:
                 page.wait_for_timeout(400)
         return deleted
 
-    with _FLOW_BROWSER_LOCK:
+    browser_lock = _acquire_browser_or_finish(tracker, "cleanup-flow-cloud")
+    if browser_lock is None:
+        return
+
+    with browser_lock:
         try:
             with sync_playwright() as p:
                 headless = bool(acc.get("headless", 1))
