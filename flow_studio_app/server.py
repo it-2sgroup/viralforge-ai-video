@@ -28,6 +28,7 @@ from .flow_worker import (
     get_cookie_rotation_state,
     get_user_tracker,
     refresh_flow_cookie_session_once,
+    tracker_key,
     run_cleanup_flow_cloud_worker,
     run_elevenlabs_voice_worker,
     run_project_scenes_worker,
@@ -138,6 +139,7 @@ class GenerateProjectReq(BaseModel):
     gen_mode: str = "video"  # 'image' | 'video' | 'both'
     use_first_frame: bool = True
     force_regenerate: bool = False
+    account_id: Optional[int] = None  # render with this Google Flow account (own Chrome profile); None = default
 
 
 class QuickCreateReq(BaseModel):
@@ -277,6 +279,7 @@ def api_save_flow_account(req: FlowAccountReq, user: dict = Depends(get_current_
     conn = get_db()
     now = time.time()
     raw_cookies = req.cookies_raw.strip()
+    cur_ins = None
 
     if req.id:
         existing = conn.execute("SELECT * FROM flow_accounts WHERE id = ?", (req.id,)).fetchone()
@@ -305,7 +308,7 @@ def api_save_flow_account(req: FlowAccountReq, user: dict = Depends(get_current_
         )
     else:
         _, pw = parse_cookies_any_format(raw_cookies)
-        conn.execute(
+        cur_ins = conn.execute(
             """INSERT INTO flow_accounts
                (owner_user_id, label, project_url, cookies_raw, cookie_count, is_shared, headless, status, updated_at)
                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
@@ -321,11 +324,15 @@ def api_save_flow_account(req: FlowAccountReq, user: dict = Depends(get_current_
                 now,
             ),
         )
-    if raw_cookies:
+    saved_id = req.id or (cur_ins.lastrowid if cur_ins is not None else None)
+    default_id = conn.execute("SELECT MIN(id) FROM flow_accounts").fetchone()[0]
+    # `flow_cookies.txt` is the single-account paste file: only the default account may mirror into it,
+    # otherwise saving account #2 would overwrite account #1's cookies on the next sync.
+    if raw_cookies and saved_id == default_id:
         (PROJECT_ROOT / "flow_cookies.txt").write_text(raw_cookies + "\n", encoding="utf-8")
     conn.commit()
     conn.close()
-    return {"ok": True}
+    return {"ok": True, "id": saved_id}
 
 
 @app.post("/api/flow-accounts/cleanup-cloud")
@@ -344,18 +351,18 @@ def api_cookie_rotation_status(user: dict = Depends(get_current_user)):
 
 
 @app.post("/api/flow-accounts/rotate-now")
-def api_rotate_cookie_now(user: dict = Depends(get_current_user)):
-    res = refresh_flow_cookie_session_once(user_id=user["id"], interactive_login=False)
+def api_rotate_cookie_now(account_id: Optional[int] = None, user: dict = Depends(get_current_user)):
+    res = refresh_flow_cookie_session_once(user_id=user["id"], interactive_login=False, account_id=account_id)
     return {"ok": res.get("ok", False), "result": res, "rotation": get_cookie_rotation_state()}
 
 
 @app.post("/api/flow-accounts/interactive-login")
-def api_interactive_flow_login(user: dict = Depends(get_current_user)):
+def api_interactive_flow_login(account_id: Optional[int] = None, user: dict = Depends(get_current_user)):
     def _bg():
-        tracker = get_user_tracker(user["id"])
+        tracker = get_user_tracker(tracker_key(user["id"], account_id))
         tracker.start("🌐 Mở Chrome Hồ Sơ Cố Định (Persistent Profile) — Đăng nhập Google Flow 1 lần", 1)
         tracker.log("🖥️ Cửa sổ Chrome đang mở tại https://flow.google.com — Hãy đăng nhập Google Flow (hoặc kiểm tra đã vào trang dự án). Hệ thống sẽ tự động lưu Hồ sơ cố định + Cookie xoay vòng...")
-        res = refresh_flow_cookie_session_once(user_id=user["id"], interactive_login=True, wait_login_sec=240)
+        res = refresh_flow_cookie_session_once(user_id=user["id"], interactive_login=True, wait_login_sec=240, account_id=account_id)
         if res.get("alive"):
             tracker.completed_steps = 1
             tracker.finish(True, f"✅ Đã lưu Hồ Sơ Chrome Cố Định & {res.get('cookie_count', 0)} Cookie xoay vòng tự động!")
@@ -861,13 +868,13 @@ def api_delete_scene(scene_id: int, user: dict = Depends(get_current_user)):
 # --- Google Flow Generation & Assembly Endpoints ---
 @app.post("/api/projects/{project_id}/generate")
 def api_generate_project_scenes(project_id: int, req: GenerateProjectReq, user: dict = Depends(get_current_user)):
-    tracker = get_user_tracker(user["id"])
+    tracker = get_user_tracker(tracker_key(user["id"], req.account_id))
     if tracker.status == "running":
         raise HTTPException(status_code=409, detail="Đang có tiến trình Google Flow đang chạy. Vui lòng đợi hoàn tất!")
 
     t = threading.Thread(
         target=run_project_scenes_worker,
-        args=(user["id"], project_id, req.scene_ids, req.gen_mode, req.use_first_frame, req.force_regenerate),
+        args=(user["id"], project_id, req.scene_ids, req.gen_mode, req.use_first_frame, req.force_regenerate, req.account_id),
         daemon=True,
     )
     t.start()

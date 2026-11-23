@@ -592,21 +592,22 @@ def cmd_generate(args: argparse.Namespace) -> None:
     else:
         scene_ids = [s["id"] for s in scenes]
 
+    account_id = getattr(args, "account_id", None)
     step = (args.step or "all").lower()
     print(f"🚀 [STAGE 3] Bắt đầu tạo Media cho Dự án #{pid}: {proj['title']} (Chế độ: {step.upper()}, {len(scene_ids)} cảnh)")
 
     if step == "image":
-        run_project_scenes_worker(user_id=1, project_id=pid, scene_ids=scene_ids, gen_mode="image", use_first_frame=True)
+        run_project_scenes_worker(user_id=1, project_id=pid, scene_ids=scene_ids, gen_mode="image", use_first_frame=True, account_id=account_id)
     elif step == "video":
-        run_project_scenes_worker(user_id=1, project_id=pid, scene_ids=scene_ids, gen_mode="video", use_first_frame=True)
+        run_project_scenes_worker(user_id=1, project_id=pid, scene_ids=scene_ids, gen_mode="video", use_first_frame=True, account_id=account_id)
     elif step in ("image-and-video", "both"):
-        run_project_scenes_worker(user_id=1, project_id=pid, scene_ids=scene_ids, gen_mode="both", use_first_frame=True)
+        run_project_scenes_worker(user_id=1, project_id=pid, scene_ids=scene_ids, gen_mode="both", use_first_frame=True, account_id=account_id)
     elif step == "voice":
         run_elevenlabs_voice_worker(user_id=1, project_id=pid)
     elif step == "all":
         # Sequential pipeline: 1. Image / Video on Google Flow -> 2. Expressive Voiceover on ElevenLabs v3
         gen_m = "both" if args.with_first_frame_images else "video"
-        run_project_scenes_worker(user_id=1, project_id=pid, scene_ids=scene_ids, gen_mode=gen_m, use_first_frame=True)
+        run_project_scenes_worker(user_id=1, project_id=pid, scene_ids=scene_ids, gen_mode=gen_m, use_first_frame=True, account_id=account_id)
         run_elevenlabs_voice_worker(user_id=1, project_id=pid)
 
 

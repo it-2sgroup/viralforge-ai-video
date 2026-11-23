@@ -153,6 +153,8 @@ def init_db() -> None:
         "ALTER TABLE projects ADD COLUMN speed_multiplier REAL NOT NULL DEFAULT 1.55;",
         "ALTER TABLE projects ADD COLUMN ref_video_url TEXT NOT NULL DEFAULT '';",
         "ALTER TABLE scenes ADD COLUMN ref_keyframe_relpath TEXT NOT NULL DEFAULT '';",
+        # v2.2: one persistent Chrome profile per Google Flow account (empty = derive `chrome_flow_profile[_<id>]`)
+        "ALTER TABLE flow_accounts ADD COLUMN profile_dir TEXT NOT NULL DEFAULT '';",
     ]:
         try:
             cur.execute(alter_sql)

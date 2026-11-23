@@ -57,11 +57,17 @@ PROJECT_ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(PROJECT_ROOT))
 
 from flow_studio_app.database import get_db, init_db, load_dotenv_file
+from flow_studio_app.batch_runner import run_batch
 from flow_studio_app.flow_worker import (
     CHROME_PROFILE_DIR,
     _ensure_expressive_tags,
+    flow_browser_busy,
     get_active_flow_account_for_user,
+    get_user_tracker,
+    list_flow_account_ids,
+    profile_dir_for,
     refresh_flow_cookie_session_once,
+    tracker_key,
     run_elevenlabs_voice_worker,
     run_project_scenes_worker,
 )
@@ -249,64 +255,88 @@ def cmd_status(args: argparse.Namespace) -> int:
     return 0
 
 
-def _rotate_via_server_or_local() -> dict:
-    """If Web Studio server (127.0.0.1:8765) is running, delegate rotation to it so both
-    CLI and server share the exact same in-memory _FLOW_BROWSER_LOCK without ProcessSingleton conflicts."""
-    try:
-        import requests
-        login_r = requests.post(
-            "http://127.0.0.1:8765/api/auth/login",
-            json={"username": "admin", "password": os.environ.get("STUDIO_ADMIN_PASSWORD", "admin123")},
-            timeout=2,
-        )
-        if login_r.ok and login_r.json().get("token"):
-            tok = login_r.json()["token"]
-            rot_r = requests.post(
-                "http://127.0.0.1:8765/api/flow-accounts/rotate-now",
-                headers={"Authorization": f"Bearer {tok}"},
-                timeout=45,
-            )
-            if rot_r.ok and isinstance(rot_r.json().get("result"), dict):
-                return rot_r.json()["result"]
-    except Exception:
-        pass
-    return refresh_flow_cookie_session_once(user_id=1, interactive_login=False)
+def _rotate_via_server_or_local(account_id: Optional[int] = None) -> dict:
+    """Rotate/check one account's cookies from the CLI. The per-account cross-process lock makes this safe next
+    to the Web Studio keep-alive daemon and next to renders; if that account's profile is busy (rotating or
+    rendering) wait up to ~2 minutes for it, then report `busy` instead of fighting for the browser."""
+    res: dict = {}
+    for _ in range(6):
+        res = refresh_flow_cookie_session_once(user_id=1, interactive_login=False, account_id=account_id)
+        if not res.get("skipped"):
+            return res
+        time.sleep(20)
+    res["busy"] = True
+    return res
 
 
 # ==============================================================================
 # 3. `vf flow-doctor [--json]` & `vf flow-login` & `vf flow-rotate`
 # ==============================================================================
+def _doctor_one(account_id: Optional[int]) -> dict:
+    res = _rotate_via_server_or_local(account_id)
+    acc = get_active_flow_account_for_user(1, account_id)
+    cookie_count = int(res.get("cookie_count") or 0) or (acc["cookie_count"] if acc else 0)
+    return {
+        "account_id": acc["id"] if acc else account_id,
+        "account_label": acc["label"] if acc else "",
+        "google_flow_cookie_alive": bool(res.get("alive")),
+        "google_flow_cookie_count": cookie_count,
+        "google_flow_psidts_rotated": bool(res.get("psidts_rotated")),
+        "google_flow_landed_url": res.get("landed_url", ""),
+        "google_flow_title": res.get("title", ""),
+        "busy": bool(res.get("busy")),
+        "error": res.get("error", ""),
+        "chrome_profile_dir": res.get("chrome_profile_dir") or str(profile_dir_for(acc)),
+    }
+
+
 def cmd_flow_doctor(args: argparse.Namespace) -> int:
     load_dotenv_file()
     init_db()
 
-    res = _rotate_via_server_or_local()
-    flow_alive = bool(res.get("alive"))
-    cookie_count = int(res.get("cookie_count") or 0)
-    if not cookie_count:
-        acc = get_active_flow_account_for_user(1)
-        cookie_count = acc["cookie_count"] if acc else 0
-
     el_key = os.environ.get("ELEVENLABS_API_KEY", "").strip()
-    ok = flow_alive and bool(el_key)
+    elevenlabs = {
+        "elevenlabs_api_key_configured": bool(el_key),
+        "elevenlabs_model": os.environ.get("ELEVENLABS_MODEL_ID", "eleven_v3"),
+        "elevenlabs_voice_id": os.environ.get("ELEVENLABS_VOICE_ID", "pNInz6obpgDQGcFmaJgB"),
+    }
+    login_hint = (
+        "Nếu `google_flow_cookie_alive=false`, hãy chạy `python vf.py flow-login [--account N]` để đăng nhập 1 lần trong cửa sổ "
+        "Chrome cố định của tài khoản đó, hoặc dán JSON Cookie mới từ Cookie-Editor vào `flow_cookies.txt` (chỉ tài khoản mặc định) "
+        "rồi chạy lại `python vf.py flow-doctor`."
+    )
+
+    if getattr(args, "all", False):
+        ids = list_flow_account_ids() or [None]
+        accounts = [_doctor_one(i) for i in ids]
+        alive_n = sum(1 for a in accounts if a["google_flow_cookie_alive"])
+        ok = alive_n > 0 and bool(el_key)
+        emit_output(
+            {
+                "ok": ok,
+                "command": "flow-doctor",
+                "summary": f"{alive_n}/{len(accounts)} tài khoản Google Flow đang sống.",
+                "accounts": accounts,
+                **elevenlabs,
+                "remediation": "Sẵn sàng chạy hàng loạt." if ok else login_hint,
+            },
+            as_json=args.json,
+        )
+        return 0 if ok else 2
+
+    one = _doctor_one(getattr(args, "account", None))
+    ok = one["google_flow_cookie_alive"] and bool(el_key)
     emit_output(
         {
             "ok": ok,
             "command": "flow-doctor",
             "summary": "Khám sức khỏe Hồ Sơ Chrome Cố Định (Persistent Profile), Cookie Xoay Vòng Tự Động & ElevenLabs v3 API",
-            "google_flow_cookie_alive": flow_alive,
-            "google_flow_cookie_count": cookie_count,
-            "google_flow_psidts_rotated": bool(res.get("psidts_rotated")),
-            "google_flow_landed_url": res.get("landed_url", ""),
-            "google_flow_title": res.get("title", ""),
-            "chrome_profile_dir": str(CHROME_PROFILE_DIR),
-            "elevenlabs_api_key_configured": bool(el_key),
-            "elevenlabs_model": os.environ.get("ELEVENLABS_MODEL_ID", "eleven_v3"),
-            "elevenlabs_voice_id": os.environ.get("ELEVENLABS_VOICE_ID", "pNInz6obpgDQGcFmaJgB"),
+            **one,
+            **elevenlabs,
             "remediation": (
                 "Sẵn sàng tạo Ảnh, Video & Voice! Cookie đã được xoay vòng & lưu vào Hồ sơ cố định."
                 if ok
-                else "Nếu `google_flow_cookie_alive=false`, hãy chạy `python vf.py flow-login` để đăng nhập 1 lần trong cửa sổ Chrome cố định, hoặc dán JSON Cookie mới từ Cookie-Editor vào `flow_cookies.txt` rồi chạy lại `python vf.py flow-doctor`."
+                else ("Tài khoản đang render/bận, hãy thử lại sau." if one["busy"] else login_hint)
             ),
         },
         as_json=args.json,
@@ -318,17 +348,20 @@ def cmd_flow_login(args: argparse.Namespace) -> int:
     load_dotenv_file()
     init_db()
     wait_sec = int(getattr(args, "timeout", 240) or 240)
+    account_id = getattr(args, "account", None)
+    login_acc = get_active_flow_account_for_user(1, account_id)
+    profile_dir = profile_dir_for(login_acc)
     if not args.json:
-        print(f"🌐 Đang mở cửa sổ Chrome Hồ Sơ Cố Định tại `{CHROME_PROFILE_DIR}`...")
+        print(f"🌐 Đang mở cửa sổ Chrome Hồ Sơ Cố Định tại `{profile_dir}`...")
         print(f"👉 Bạn hãy đăng nhập Google Flow (hoặc nếu đã dán Cookie mới trong `flow_cookies.txt`, hệ thống sẽ tự nạp vào hồ sơ này). Thời gian chờ tối đa: {wait_sec}s...")
-    res = refresh_flow_cookie_session_once(user_id=1, interactive_login=True, wait_login_sec=wait_sec)
+    res = refresh_flow_cookie_session_once(user_id=1, interactive_login=True, wait_login_sec=wait_sec, account_id=account_id)
     ok = bool(res.get("alive"))
     emit_output(
         {
             "ok": ok,
             "command": "flow-login",
             "summary": (
-                f"Đã lưu phiên đăng nhập cố định vào `{CHROME_PROFILE_DIR}` và trích xuất {res.get('cookie_count', 0)} cookie xoay vòng!"
+                f"Đã lưu phiên đăng nhập cố định vào `{profile_dir}` và trích xuất {res.get('cookie_count', 0)} cookie xoay vòng!"
                 if ok
                 else "Chưa phát hiện phiên đăng nhập hợp lệ trên flow.google.com."
             ),
@@ -348,16 +381,18 @@ def cmd_flow_rotate(args: argparse.Namespace) -> int:
             print(f"🔄 Bắt đầu chạy tiến trình xoay vòng Cookie tự động mỗi {interval} giây (Ctrl+C để dừng)...")
         try:
             while True:
-                res = refresh_flow_cookie_session_once(user_id=1, interactive_login=False)
-                print(
-                    f"[{res.get('checked_at', '')}] alive={res.get('alive')} | "
-                    f"cookies={res.get('cookie_count', 0)} | PSIDTS={res.get('psidts_rotated', False)}"
-                )
+                only = getattr(args, "account", None)
+                for acc_id in ([only] if only else (list_flow_account_ids() or [None])):
+                    res = refresh_flow_cookie_session_once(user_id=1, interactive_login=False, account_id=acc_id)
+                    print(
+                        f"[{res.get('checked_at', '')}] account={acc_id or 'default'} alive={res.get('alive')} | "
+                        f"cookies={res.get('cookie_count', 0)} | PSIDTS={res.get('psidts_rotated', False)}"
+                    )
                 time.sleep(max(60, interval))
         except KeyboardInterrupt:
             return 0
 
-    res = _rotate_via_server_or_local()
+    res = _rotate_via_server_or_local(getattr(args, "account", None))
     ok = bool(res.get("alive"))
     emit_output(
         {
@@ -659,34 +694,50 @@ def cmd_gen(args: argparse.Namespace) -> int:
     step_map = {"images": "image", "image": "image", "videos": "video", "video": "video", "voice": "voice", "both": "both", "all": "all"}
     step = step_map.get(args.step.lower(), "all")
 
-    def _run(scene_orders: list[int] | None) -> None:
+    worker_errors: list[str] = []
+
+    def _run(scene_orders: list[int] | None) -> bool:
+        """Run one worker pass. False when the worker itself failed (expired login, busy/unknown account, dead
+        browser...) -- a pass that skips already-existing scenes must not be reported as a success then."""
+        tracker = get_user_tracker(tracker_key(1, None if step == "voice" else getattr(args, "account", None)))
+        tracker.status = "idle"
         cmd_generate(
             argparse.Namespace(
                 project_id=pid,
                 step=step,
                 scenes=",".join(str(n) for n in scene_orders) if scene_orders else args.scenes,
                 with_first_frame_images=False,
+                account_id=getattr(args, "account", None),
             )
         )
+        if tracker.status == "error":
+            worker_errors.append(next((ln for ln in reversed(tracker.logs) if "❌" in ln or "⚠️" in ln), "Worker Google Flow báo lỗi."))
+            return False
+        return True
 
     missing: list[int] = []
     batch_size = max(0, int(getattr(args, "batch_size", 0) or 0))
     if step in ("image", "video") and batch_size > 0:
         # Short browser sessions: a fresh Chrome per small batch keeps one stuck page from sinking the whole run.
         orders = _selected_scene_orders(pid, args.scenes)
+        healthy = True
         for i in range(0, len(orders), batch_size):
-            _run(orders[i:i + batch_size])
+            healthy = _run(orders[i:i + batch_size])
             _sync_storage_to_project_folder(slug, pid)
+            if not healthy:
+                break  # expired login / busy account: the remaining batches would fail the same way
         # Flow sometimes silently drops a render: retry each missing scene once on its own.
-        for od in _missing_scene_orders(pid, orders, step):
-            _run([od])
+        if healthy:
+            for od in _missing_scene_orders(pid, orders, step):
+                if not _run([od]):
+                    break
         _sync_storage_to_project_folder(slug, pid)
         missing = _missing_scene_orders(pid, orders, step)
     else:
         _run(None)
         _sync_storage_to_project_folder(slug, pid)
 
-    ok = not missing
+    ok = not missing and not worker_errors
     emit_output(
         {
             "ok": ok,
@@ -694,11 +745,16 @@ def cmd_gen(args: argparse.Namespace) -> int:
             "summary": (
                 f"Đã thực thi xong bước `{args.step}` cho dự án `projects/{slug}/`"
                 if ok
-                else f"Chưa tạo được cảnh {missing} sau khi đã tự thử lại. Nếu vẫn lỗi, hãy đơn giản hoá "
-                     f"`video_prompt` của cảnh đó (Flow có thể âm thầm lọc prompt) rồi chạy "
-                     f"`python vf.py retry {slug} --scenes {','.join(map(str, missing))} --video-prompt \"...\"`."
+                else (
+                    f"Worker Google Flow dừng vì lỗi: {worker_errors[-1]}"
+                    if worker_errors
+                    else f"Chưa tạo được cảnh {missing} sau khi đã tự thử lại. Nếu vẫn lỗi, hãy đơn giản hoá "
+                         f"`video_prompt` của cảnh đó (Flow có thể âm thầm lọc prompt) rồi chạy "
+                         f"`python vf.py retry {slug} --scenes {','.join(map(str, missing))} --video-prompt \"...\"`."
+                )
             ),
             "missing_scenes": missing,
+            "worker_errors": worker_errors,
             "state_json": str(get_project_dir(slug) / "03_assets" / "state.json"),
         },
         as_json=args.json,
@@ -844,6 +900,7 @@ def cmd_retry(args: argparse.Namespace) -> int:
         gen_mode="video",
         use_first_frame=False,  # Force attaching the real product reference image (`ref_image_relpath`)!
         force_regenerate=True,
+        account_id=getattr(args, "account", None),
     )
 
     # Re-mux existing fitted ElevenLabs v3 voiceover into the newly regenerated scene clip(s) and re-assemble master video
@@ -889,6 +946,130 @@ def cmd_retry(args: argparse.Namespace) -> int:
     return 0
 
 
+# ==============================================================================
+# 8. `vf flow-accounts list|add` & `vf batch <slug...>` — several Flow accounts rendering in parallel
+# ==============================================================================
+def cmd_flow_accounts(args: argparse.Namespace) -> int:
+    load_dotenv_file()
+    init_db()
+    conn = get_db()
+    if args.action == "add":
+        label = args.label.strip() or "Google Flow ULTRA (tài khoản mới)"
+        cur = conn.execute(
+            """INSERT INTO flow_accounts
+               (owner_user_id, label, project_url, cookies_raw, cookie_count, is_shared, headless, status, updated_at)
+               VALUES (1, ?, ?, '', 0, 1, ?, 'empty', ?)""",
+            (label, args.project_url.strip() or "https://flow.google.com", 0 if args.visible else 1, time.time()),
+        )
+        conn.commit()
+        new_id = cur.lastrowid
+        acc = dict(conn.execute("SELECT * FROM flow_accounts WHERE id = ?", (new_id,)).fetchone())
+        conn.close()
+        emit_output(
+            {
+                "ok": True,
+                "command": "flow-accounts",
+                "summary": f"Đã tạo tài khoản Flow #{new_id}. Chạy `python vf.py flow-login --account {new_id}` để đăng nhập 1 lần trong Chrome riêng của tài khoản này.",
+                "account_id": new_id,
+                "chrome_profile_dir": str(profile_dir_for(acc)),
+            },
+            as_json=args.json,
+        )
+        return 0
+
+    rows = [dict(r) for r in conn.execute("SELECT * FROM flow_accounts ORDER BY id ASC").fetchall()]
+    conn.close()
+    accounts = [
+        {
+            "id": r["id"],
+            "label": r["label"],
+            "status": r["status"],
+            "cookie_count": r["cookie_count"],
+            "headless": bool(r["headless"]),
+            "chrome_profile_dir": str(profile_dir_for(r)),
+            "busy": flow_browser_busy(str(r["id"])),
+        }
+        for r in rows
+    ]
+    emit_output({"ok": True, "command": "flow-accounts", "summary": f"{len(accounts)} tài khoản Google Flow.", "accounts": accounts}, as_json=args.json)
+    return 0
+
+
+def _last_json(text: str) -> dict:
+    """The last top-level JSON object printed by a `vf.py ... --json` subprocess (progress lines precede it)."""
+    idx = text.rfind("\n{\n")
+    for cand in ([text[idx + 1:]] if idx >= 0 else []) + [text]:
+        try:
+            data = json.loads(cand)
+            return data if isinstance(data, dict) else {}
+        except Exception:
+            continue
+    return {}
+
+
+def cmd_batch(args: argparse.Namespace) -> int:
+    load_dotenv_file()
+    init_db()
+    slugs = [s.strip().lower() for s in args.slugs if s.strip()]
+    missing_plans = [s for s in slugs if not (get_project_dir(s) / "02_plan" / "plan.json").exists()]
+    if missing_plans:
+        emit_output({"ok": False, "command": "batch", "summary": f"Thiếu `02_plan/plan.json` cho: {missing_plans}"}, as_json=args.json)
+        return 1
+
+    wanted = [int(x) for x in args.accounts.split(",") if x.strip().isdigit()]
+    usable = list_flow_account_ids()
+    accounts = [a for a in wanted if a in usable] if wanted else usable
+    if not accounts:
+        emit_output(
+            {"ok": False, "command": "batch", "summary": "Không có tài khoản Google Flow khả dụng (cần cookie). Chạy `vf.py flow-accounts list` / `flow-login --account N`."},
+            as_json=args.json,
+        )
+        return 1
+
+    if args.dry_run:
+        plan = {str(a): slugs[i::len(accounts)] for i, a in enumerate(accounts)}
+        emit_output({"ok": True, "command": "batch", "summary": f"{len(slugs)} dự án trên {len(accounts)} tài khoản (dry-run).", "initial_assignment": plan}, as_json=args.json)
+        return 0
+
+    env = {**os.environ, "PYTHONIOENCODING": "utf-8"}
+
+    def runner(slug: str, acc_id: int) -> dict:
+        t0 = time.time()
+        print(f"▶️  [batch] `{slug}` bắt đầu trên tài khoản #{acc_id}", flush=True)
+        gen = subprocess.run(
+            [sys.executable, str(PROJECT_ROOT / "vf.py"), "gen", slug, "--step", args.step, "--account", str(acc_id),
+             "--batch-size", str(args.batch_size), "--json"],
+            capture_output=True, text=True, encoding="utf-8", errors="replace", cwd=str(PROJECT_ROOT), env=env,
+        )
+        info = _last_json(gen.stdout)
+        res: dict = {"ok": gen.returncode == 0, "summary": info.get("summary", ""), "missing_scenes": info.get("missing_scenes", [])}
+        if res["ok"] and args.step == "videos" and not args.no_edit:
+            ed = subprocess.run(
+                [sys.executable, str(PROJECT_ROOT / "vf.py"), "edit", slug, "--speed", str(args.speed), "--json"],
+                capture_output=True, text=True, encoding="utf-8", errors="replace", cwd=str(PROJECT_ROOT), env=env,
+            )
+            res["ok"] = ed.returncode == 0
+            res["master"] = str(get_project_dir(slug) / "04_edit" / "merged_master.mp4") if res["ok"] else ""
+        res["seconds"] = int(time.time() - t0)
+        print(f"{'✅' if res['ok'] else '❌'} [batch] `{slug}` trên tài khoản #{acc_id}: {res['seconds']}s {res.get('summary', '')}", flush=True)
+        return res
+
+    t_all = time.time()
+    results = run_batch(slugs, accounts, runner)
+    done = [s for s, r in results.items() if r.get("ok")]
+    failed = [s for s, r in results.items() if not r.get("ok")]
+    emit_output(
+        {
+            "ok": not failed,
+            "command": "batch",
+            "summary": f"Xong {len(done)}/{len(slugs)} dự án trên {len(accounts)} tài khoản trong {int(time.time() - t_all)}s." + (f" Lỗi: {failed}" if failed else ""),
+            "results": results,
+        },
+        as_json=args.json,
+    )
+    return 0 if not failed else 2
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="vf — Unified Agent-Driven CLI for ViralForge AI Video")
     sub = parser.add_subparsers(dest="cmd", required=True)
@@ -906,14 +1087,18 @@ def main() -> None:
     p_st.add_argument("--json", action="store_true")
 
     p_doc = sub.add_parser("flow-doctor", help="Check Google Flow cookie session validity and ElevenLabs API key")
+    p_doc.add_argument("--account", type=int, default=None, help="Flow account id (default: the default account)")
+    p_doc.add_argument("--all", action="store_true", help="Check every usable Flow account")
     p_doc.add_argument("--json", action="store_true")
 
     p_log = sub.add_parser("flow-login", help="Open persistent Chrome profile window to log in to Google Flow once permanently")
     p_log.add_argument("--timeout", type=int, default=240, help="Max seconds to wait for login completion")
+    p_log.add_argument("--account", type=int, default=None, help="Flow account id whose own Chrome profile to log in (default: default account)")
     p_log.add_argument("--json", action="store_true")
 
     p_rot = sub.add_parser("flow-rotate", help="Immediately rotate & refresh Google Flow cookies using persistent Chrome profile")
     p_rot.add_argument("--daemon-interval", type=int, default=0, help="If >0, run continuous keep-alive rotation loop every N seconds")
+    p_rot.add_argument("--account", type=int, default=None, help="Rotate only this Flow account (default: default account; the daemon loop covers all)")
     p_rot.add_argument("--json", action="store_true")
 
     p_ra = sub.add_parser("research-add", help="Download reference viral video URLs, deconstruct & extract Golden Keyframes")
@@ -939,6 +1124,7 @@ def main() -> None:
     p_gen.add_argument("--step", choices=["images", "image", "videos", "video", "voice", "both", "all"], default="all")
     p_gen.add_argument("--scenes", type=str, default="")
     p_gen.add_argument("--batch-size", type=int, default=5, help="Số cảnh mỗi phiên trình duyệt khi tạo ảnh/video (0 = một phiên duy nhất)")
+    p_gen.add_argument("--account", type=int, default=None, help="Render with this Flow account (own Chrome profile); default: default account")
     p_gen.add_argument("--json", action="store_true")
 
     p_ed = sub.add_parser("edit", help="Assemble 1.55x voiced master video & export short-video-kit project")
@@ -953,7 +1139,25 @@ def main() -> None:
     p_rt.add_argument("--video-prompt", type=str, default="", help="Optional updated video prompt")
     p_rt.add_argument("--image-prompt", type=str, default="", help="Optional updated image prompt")
     p_rt.add_argument("--speed", type=float, default=1.55)
+    p_rt.add_argument("--account", type=int, default=None, help="Render with this Flow account (default: default account)")
     p_rt.add_argument("--json", action="store_true")
+
+    p_fa = sub.add_parser("flow-accounts", help="List / add Google Flow accounts (each gets its own persistent Chrome profile)")
+    p_fa.add_argument("action", choices=["list", "add"])
+    p_fa.add_argument("--label", type=str, default="")
+    p_fa.add_argument("--project-url", type=str, default="https://flow.google.com")
+    p_fa.add_argument("--visible", action="store_true", help="Run this account's Chrome visibly (default: headless)")
+    p_fa.add_argument("--json", action="store_true")
+
+    p_ba = sub.add_parser("batch", help="Render many projects in parallel across several Flow accounts (one project per account at a time)")
+    p_ba.add_argument("slugs", nargs="+", help="Project slugs (each needs a validated 02_plan/plan.json)")
+    p_ba.add_argument("--accounts", type=str, default="", help="Comma-separated Flow account ids (default: every usable account)")
+    p_ba.add_argument("--step", choices=["images", "videos"], default="videos")
+    p_ba.add_argument("--batch-size", type=int, default=5)
+    p_ba.add_argument("--no-edit", action="store_true", help="Skip `vf.py edit` (master video) after rendering")
+    p_ba.add_argument("--speed", type=float, default=1.55)
+    p_ba.add_argument("--dry-run", action="store_true", help="Only print which accounts/projects would run")
+    p_ba.add_argument("--json", action="store_true")
 
     args = parser.parse_args()
     if args.cmd == "new":
@@ -978,6 +1182,10 @@ def main() -> None:
         sys.exit(cmd_edit(args))
     elif args.cmd == "retry":
         sys.exit(cmd_retry(args))
+    elif args.cmd == "flow-accounts":
+        sys.exit(cmd_flow_accounts(args))
+    elif args.cmd == "batch":
+        sys.exit(cmd_batch(args))
 
 
 if __name__ == "__main__":

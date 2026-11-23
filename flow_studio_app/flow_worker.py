@@ -74,7 +74,6 @@ class UserJobTracker:
 
 
 _USER_TRACKERS: Dict[int, UserJobTracker] = {}
-_FLOW_BROWSER_LOCK = threading.Lock()
 CHROME_PROFILE_DIR = MEDIA_STORAGE_DIR / "chrome_flow_profile"
 _COOKIE_ROTATION_STATE: Dict[str, object] = {
     "daemon_started": False,
@@ -93,19 +92,23 @@ def get_cookie_rotation_state() -> dict:
 
 
 # ------------------------------------------------------------------------------
-# Cross-process lock for the persistent Chrome profile
+# Per-account Chrome profiles + cross-process locks
 # ------------------------------------------------------------------------------
-# `_FLOW_BROWSER_LOCK` only serialises threads of ONE process. `vf.py gen` (CLI) and the Web Studio
-# server (with its 25-minute cookie keep-alive daemon) are separate processes that share the same
-# `chrome_flow_profile` directory; when the daemon opened that profile in the middle of a render it
-# hijacked/closed the render browser and every following scene silently timed out. This lock file
-# makes every code path that drives the profile mutually exclusive across processes as well.
-FLOW_BROWSER_LOCK_FILE = MEDIA_STORAGE_DIR / ".flow_browser.lock"
+# Every Google Flow account owns its own persistent Chrome profile directory and its own lock, so several
+# accounts can render in parallel while one account is never driven by two browsers at once.
+#
+# `vf.py gen` (CLI) and the Web Studio server (with its 25-minute cookie keep-alive daemon) are separate
+# processes: an in-memory threading lock cannot protect a profile shared between them. When the daemon
+# opened the shared profile in the middle of a render it hijacked/closed the render browser and every
+# following scene silently timed out. The lock file below makes every code path that drives a profile
+# mutually exclusive across processes as well as threads.
+FLOW_BROWSER_LOCK_FILE = MEDIA_STORAGE_DIR / ".flow_browser.lock"  # lock file of the default account (id 1)
+DEFAULT_ACCOUNT_KEY = "1"
 _LOCK_STALE_SEC = 6 * 3600  # guards against PID reuse after a crash
 
 
 class FlowBrowserBusy(RuntimeError):
-    """Another process/thread is currently driving the persistent Chrome profile."""
+    """Another process/thread is currently driving this account's persistent Chrome profile."""
 
 
 def _pid_alive(pid: int) -> bool:
@@ -134,25 +137,60 @@ def _pid_alive(pid: int) -> bool:
     return True
 
 
-def _read_lock_owner() -> Optional[dict]:
+def account_key(acc: Optional[dict]) -> str:
+    """Stable key (lock + tracker + profile) of a flow account; the default account when unknown."""
+    return str(int(acc["id"])) if acc and acc.get("id") else DEFAULT_ACCOUNT_KEY
+
+
+def profile_dir_for(acc: Optional[dict]) -> Path:
+    """Persistent Chrome profile of an account. Account #1 keeps the historical `chrome_flow_profile` folder
+    so existing logins survive; every other account gets `chrome_flow_profile_<id>` unless `profile_dir` is set."""
+    if not acc:
+        return CHROME_PROFILE_DIR
+    custom = (acc.get("profile_dir") or "").strip()
+    if custom:
+        return MEDIA_STORAGE_DIR / custom  # an absolute path stays absolute
+    if int(acc.get("id") or 1) == 1:
+        return CHROME_PROFILE_DIR
+    return MEDIA_STORAGE_DIR / f"chrome_flow_profile_{int(acc['id'])}"
+
+
+def lock_file_for(key: str) -> Path:
+    key = str(key or DEFAULT_ACCOUNT_KEY)
+    if key == DEFAULT_ACCOUNT_KEY:
+        return FLOW_BROWSER_LOCK_FILE
+    return FLOW_BROWSER_LOCK_FILE.with_name(f".flow_browser.{key}.lock")
+
+
+_THREAD_LOCKS: Dict[str, threading.Lock] = {}
+_THREAD_LOCKS_GUARD = threading.Lock()
+
+
+def _thread_lock(key: str) -> threading.Lock:
+    with _THREAD_LOCKS_GUARD:
+        return _THREAD_LOCKS.setdefault(str(key), threading.Lock())
+
+
+def _read_lock_owner(key: str = DEFAULT_ACCOUNT_KEY) -> Optional[dict]:
     try:
-        data = json.loads(FLOW_BROWSER_LOCK_FILE.read_text(encoding="utf-8"))
+        data = json.loads(lock_file_for(key).read_text(encoding="utf-8"))
         return data if isinstance(data, dict) else None
     except Exception:
         return None
 
 
-def _foreign_lock_owner() -> Optional[dict]:
+def _foreign_lock_owner(key: str = DEFAULT_ACCOUNT_KEY) -> Optional[dict]:
     """Return the live owner (a different process) of the lock file, or None. Stale files are removed."""
-    if not FLOW_BROWSER_LOCK_FILE.exists():
+    path = lock_file_for(key)
+    if not path.exists():
         return None
-    owner = _read_lock_owner()
+    owner = _read_lock_owner(key)
     if owner is None:
         # Empty/partial file: another process may be writing it right now.
         try:
-            if time.time() - FLOW_BROWSER_LOCK_FILE.stat().st_mtime < 5:
+            if time.time() - path.stat().st_mtime < 5:
                 return {"pid": 0, "owner": "unknown"}
-            FLOW_BROWSER_LOCK_FILE.unlink()
+            path.unlink()
         except OSError:
             pass
         return None
@@ -164,51 +202,54 @@ def _foreign_lock_owner() -> Optional[dict]:
     )
     if stale:
         try:
-            FLOW_BROWSER_LOCK_FILE.unlink()
+            path.unlink()
         except OSError:
             pass
         return None
     return owner
 
 
-def flow_browser_busy() -> bool:
-    """True when this process or another process is currently driving the persistent Chrome profile."""
-    if _FLOW_BROWSER_LOCK.locked():
+def flow_browser_busy(key: str = DEFAULT_ACCOUNT_KEY) -> bool:
+    """True when this process or another process is currently driving that account's Chrome profile."""
+    if _thread_lock(key).locked():
         return True
-    owner = _foreign_lock_owner()
+    owner = _foreign_lock_owner(key)
     return owner is not None and int(owner.get("pid") or 0) != os.getpid()
 
 
 class FlowBrowserLock:
-    """Thread lock + lock file. `acquire()` returns False if the browser stays busy for `timeout` seconds;
-    `with lock:` raises FlowBrowserBusy instead when it could not acquire."""
+    """Thread lock + lock file for ONE account profile. `acquire()` returns False if the browser stays busy
+    for `timeout` seconds; `with lock:` raises FlowBrowserBusy instead when it could not acquire."""
 
-    def __init__(self, owner: str, timeout: float = 0.0) -> None:
+    def __init__(self, owner: str, timeout: float = 0.0, key: str = DEFAULT_ACCOUNT_KEY) -> None:
         self.owner = owner
+        self.key = str(key or DEFAULT_ACCOUNT_KEY)
         self.timeout = max(0.0, float(timeout))
         self.busy_with = ""
         self._held = False
 
     def _try_create_file(self) -> bool:
-        foreign = _foreign_lock_owner()
+        foreign = _foreign_lock_owner(self.key)
         if foreign is not None:
             self.busy_with = f"{foreign.get('owner', '?')} (pid {foreign.get('pid', '?')})"
             return False
+        path = lock_file_for(self.key)
         try:
-            fd = os.open(str(FLOW_BROWSER_LOCK_FILE), os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+            fd = os.open(str(path), os.O_CREAT | os.O_EXCL | os.O_WRONLY)
         except FileExistsError:
             return False
         except OSError:
-            FLOW_BROWSER_LOCK_FILE.parent.mkdir(parents=True, exist_ok=True)
+            path.parent.mkdir(parents=True, exist_ok=True)
             return False
         with os.fdopen(fd, "w", encoding="utf-8") as fh:
-            json.dump({"pid": os.getpid(), "owner": self.owner, "ts": time.time()}, fh)
+            json.dump({"pid": os.getpid(), "owner": self.owner, "key": self.key, "ts": time.time()}, fh)
         return True
 
     def acquire(self) -> bool:
         if self._held:
             return True
-        if not _FLOW_BROWSER_LOCK.acquire(True, self.timeout):
+        tlock = _thread_lock(self.key)
+        if not tlock.acquire(True, self.timeout):
             self.busy_with = "một tác vụ khác trong cùng tiến trình"
             return False
         deadline = time.time() + self.timeout
@@ -218,10 +259,10 @@ class FlowBrowserLock:
                     self._held = True
                     return True
             except Exception:
-                _FLOW_BROWSER_LOCK.release()
+                tlock.release()
                 raise
             if time.time() >= deadline:
-                _FLOW_BROWSER_LOCK.release()
+                tlock.release()
                 return False
             time.sleep(1.0)
 
@@ -230,18 +271,18 @@ class FlowBrowserLock:
             return
         self._held = False
         try:
-            owner = _read_lock_owner()
+            owner = _read_lock_owner(self.key)
             if owner is None or int(owner.get("pid") or 0) == os.getpid():
-                FLOW_BROWSER_LOCK_FILE.unlink()
+                lock_file_for(self.key).unlink()
         except OSError:
             pass
         finally:
-            _FLOW_BROWSER_LOCK.release()
+            _thread_lock(self.key).release()
 
     def __enter__(self) -> "FlowBrowserLock":
         if not self.acquire():
             raise FlowBrowserBusy(
-                f"Trình duyệt Google Flow đang được {self.busy_with or 'tiến trình khác'} sử dụng."
+                f"Trình duyệt Google Flow (tài khoản #{self.key}) đang được {self.busy_with or 'tiến trình khác'} sử dụng."
             )
         return self
 
@@ -249,22 +290,60 @@ class FlowBrowserLock:
         self.release()
 
 
-def _acquire_browser_or_finish(tracker: "UserJobTracker", owner: str, timeout: float = 180.0) -> Optional[FlowBrowserLock]:
+def _acquire_browser_or_finish(
+    tracker: "UserJobTracker", owner: str, timeout: float = 180.0, key: str = DEFAULT_ACCOUNT_KEY
+) -> Optional[FlowBrowserLock]:
     """Acquire the browser lock for a long-running worker, or finish the tracker with a clear error."""
-    lock = FlowBrowserLock(owner, timeout=timeout)
+    lock = FlowBrowserLock(owner, timeout=timeout, key=key)
     if lock.acquire():
         return lock
     tracker.finish(
         False,
-        f"❌ Trình duyệt Google Flow đang được {lock.busy_with or 'tiến trình khác'} sử dụng "
+        f"❌ Trình duyệt Google Flow (tài khoản #{key}) đang được {lock.busy_with or 'tiến trình khác'} sử dụng "
         f"(đã chờ {int(timeout)}s). Hãy chờ tác vụ đó xong rồi chạy lại.",
     )
     return None
 
 
-def _cleanup_stale_profile_processes() -> None:
-    """Wait briefly if another process is finishing with CHROME_PROFILE_DIR."""
-    lockfile = CHROME_PROFILE_DIR / "lockfile"
+def default_account_id() -> Optional[int]:
+    """The legacy/default account = lowest id. Only this account is mirrored to the `flow_cookies.txt` paste file."""
+    conn = get_db()
+    try:
+        row = conn.execute("SELECT MIN(id) FROM flow_accounts").fetchone()
+        return int(row[0]) if row and row[0] is not None else None
+    finally:
+        conn.close()
+
+
+def list_flow_account_ids(only_usable: bool = True) -> List[int]:
+    """Ids of the accounts to keep alive / use for batch rendering (have cookies and are not disabled)."""
+    conn = get_db()
+    try:
+        sql = "SELECT id FROM flow_accounts"
+        if only_usable:
+            sql += " WHERE cookie_count > 0 AND status != 'disabled'"
+        return [int(r[0]) for r in conn.execute(sql + " ORDER BY id ASC").fetchall()]
+    finally:
+        conn.close()
+
+
+def flow_url_for(acc: Optional[dict]) -> str:
+    """Project URL to open for an account. The FLOW_PROJECT_URL env override belongs to the default account only."""
+    url = ((acc or {}).get("project_url") or "").strip()
+    if not acc or int(acc.get("id") or 0) == default_account_id():
+        url = os.environ.get("FLOW_PROJECT_URL") or url
+    url = url or FLOW_BASE_URL
+    return "https://flow.google.com/" if "YOUR_PROJECT_ID" in url else url
+
+
+def tracker_key(user_id: int, account_id: Optional[int] = None):
+    """Job trackers are per user, and per account when a specific account is requested (parallel jobs)."""
+    return user_id if account_id is None else f"{user_id}:{int(account_id)}"
+
+
+def _cleanup_stale_profile_processes(profile_dir: Optional[Path] = None) -> None:
+    """Wait briefly if another process is finishing with the profile directory."""
+    lockfile = (profile_dir or CHROME_PROFILE_DIR) / "lockfile"
     t0 = time.time()
     while lockfile.exists() and time.time() - t0 < 12:
         try:
@@ -281,12 +360,14 @@ def open_persistent_flow_context(
     headless: bool,
     pw_cookies: Optional[List[dict]] = None,
     cookies_updated_at: float = 0.0,
+    profile_dir: Optional[Path] = None,
 ):
-    """Launch a persistent Chrome profile at `studio_storage/chrome_flow_profile` so Google's
-    Device Bound Session Credentials (IndexedDB, LocalStorage, long-lived SID/1PSID tokens)
-    are preserved across runs and automatically rotate `__Secure-1PSIDTS`."""
-    CHROME_PROFILE_DIR.mkdir(parents=True, exist_ok=True)
-    _cleanup_stale_profile_processes()
+    """Launch a persistent Chrome profile (default `studio_storage/chrome_flow_profile`, or the account's own
+    `profile_dir`) so Google's Device Bound Session Credentials (IndexedDB, LocalStorage, long-lived
+    SID/1PSID tokens) are preserved across runs and automatically rotate `__Secure-1PSIDTS`."""
+    pdir = Path(profile_dir) if profile_dir else CHROME_PROFILE_DIR
+    pdir.mkdir(parents=True, exist_ok=True)
+    _cleanup_stale_profile_processes(pdir)
 
     launch_args = [
         "--disable-blink-features=AutomationControlled",
@@ -296,7 +377,7 @@ def open_persistent_flow_context(
     ]
     try:
         context = playwright_inst.chromium.launch_persistent_context(
-            user_data_dir=str(CHROME_PROFILE_DIR),
+            user_data_dir=str(pdir),
             channel="chrome",
             headless=headless,
             viewport={"width": 1440, "height": 900},
@@ -307,7 +388,7 @@ def open_persistent_flow_context(
         if "ProcessSingleton" in str(exc) or "lock file" in str(exc).lower():
             raise
         context = playwright_inst.chromium.launch_persistent_context(
-            user_data_dir=str(CHROME_PROFILE_DIR),
+            user_data_dir=str(pdir),
             channel="msedge",
             headless=headless,
             viewport={"width": 1440, "height": 900},
@@ -315,7 +396,7 @@ def open_persistent_flow_context(
             args=launch_args,
         )
 
-    seed_marker = CHROME_PROFILE_DIR / ".last_cookie_seed_ts"
+    seed_marker = pdir / ".last_cookie_seed_ts"
     last_seed_ts = 0.0
     if seed_marker.exists():
         try:
@@ -341,7 +422,8 @@ def open_persistent_flow_context(
 
 def persist_rotated_cookies(context, acc_id: Optional[int] = None) -> int:
     """Extract freshly rotated Google cookies (including new `__Secure-1PSIDTS` / `__Secure-3PSIDTS`)
-    from the persistent Chrome context and save them back to `flow_cookies.txt` and `flow_studio.db`."""
+    from the persistent Chrome context and save them back to that account's row in `flow_studio.db`
+    (and to `flow_cookies.txt`, but only for the default account: it is a single-account paste file)."""
     try:
         fresh_cookies = context.cookies(["https://flow.google.com", "https://accounts.google.com", "https://www.google.com"])
         if not fresh_cookies or len(fresh_cookies) < 8:
@@ -351,72 +433,81 @@ def persist_rotated_cookies(context, acc_id: Optional[int] = None) -> int:
 
         raw_fresh = json.dumps(fresh_cookies, ensure_ascii=False, indent=2)
         now = time.time()
-        (PROJECT_ROOT / "flow_cookies.txt").write_text(raw_fresh + "\n", encoding="utf-8")
+        conn = get_db()
+        row = conn.execute("SELECT * FROM flow_accounts WHERE id = ?", (acc_id,)).fetchone() if acc_id else None
+        acc = dict(row) if row else None
+        default_id = conn.execute("SELECT MIN(id) FROM flow_accounts").fetchone()[0]
+        target_id = acc["id"] if acc else default_id
+
+        if target_id is not None and target_id == default_id:
+            (PROJECT_ROOT / "flow_cookies.txt").write_text(raw_fresh + "\n", encoding="utf-8")
         try:
-            CHROME_PROFILE_DIR.mkdir(parents=True, exist_ok=True)
-            (CHROME_PROFILE_DIR / ".last_cookie_seed_ts").write_text(str(now + 1.0), encoding="utf-8")
+            pdir = profile_dir_for(acc)
+            pdir.mkdir(parents=True, exist_ok=True)
+            (pdir / ".last_cookie_seed_ts").write_text(str(now + 1.0), encoding="utf-8")
         except Exception:
             pass
 
-        conn = get_db()
-        if acc_id:
+        if target_id is not None:
             conn.execute(
                 "UPDATE flow_accounts SET cookies_raw = ?, cookie_count = ?, status = 'active', updated_at = ? WHERE id = ?",
-                (raw_fresh, len(fresh_cookies), now, acc_id),
+                (raw_fresh, len(fresh_cookies), now, target_id),
             )
-        else:
-            conn.execute(
-                "UPDATE flow_accounts SET cookies_raw = ?, cookie_count = ?, status = 'active', updated_at = ?",
-                (raw_fresh, len(fresh_cookies), now),
-            )
-        conn.commit()
+            conn.commit()
         conn.close()
         return len(fresh_cookies)
     except Exception:
         return 0
 
 
-def refresh_flow_cookie_session_once(user_id: int = 1, interactive_login: bool = False, wait_login_sec: int = 240) -> dict:
-    """Open Google Flow with the Persistent Chrome Profile to either:
+def refresh_flow_cookie_session_once(
+    user_id: int = 1, interactive_login: bool = False, wait_login_sec: int = 240, account_id: Optional[int] = None
+) -> dict:
+    """Open Google Flow with an account's Persistent Chrome Profile to either:
     - Headlessly ping & rotate `__Secure-1PSIDTS` every 25 minutes (`interactive_login=False`), or
     - Open a visible Chrome window (`interactive_login=True`) so the user can log in once permanently.
 
-    Never touches the profile while another process/thread is rendering with it: the background
+    Never touches a profile while another process/thread is rendering with it: the background
     rotation is skipped, and an interactive login reports that the browser is busy."""
     try:
-        return _refresh_flow_cookie_session_impl(user_id, interactive_login, wait_login_sec)
+        return _refresh_flow_cookie_session_impl(user_id, interactive_login, wait_login_sec, account_id)
     except FlowBrowserBusy as busy:
         if interactive_login:
             return {"ok": False, "alive": False, "error": str(busy)}
         return {"ok": True, "skipped": True, "reason": f"{busy} Bỏ qua lượt xoay vòng cookie này."}
 
 
-def _refresh_flow_cookie_session_impl(user_id: int, interactive_login: bool, wait_login_sec: int) -> dict:
+def _refresh_flow_cookie_session_impl(
+    user_id: int, interactive_login: bool, wait_login_sec: int, account_id: Optional[int] = None
+) -> dict:
     from playwright.sync_api import sync_playwright
 
-    if not interactive_login and flow_browser_busy():
+    acc = get_active_flow_account_for_user(user_id, account_id)
+    if account_id and not acc:
+        return {"ok": False, "alive": False, "error": f"Không tìm thấy tài khoản Google Flow #{account_id}."}
+    key = account_key(acc)
+    pdir = profile_dir_for(acc)
+
+    if not interactive_login and flow_browser_busy(key):
         return {
             "ok": True,
             "skipped": True,
             "reason": "Trình duyệt Google Flow đang bận render video nên tự động xoay vòng trong phiên render.",
         }
 
-    acc = get_active_flow_account_for_user(user_id)
     pw_cookies: List[dict] = []
     if acc and acc.get("cookies_raw"):
         _, pw_cookies = parse_cookies_any_format(acc["cookies_raw"])
 
-    flow_url = os.environ.get("FLOW_PROJECT_URL") or (acc.get("project_url") if acc else "") or FLOW_BASE_URL
-    if "YOUR_PROJECT_ID" in flow_url:
-        flow_url = "https://flow.google.com/"
+    flow_url = flow_url_for(acc)
 
-    with FlowBrowserLock("flow-login" if interactive_login else "cookie-rotation", timeout=60 if interactive_login else 0):
+    with FlowBrowserLock("flow-login" if interactive_login else "cookie-rotation", timeout=60 if interactive_login else 0, key=key):
         try:
             with sync_playwright() as p:
                 headless = False if interactive_login else True
                 cookies_ts = float(acc.get("updated_at") or 0.0) if acc else 0.0
                 context, page = open_persistent_flow_context(
-                    p, headless=headless, pw_cookies=pw_cookies, cookies_updated_at=cookies_ts
+                    p, headless=headless, pw_cookies=pw_cookies, cookies_updated_at=cookies_ts, profile_dir=pdir
                 )
                 try:
                     page.goto(flow_url, wait_until="domcontentloaded", timeout=60000)
@@ -456,29 +547,30 @@ def _refresh_flow_cookie_session_impl(user_id: int, interactive_login: bool, wai
 
             now = time.time()
             iso = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-            _COOKIE_ROTATION_STATE.update(
-                {
-                    "last_check_ts": now,
-                    "last_check_iso": iso,
-                    "last_status": "alive" if alive else "expired",
-                    "last_message": (
-                        f"Đã xoay vòng & lưu {saved_count} cookie mới lúc {iso}"
-                        if alive
-                        else f"Phiên chưa đăng nhập hoặc đã hết hạn ({cur_url[:80]})"
-                    ),
-                    "cookie_count": saved_count,
-                    "psidts_rotated": has_psidts,
-                }
-            )
+            state = {
+                "last_check_ts": now,
+                "last_check_iso": iso,
+                "last_status": "alive" if alive else "expired",
+                "last_message": (
+                    f"Đã xoay vòng & lưu {saved_count} cookie mới lúc {iso}"
+                    if alive
+                    else f"Phiên chưa đăng nhập hoặc đã hết hạn ({cur_url[:80]})"
+                ),
+                "cookie_count": saved_count,
+                "psidts_rotated": has_psidts,
+            }
+            _COOKIE_ROTATION_STATE.update(state)
+            _COOKIE_ROTATION_STATE.setdefault("per_account", {})[key] = state  # type: ignore[union-attr]
             return {
                 "ok": alive,
                 "alive": alive,
+                "account_id": acc["id"] if acc else None,
                 "cookie_count": saved_count,
                 "psidts_rotated": has_psidts,
                 "landed_url": cur_url,
                 "title": title,
                 "checked_at": iso,
-                "chrome_profile_dir": str(CHROME_PROFILE_DIR),
+                "chrome_profile_dir": str(pdir),
             }
         except Exception as e:
             iso = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
@@ -494,9 +586,9 @@ def _refresh_flow_cookie_session_impl(user_id: int, interactive_login: bool, wai
 
 
 def start_cookie_keepalive_daemon(interval_sec: int = 1500) -> None:
-    """Start a background daemon thread that automatically wakes up every 25 minutes (1500s),
-    visits `flow.google.com` using the persistent Chrome profile, rotates `__Secure-1PSIDTS`,
-    and saves fresh cookies to `flow_cookies.txt` and `flow_studio.db`."""
+    """Start a background daemon thread that wakes up every 25 minutes (1500s), visits `flow.google.com`
+    with EACH usable account's own persistent Chrome profile (skipping accounts that are rendering),
+    rotates `__Secure-1PSIDTS`, and saves fresh cookies to `flow_studio.db` (+ `flow_cookies.txt` for account #1)."""
     if _COOKIE_ROTATION_STATE.get("daemon_started"):
         return
     _COOKIE_ROTATION_STATE["daemon_started"] = True
@@ -507,58 +599,72 @@ def start_cookie_keepalive_daemon(interval_sec: int = 1500) -> None:
         time.sleep(15)
         while True:
             try:
-                res = refresh_flow_cookie_session_once(user_id=1, interactive_login=False)
-                if not res.get("skipped"):
-                    status_icon = "✅" if res.get("alive") else "⚠️"
-                    print(
-                        f"[Flow Cookie Keep-Alive] {status_icon} {res.get('checked_at', '')} | "
-                        f"alive={res.get('alive')} | cookies={res.get('cookie_count', 0)} | "
-                        f"PSIDTS={res.get('psidts_rotated', False)}"
-                    )
-            except Exception as exc:
-                print(f"[Flow Cookie Keep-Alive] ⚠️ Error: {exc}")
+                account_ids = list_flow_account_ids() or [None]
+            except Exception:
+                account_ids = [None]
+            for acc_id in account_ids:
+                try:
+                    res = refresh_flow_cookie_session_once(user_id=1, interactive_login=False, account_id=acc_id)
+                    if not res.get("skipped"):
+                        status_icon = "✅" if res.get("alive") else "⚠️"
+                        print(
+                            f"[Flow Cookie Keep-Alive] {status_icon} {res.get('checked_at', '')} | "
+                            f"account={acc_id or 'default'} | alive={res.get('alive')} | "
+                            f"cookies={res.get('cookie_count', 0)} | PSIDTS={res.get('psidts_rotated', False)}"
+                        )
+                except Exception as exc:
+                    print(f"[Flow Cookie Keep-Alive] ⚠️ Error (account={acc_id or 'default'}): {exc}")
             time.sleep(max(300, interval_sec))
 
     t = threading.Thread(target=_loop, name="FlowCookieKeepAliveDaemon", daemon=True)
     t.start()
 
 
-
-def get_user_tracker(user_id: int) -> UserJobTracker:
+def get_user_tracker(user_id) -> UserJobTracker:
     if user_id not in _USER_TRACKERS:
         _USER_TRACKERS[user_id] = UserJobTracker()
     return _USER_TRACKERS[user_id]
 
 
-def get_active_flow_account_for_user(user_id: int) -> Optional[dict]:
-    """Return the user's own Google Flow account if configured, otherwise the shared Team ULTRA account.
-    Also auto-syncs with flow_cookies.txt if the user edited the text file directly."""
+def get_active_flow_account_for_user(user_id: int, account_id: Optional[int] = None) -> Optional[dict]:
+    """Return the requested Google Flow account (`account_id`, must be the user's own or shared), otherwise the
+    user's own account if configured, otherwise the shared Team ULTRA account (lowest id first, so the choice is
+    stable). Only the DEFAULT account (lowest id) auto-syncs with `flow_cookies.txt`, which is a single-account
+    paste file: syncing it into other accounts would overwrite their cookies."""
     conn = get_db()
-    row = conn.execute(
-        """SELECT * FROM flow_accounts
-           WHERE (owner_user_id = ? OR is_shared = 1) AND cookie_count > 0
-           ORDER BY (owner_user_id = ?) DESC, updated_at DESC LIMIT 1""",
-        (user_id, user_id),
-    ).fetchone()
+    if account_id:
+        # No cookie requirement: a freshly added account gets its cookies from an interactive login.
+        row = conn.execute(
+            "SELECT * FROM flow_accounts WHERE id = ? AND (owner_user_id = ? OR is_shared = 1)",
+            (int(account_id), user_id),
+        ).fetchone()
+    else:
+        row = conn.execute(
+            """SELECT * FROM flow_accounts
+               WHERE (owner_user_id = ? OR is_shared = 1) AND cookie_count > 0
+               ORDER BY (owner_user_id = ?) DESC, id ASC LIMIT 1""",
+            (user_id, user_id),
+        ).fetchone()
     acc = dict(row) if row else None
+    default_row = conn.execute("SELECT MIN(id) FROM flow_accounts").fetchone()
+    default_id = default_row[0] if default_row else None
 
     cookie_txt = PROJECT_ROOT / "flow_cookies.txt"
-    if cookie_txt.exists():
+    if acc and acc["id"] == default_id and cookie_txt.exists():
         try:
             txt_mtime = cookie_txt.stat().st_mtime
             txt_raw = cookie_txt.read_text(encoding="utf-8", errors="ignore").strip()
-            if txt_raw and (not acc or txt_mtime > float(acc.get("updated_at") or 0) + 1.0 or txt_raw != acc.get("cookies_raw", "").strip()):
+            if txt_raw and (txt_mtime > float(acc.get("updated_at") or 0) + 1.0 or txt_raw != (acc.get("cookies_raw") or "").strip()):
                 _, pw = parse_cookies_any_format(txt_raw)
                 if len(pw) > 0:
-                    if acc:
-                        conn.execute(
-                            "UPDATE flow_accounts SET cookies_raw = ?, cookie_count = ?, updated_at = ? WHERE id = ?",
-                            (txt_raw, len(pw), txt_mtime, acc["id"]),
-                        )
-                        conn.commit()
-                        acc["cookies_raw"] = txt_raw
-                        acc["cookie_count"] = len(pw)
-                        acc["updated_at"] = txt_mtime
+                    conn.execute(
+                        "UPDATE flow_accounts SET cookies_raw = ?, cookie_count = ?, updated_at = ? WHERE id = ?",
+                        (txt_raw, len(pw), txt_mtime, acc["id"]),
+                    )
+                    conn.commit()
+                    acc["cookies_raw"] = txt_raw
+                    acc["cookie_count"] = len(pw)
+                    acc["updated_at"] = txt_mtime
         except Exception:
             pass
     conn.close()
@@ -659,12 +765,18 @@ def run_project_scenes_worker(
     gen_mode: str = "video",  # 'image' | 'video' | 'both'
     use_first_frame: bool = True,
     force_regenerate: bool = False,
+    account_id: Optional[int] = None,
 ) -> None:
-    """Background worker to generate First-Frame images and/or AI Videos for dynamic project scenes."""
+    """Background worker to generate First-Frame images and/or AI Videos for dynamic project scenes.
+    `account_id` selects which Google Flow account (own Chrome profile + lock) renders; several accounts can
+    render different projects in parallel."""
     from playwright.sync_api import sync_playwright
 
-    tracker = get_user_tracker(user_id)
-    acc = get_active_flow_account_for_user(user_id)
+    tracker = get_user_tracker(tracker_key(user_id, account_id))
+    acc = get_active_flow_account_for_user(user_id, account_id)
+    if account_id and not acc:
+        tracker.finish(False, f"❌ Không tìm thấy tài khoản Google Flow #{account_id}.")
+        return
     if not acc:
         tracker.finish(False, "❌ Chưa có tài khoản Google Flow ULTRA nào được nạp Cookie!")
         return
@@ -702,7 +814,7 @@ def run_project_scenes_worker(
     total_steps = len(scenes) * (2 if gen_mode == "both" else 1)
     tracker.start(f"Dự án [{proj['title'][:32]}] · Tạo {gen_mode.upper()} ({len(scenes)} cảnh · Tỉ lệ {aspect_ratio})", total_steps)
 
-    browser_lock = _acquire_browser_or_finish(tracker, f"render-project-{project_id}")
+    browser_lock = _acquire_browser_or_finish(tracker, f"render-project-{project_id}", key=account_key(acc))
     if browser_lock is None:
         return
 
@@ -711,12 +823,14 @@ def run_project_scenes_worker(
             with sync_playwright() as p:
                 headless = bool(acc.get("headless", 1))
                 context, page = open_persistent_flow_context(
-                    p, headless=headless, pw_cookies=pw_cookies, cookies_updated_at=float(acc.get("updated_at") or 0.0)
+                    p,
+                    headless=headless,
+                    pw_cookies=pw_cookies,
+                    cookies_updated_at=float(acc.get("updated_at") or 0.0),
+                    profile_dir=profile_dir_for(acc),
                 )
 
-                flow_url = os.environ.get("FLOW_PROJECT_URL") or acc.get("project_url") or FLOW_BASE_URL
-                if "YOUR_PROJECT_ID" in flow_url:
-                    flow_url = "https://flow.google.com/"
+                flow_url = flow_url_for(acc)
                 tracker.log(f"🌐 Đang kết nối tài khoản [{acc['label']}] (Persistent Chrome Profile)...")
                 page.goto(flow_url, wait_until="domcontentloaded", timeout=60000)
                 page.wait_for_timeout(6500)
@@ -997,7 +1111,7 @@ def run_quick_playground_worker(user_id: int, creation_id: int) -> None:
 
     tracker.start(f"Tạo nhanh {mtype.upper()} ({ar}): {prompt[:40]}...", total_steps=1)
 
-    browser_lock = _acquire_browser_or_finish(tracker, "quick-playground")
+    browser_lock = _acquire_browser_or_finish(tracker, "quick-playground", key=account_key(acc))
     if browser_lock is None:
         return
 
@@ -1006,10 +1120,14 @@ def run_quick_playground_worker(user_id: int, creation_id: int) -> None:
             with sync_playwright() as p:
                 headless = bool(acc.get("headless", 1))
                 context, page = open_persistent_flow_context(
-                    p, headless=headless, pw_cookies=pw_cookies, cookies_updated_at=float(acc.get("updated_at") or 0.0)
+                    p,
+                    headless=headless,
+                    pw_cookies=pw_cookies,
+                    cookies_updated_at=float(acc.get("updated_at") or 0.0),
+                    profile_dir=profile_dir_for(acc),
                 )
 
-                page.goto(acc.get("project_url") or FLOW_BASE_URL, wait_until="domcontentloaded", timeout=60000)
+                page.goto(flow_url_for(acc), wait_until="domcontentloaded", timeout=60000)
                 page.wait_for_timeout(6500)
                 persist_rotated_cookies(context, acc["id"])
 
@@ -1260,7 +1378,7 @@ def run_cleanup_flow_cloud_worker(user_id: int) -> None:
                 page.wait_for_timeout(400)
         return deleted
 
-    browser_lock = _acquire_browser_or_finish(tracker, "cleanup-flow-cloud")
+    browser_lock = _acquire_browser_or_finish(tracker, "cleanup-flow-cloud", key=account_key(acc))
     if browser_lock is None:
         return
 
@@ -1269,10 +1387,14 @@ def run_cleanup_flow_cloud_worker(user_id: int) -> None:
             with sync_playwright() as p:
                 headless = bool(acc.get("headless", 1))
                 context, page = open_persistent_flow_context(
-                    p, headless=headless, pw_cookies=pw_cookies, cookies_updated_at=float(acc.get("updated_at") or 0.0)
+                    p,
+                    headless=headless,
+                    pw_cookies=pw_cookies,
+                    cookies_updated_at=float(acc.get("updated_at") or 0.0),
+                    profile_dir=profile_dir_for(acc),
                 )
 
-                flow_url = acc.get("project_url") or FLOW_BASE_URL
+                flow_url = flow_url_for(acc)
                 tracker.log(f"🌐 Đang mở dự án Google Flow: {flow_url}")
                 page.goto(flow_url, wait_until="domcontentloaded", timeout=60000)
                 page.wait_for_timeout(6500)

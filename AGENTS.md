@@ -110,6 +110,16 @@ python vf.py plan-validate <slug> --sync-db --json
 
    **Độ bền khi render:** `gen --step images|videos` chạy theo lô nhỏ (`--batch-size 5`, mỗi lô một phiên Chrome mới), tự thử lại riêng từng cảnh còn thiếu một lần, và trả `ok:false` kèm `missing_scenes` nếu vẫn thiếu. Mọi tiến trình dùng hồ sơ Chrome cố định (CLI, Web Studio, luồng xoay cookie 25 phút) đều qua khoá liên tiến trình `studio_storage/.flow_browser.lock`, nên luồng xoay cookie tự bỏ qua khi đang render. Nếu một cảnh hết thời gian chờ ngay cả khi chạy riêng, nhiều khả năng Flow âm thầm lọc prompt: viết lại `video_prompt` đơn giản hơn rồi chạy `vf.py retry <slug> --scenes N --video-prompt "..."`. Kiểm thử khoá: `python -m unittest tests.test_flow_browser_lock`.
 
+   **Nhiều tài khoản Flow chạy song song (làm video hàng loạt):** mỗi tài khoản có hồ sơ Chrome riêng (`chrome_flow_profile` cho tài khoản #1, `chrome_flow_profile_<id>` cho các tài khoản khác) và khoá riêng, nên mỗi tài khoản chỉ render một dự án tại một thời điểm nhưng các tài khoản chạy cùng lúc. File `flow_cookies.txt` chỉ dành cho tài khoản mặc định (id nhỏ nhất); tài khoản khác lưu cookie trong DB.
+   ```powershell
+   python vf.py flow-accounts add --label "Flow #2"      # tạo tài khoản mới (chưa có cookie)
+   python vf.py flow-login --account 2                    # đăng nhập 1 lần trong Chrome riêng của tài khoản 2
+   python vf.py flow-doctor --all --json                  # kiểm tra mọi tài khoản
+   python vf.py batch <slug1> <slug2> <slug3> --json      # chia dự án cho các tài khoản, gen videos + edit
+   python vf.py gen <slug> --step videos --account 2      # hoặc chỉ định tài khoản cho từng lệnh (cũng có ở retry)
+   ```
+   `batch` chạy mỗi dự án trong tiến trình `vf.py gen` riêng; dự án lỗi được thử lại một lần trên tài khoản khác, tài khoản lỗi 2 lần liên tiếp sẽ bị loại khỏi lượt chạy. Mỗi dự án cần `plan.json` đã `plan-validate`. Kiểm thử: `python -m unittest tests.test_flow_multi_account`.
+
 ---
 
 ### 🟣 GIAI ĐOẠN 4: Hậu Kỳ Tăng Tốc `1.55x` & Bộ Kit Edit Video (`vf.py edit`)
