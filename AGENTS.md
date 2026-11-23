@@ -86,11 +86,14 @@ python vf.py plan-validate <slug> --sync-db --json
 
 ### 🔵 GIAI ĐOẠN 3: Tạo Hình Ảnh → Tạo Video → Tạo Giọng Nói (`vf.py gen`)
 
-1. **Kiểm tra sức khỏe phiên Cookie Google Flow & Khóa ElevenLabs trước khi chạy:**
+1. **Kiểm tra sức khỏe phiên Cookie Google Flow (Persistent Chrome Profile + Auto Rotation) & Khóa ElevenLabs trước khi chạy:**
    ```powershell
    python vf.py flow-doctor --json
    ```
-   *(Nếu `google_flow_cookie_alive: false`, báo người dùng dán lại JSON Cookie-Editor mới từ trang `flow.google.com` vào `flow_cookies.txt`)*.
+   - Hệ thống đã được trang bị **Cơ chế Xoay Vòng Cookie Kép (Dual Cookie Auto-Rotation)**:
+     - **Giải pháp 1 (`Persistent Chrome Profile`):** Lưu toàn bộ Hồ sơ Chrome cố định tại `studio_storage/chrome_flow_profile` (bao gồm IndexedDB, LocalStorage, Device Bound Session Credentials và token dài hạn `SID`/`__Secure-1PSID`) để Google tự cấp lại `__Secure-1PSIDTS` mới mỗi khi mở trình duyệt.
+     - **Giải pháp 2 (`Background Cookie Keep-Alive Daemon 25 phút/lần`):** Khi chạy `flow_web_studio.py` (hoặc `python vf.py flow-rotate --daemon-interval 1500`), tiến trình ngầm tự động đánh thức hồ sơ Chrome mỗi 25 phút để xoay vòng `__Secure-1PSIDTS` và ghi ngược vào `flow_cookies.txt` + `flow_studio.db`.
+   - *(Nếu `google_flow_cookie_alive: false` lần đầu tiên, chỉ cần chạy `python vf.py flow-login` để đăng nhập 1 lần duy nhất trong cửa sổ Chrome cố định, hoặc dán JSON Cookie-Editor mới vào `flow_cookies.txt` rồi chạy `python vf.py flow-doctor`)*.
 
 2. **Chạy tạo tuần tự Hình ảnh → Video → Giọng nói:**
    ```powershell

@@ -75,6 +75,226 @@ class UserJobTracker:
 
 _USER_TRACKERS: Dict[int, UserJobTracker] = {}
 _FLOW_BROWSER_LOCK = threading.Lock()
+CHROME_PROFILE_DIR = MEDIA_STORAGE_DIR / "chrome_flow_profile"
+_COOKIE_ROTATION_STATE: Dict[str, object] = {
+    "daemon_started": False,
+    "interval_sec": 1500,
+    "last_check_ts": 0.0,
+    "last_check_iso": "",
+    "last_status": "idle",
+    "last_message": "Chưa chạy chu kỳ xoay vòng nào.",
+    "cookie_count": 0,
+    "psidts_rotated": False,
+}
+
+
+def get_cookie_rotation_state() -> dict:
+    return dict(_COOKIE_ROTATION_STATE)
+
+
+def open_persistent_flow_context(playwright_inst, headless: bool, pw_cookies: Optional[List[dict]] = None):
+    """Launch a persistent Chrome profile at `studio_storage/chrome_flow_profile` so Google's
+    Device Bound Session Credentials (IndexedDB, LocalStorage, long-lived SID/1PSID tokens)
+    are preserved across runs and automatically rotate `__Secure-1PSIDTS`."""
+    CHROME_PROFILE_DIR.mkdir(parents=True, exist_ok=True)
+    launch_args = [
+        "--disable-blink-features=AutomationControlled",
+        "--mute-audio",
+        "--no-first-run",
+        "--no-default-browser-check",
+    ]
+    try:
+        context = playwright_inst.chromium.launch_persistent_context(
+            user_data_dir=str(CHROME_PROFILE_DIR),
+            channel="chrome",
+            headless=headless,
+            viewport={"width": 1440, "height": 900},
+            accept_downloads=True,
+            args=launch_args,
+        )
+    except Exception:
+        context = playwright_inst.chromium.launch_persistent_context(
+            user_data_dir=str(CHROME_PROFILE_DIR),
+            channel="msedge",
+            headless=headless,
+            viewport={"width": 1440, "height": 900},
+            accept_downloads=True,
+            args=launch_args,
+        )
+
+    if pw_cookies:
+        try:
+            context.add_cookies(pw_cookies)
+        except Exception:
+            pass
+
+    page = context.pages[0] if len(context.pages) > 0 else context.new_page()
+    return context, page
+
+
+def persist_rotated_cookies(context, acc_id: Optional[int] = None) -> int:
+    """Extract freshly rotated Google cookies (including new `__Secure-1PSIDTS` / `__Secure-3PSIDTS`)
+    from the persistent Chrome context and save them back to `flow_cookies.txt` and `flow_studio.db`."""
+    try:
+        fresh_cookies = context.cookies(["https://flow.google.com", "https://accounts.google.com", "https://www.google.com"])
+        if not fresh_cookies or len(fresh_cookies) < 8:
+            fresh_cookies = context.cookies()
+        if not fresh_cookies or len(fresh_cookies) < 8:
+            return 0
+
+        raw_fresh = json.dumps(fresh_cookies, ensure_ascii=False, indent=2)
+        now = time.time()
+        (PROJECT_ROOT / "flow_cookies.txt").write_text(raw_fresh + "\n", encoding="utf-8")
+
+        conn = get_db()
+        if acc_id:
+            conn.execute(
+                "UPDATE flow_accounts SET cookies_raw = ?, cookie_count = ?, status = 'active', updated_at = ? WHERE id = ?",
+                (raw_fresh, len(fresh_cookies), now, acc_id),
+            )
+        else:
+            conn.execute(
+                "UPDATE flow_accounts SET cookies_raw = ?, cookie_count = ?, status = 'active', updated_at = ?",
+                (raw_fresh, len(fresh_cookies), now),
+            )
+        conn.commit()
+        conn.close()
+        return len(fresh_cookies)
+    except Exception:
+        return 0
+
+
+def refresh_flow_cookie_session_once(user_id: int = 1, interactive_login: bool = False, wait_login_sec: int = 240) -> dict:
+    """Solution 1 + 2: Open Google Flow with the Persistent Chrome Profile to either:
+    - Headlessly ping & rotate `__Secure-1PSIDTS` every 25 minutes (`interactive_login=False`), or
+    - Open a visible Chrome window (`interactive_login=True`) so the user can log in once permanently."""
+    from playwright.sync_api import sync_playwright
+
+    if not interactive_login and _FLOW_BROWSER_LOCK.locked():
+        return {
+            "ok": True,
+            "skipped": True,
+            "reason": "Trình duyệt Google Flow đang bận render video nên tự động xoay vòng trong phiên render.",
+        }
+
+    acc = get_active_flow_account_for_user(user_id)
+    pw_cookies: List[dict] = []
+    if acc and acc.get("cookies_raw"):
+        _, pw_cookies = parse_cookies_any_format(acc["cookies_raw"])
+
+    flow_url = os.environ.get("FLOW_PROJECT_URL") or (acc.get("project_url") if acc else "") or FLOW_BASE_URL
+    if "YOUR_PROJECT_ID" in flow_url:
+        flow_url = "https://flow.google.com/"
+
+    with _FLOW_BROWSER_LOCK:
+        try:
+            with sync_playwright() as p:
+                headless = False if interactive_login else True
+                context, page = open_persistent_flow_context(p, headless=headless, pw_cookies=pw_cookies)
+                try:
+                    page.goto(flow_url, wait_until="domcontentloaded", timeout=60000)
+                except Exception:
+                    pass
+                page.wait_for_timeout(6000)
+
+                if interactive_login:
+                    t0 = time.time()
+                    while time.time() - t0 < wait_login_sec:
+                        cur_u = page.url
+                        if "flow.google.com" in cur_u and "/about" not in cur_u and "accounts.google.com" not in cur_u:
+                            # Wait 4 extra seconds for Google Flow cookies & IndexedDB to settle
+                            page.wait_for_timeout(4000)
+                            break
+                        page.wait_for_timeout(2000)
+
+                cur_url = page.url
+                title = ""
+                try:
+                    title = page.title()
+                except Exception:
+                    pass
+                alive = ("flow.google.com" in cur_url and "/about" not in cur_url and "accounts.google.com" not in cur_url)
+
+                saved_count = 0
+                has_psidts = False
+                if alive:
+                    saved_count = persist_rotated_cookies(context, acc["id"] if acc else None)
+                    try:
+                        cks = context.cookies()
+                        has_psidts = any("PSIDTS" in (c.get("name") or "") for c in cks)
+                    except Exception:
+                        pass
+
+                context.close()
+
+            now = time.time()
+            iso = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+            _COOKIE_ROTATION_STATE.update(
+                {
+                    "last_check_ts": now,
+                    "last_check_iso": iso,
+                    "last_status": "alive" if alive else "expired",
+                    "last_message": (
+                        f"Đã xoay vòng & lưu {saved_count} cookie mới lúc {iso}"
+                        if alive
+                        else f"Phiên chưa đăng nhập hoặc đã hết hạn ({cur_url[:80]})"
+                    ),
+                    "cookie_count": saved_count,
+                    "psidts_rotated": has_psidts,
+                }
+            )
+            return {
+                "ok": alive,
+                "alive": alive,
+                "cookie_count": saved_count,
+                "psidts_rotated": has_psidts,
+                "landed_url": cur_url,
+                "title": title,
+                "checked_at": iso,
+                "chrome_profile_dir": str(CHROME_PROFILE_DIR),
+            }
+        except Exception as e:
+            iso = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+            _COOKIE_ROTATION_STATE.update(
+                {
+                    "last_check_ts": time.time(),
+                    "last_check_iso": iso,
+                    "last_status": "error",
+                    "last_message": f"Lỗi xoay vòng cookie: {e}",
+                }
+            )
+            return {"ok": False, "alive": False, "error": str(e), "checked_at": iso}
+
+
+def start_cookie_keepalive_daemon(interval_sec: int = 1500) -> None:
+    """Start a background daemon thread that automatically wakes up every 25 minutes (1500s),
+    visits `flow.google.com` using the persistent Chrome profile, rotates `__Secure-1PSIDTS`,
+    and saves fresh cookies to `flow_cookies.txt` and `flow_studio.db`."""
+    if _COOKIE_ROTATION_STATE.get("daemon_started"):
+        return
+    _COOKIE_ROTATION_STATE["daemon_started"] = True
+    _COOKIE_ROTATION_STATE["interval_sec"] = interval_sec
+
+    def _loop() -> None:
+        # Initial check 15 seconds after server startup
+        time.sleep(15)
+        while True:
+            try:
+                res = refresh_flow_cookie_session_once(user_id=1, interactive_login=False)
+                if not res.get("skipped"):
+                    status_icon = "✅" if res.get("alive") else "⚠️"
+                    print(
+                        f"[Flow Cookie Keep-Alive] {status_icon} {res.get('checked_at', '')} | "
+                        f"alive={res.get('alive')} | cookies={res.get('cookie_count', 0)} | "
+                        f"PSIDTS={res.get('psidts_rotated', False)}"
+                    )
+            except Exception as exc:
+                print(f"[Flow Cookie Keep-Alive] ⚠️ Error: {exc}")
+            time.sleep(max(300, interval_sec))
+
+    t = threading.Thread(target=_loop, name="FlowCookieKeepAliveDaemon", daemon=True)
+    t.start()
+
 
 
 def get_user_tracker(user_id: int) -> UserJobTracker:
@@ -259,26 +479,19 @@ def run_project_scenes_worker(
         try:
             with sync_playwright() as p:
                 headless = bool(acc.get("headless", 1))
-                try:
-                    browser = p.chromium.launch(channel="chrome", headless=headless)
-                except Exception:
-                    browser = p.chromium.launch(channel="msedge", headless=headless)
-
-                context = browser.new_context(viewport={"width": 1440, "height": 900}, accept_downloads=True)
-                context.add_cookies(pw_cookies)
-                page = context.new_page()
+                context, page = open_persistent_flow_context(p, headless=headless, pw_cookies=pw_cookies)
 
                 flow_url = os.environ.get("FLOW_PROJECT_URL") or acc.get("project_url") or FLOW_BASE_URL
                 if "YOUR_PROJECT_ID" in flow_url:
                     flow_url = "https://flow.google.com/"
-                tracker.log(f"🌐 Đang kết nối tài khoản [{acc['label']}]...")
+                tracker.log(f"🌐 Đang kết nối tài khoản [{acc['label']}] (Persistent Chrome Profile)...")
                 page.goto(flow_url, wait_until="domcontentloaded", timeout=60000)
                 page.wait_for_timeout(6500)
 
                 if "/about" in page.url or "accounts.google.com" in page.url:
-                    tracker.log("⚠️ Phiên Cookie Google Flow đã hết hạn xoay vòng (2 giờ). Vui lòng mở Tab [🔑 3. Tài Khoản Google Flow] và dán lại Cookie mới từ Cookie-Editor!")
-                    browser.close()
-                    tracker.finish(False, "❌ Cookie hết hạn — Hãy cập nhật lại Cookie mới trên giao diện.")
+                    tracker.log("⚠️ Phiên Cookie Google Flow chưa đăng nhập hoặc đã hết hạn. Vui lòng chạy `python vf.py flow-login` hoặc mở Tab [🔑 3. Tài Khoản Google Flow] để đăng nhập/dán Cookie mới!")
+                    context.close()
+                    tracker.finish(False, "❌ Cookie hết hạn — Hãy chạy `python vf.py flow-login` hoặc dán Cookie mới.")
                     return
 
                 # If on Google Flow dashboard without a specific /project/ URL, automatically open the first project or create a new one
@@ -299,18 +512,7 @@ def run_project_scenes_worker(
                         c_url.close()
 
                 # Auto-persist rotated cookies back to DB and flow_cookies.txt so session stays alive
-                try:
-                    fresh_cookies = context.cookies()
-                    if fresh_cookies and len(fresh_cookies) >= 10:
-                        raw_fresh = json.dumps(fresh_cookies, ensure_ascii=False, indent=2)
-                        (PROJECT_ROOT / "flow_cookies.txt").write_text(raw_fresh + "\n", encoding="utf-8")
-                        c_ck = get_db()
-                        c_ck.execute("UPDATE flow_accounts SET cookies_raw = ?, cookie_count = ?, updated_at = ? WHERE id = ?",
-                                     (raw_fresh, len(fresh_cookies), time.time(), acc["id"]))
-                        c_ck.commit()
-                        c_ck.close()
-                except Exception:
-                    pass
+                persist_rotated_cookies(context, acc["id"])
 
                 tracker.log(f"✅ Đã mở Google Flow ULTRA: {page.title()}")
 
@@ -517,8 +719,10 @@ def run_project_scenes_worker(
                         if not saved_v:
                             tracker.log(f"⚠️ [Cảnh #{sc_order:02d}] Hết thời gian chờ render video.")
                         tracker.completed_steps += 1
+                        persist_rotated_cookies(context, acc["id"])
 
-                browser.close()
+                persist_rotated_cookies(context, acc["id"])
+                context.close()
 
             assemble_project_video(project_id, tracker=tracker)
             tracker.finish(True, "✅ Hoàn tất toàn bộ tác vụ trên Google Flow ULTRA!")
@@ -558,16 +762,11 @@ def run_quick_playground_worker(user_id: int, creation_id: int) -> None:
         try:
             with sync_playwright() as p:
                 headless = bool(acc.get("headless", 1))
-                try:
-                    browser = p.chromium.launch(channel="chrome", headless=headless)
-                except Exception:
-                    browser = p.chromium.launch(channel="msedge", headless=headless)
-                context = browser.new_context(viewport={"width": 1440, "height": 900})
-                context.add_cookies(pw_cookies)
-                page = context.new_page()
+                context, page = open_persistent_flow_context(p, headless=headless, pw_cookies=pw_cookies)
 
                 page.goto(acc.get("project_url") or FLOW_BASE_URL, wait_until="domcontentloaded", timeout=60000)
                 page.wait_for_timeout(6500)
+                persist_rotated_cookies(context, acc["id"])
 
                 _configure_flow_settings_dynamic(page, media_type=mtype, aspect_ratio=ar, use_frames_mode=bool(ref_path))
                 if mtype == "image":
@@ -613,7 +812,8 @@ def run_quick_playground_worker(user_id: int, creation_id: int) -> None:
                             saved_rel = out_f.relative_to(PROJECT_ROOT).as_posix()
                             break
 
-                browser.close()
+                persist_rotated_cookies(context, acc["id"])
+                context.close()
 
             c2 = get_db()
             if saved_rel:
@@ -819,14 +1019,7 @@ def run_cleanup_flow_cloud_worker(user_id: int) -> None:
         try:
             with sync_playwright() as p:
                 headless = bool(acc.get("headless", 1))
-                try:
-                    browser = p.chromium.launch(channel="chrome", headless=headless)
-                except Exception:
-                    browser = p.chromium.launch(channel="msedge", headless=headless)
-
-                context = browser.new_context(viewport={"width": 1440, "height": 900})
-                context.add_cookies(pw_cookies)
-                page = context.new_page()
+                context, page = open_persistent_flow_context(p, headless=headless, pw_cookies=pw_cookies)
 
                 flow_url = acc.get("project_url") or FLOW_BASE_URL
                 tracker.log(f"🌐 Đang mở dự án Google Flow: {flow_url}")
@@ -834,9 +1027,11 @@ def run_cleanup_flow_cloud_worker(user_id: int) -> None:
                 page.wait_for_timeout(6500)
 
                 if "/about" in page.url or "accounts.google.com" in page.url:
-                    browser.close()
-                    tracker.finish(False, "❌ Cookie Google Flow đã hết hạn xoay vòng (2 giờ). Hãy dán lại Cookie mới và bấm [🗑️ Xóa Toàn Bộ Ảnh & Video Trên Flow]!")
+                    context.close()
+                    tracker.finish(False, "❌ Cookie Google Flow đã hết hạn xoay vòng (2 giờ). Hãy chạy `python vf.py flow-login` hoặc dán lại Cookie mới!")
                     return
+
+                persist_rotated_cookies(context, acc["id"])
 
                 # Step 1: Backup any remaining visible media
                 tracker.log("📥 Bước 1/4: Kiểm tra và tải sao lưu mọi ảnh/video còn trên Google Flow về SAVED_GOOGLE_FLOW_MEDIA...")
@@ -909,7 +1104,8 @@ def run_cleanup_flow_cloud_worker(user_id: int) -> None:
 
                 shot_path = PROJECT_ROOT / "SAVED_GOOGLE_FLOW_MEDIA" / "flow_cleaned_verification.png"
                 page.screenshot(path=str(shot_path))
-                browser.close()
+                persist_rotated_cookies(context, acc["id"])
+                context.close()
                 tracker.finish(True, f"✅ HOÀN TẤT! Đã xóa sạch toàn bộ {n1 + n2} Hình ảnh, Video & Tệp tải lên trên Google Flow và dọn sạch Thùng rác!")
         except Exception as e:
             tracker.finish(False, f"❌ Lỗi khi xóa trên Google Flow: {e}")

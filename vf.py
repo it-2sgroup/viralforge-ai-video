@@ -58,8 +58,10 @@ sys.path.insert(0, str(PROJECT_ROOT))
 
 from flow_studio_app.database import get_db, init_db, load_dotenv_file
 from flow_studio_app.flow_worker import (
+    CHROME_PROFILE_DIR,
     _ensure_expressive_tags,
     get_active_flow_account_for_user,
+    refresh_flow_cookie_session_once,
     run_elevenlabs_voice_worker,
     run_project_scenes_worker,
 )
@@ -248,61 +250,101 @@ def cmd_status(args: argparse.Namespace) -> int:
 
 
 # ==============================================================================
-# 3. `vf flow-doctor [--json]` — Pre-flight Check for Google Flow Cookie & ElevenLabs Key
+# 3. `vf flow-doctor [--json]` & `vf flow-login` & `vf flow-rotate`
 # ==============================================================================
 def cmd_flow_doctor(args: argparse.Namespace) -> int:
     load_dotenv_file()
     init_db()
-    from playwright.sync_api import sync_playwright
 
-    acc = get_active_flow_account_for_user(1)
-    cookie_count = acc["cookie_count"] if acc else 0
-    flow_url = os.environ.get("FLOW_PROJECT_URL") or (acc["project_url"] if acc else "https://flow.google.com/")
-    if "YOUR_PROJECT_ID" in flow_url:
-        flow_url = "https://flow.google.com/"
+    res = refresh_flow_cookie_session_once(user_id=1, interactive_login=False)
+    flow_alive = bool(res.get("alive"))
+    cookie_count = int(res.get("cookie_count") or 0)
+    if not cookie_count:
+        acc = get_active_flow_account_for_user(1)
+        cookie_count = acc["cookie_count"] if acc else 0
 
     el_key = os.environ.get("ELEVENLABS_API_KEY", "").strip()
-    flow_alive = False
-    current_url = ""
-    page_title = ""
-
-    if acc and cookie_count > 0:
-        _, pw_cookies = parse_cookies_any_format(acc["cookies_raw"])
-        try:
-            with sync_playwright() as p:
-                try:
-                    browser = p.chromium.launch(channel="chrome", headless=True)
-                except Exception:
-                    browser = p.chromium.launch(channel="msedge", headless=True)
-                ctx = browser.new_context(viewport={"width": 1280, "height": 800})
-                ctx.add_cookies(pw_cookies)
-                page = ctx.new_page()
-                page.goto(flow_url, wait_until="domcontentloaded", timeout=35000)
-                page.wait_for_timeout(5000)
-                current_url = page.url
-                page_title = page.title()
-                flow_alive = ("/about" not in current_url and "accounts.google.com" not in current_url)
-                browser.close()
-        except Exception as e:
-            current_url = f"ERROR: {e}"
-
     ok = flow_alive and bool(el_key)
     emit_output(
         {
             "ok": ok,
             "command": "flow-doctor",
-            "summary": "Khám sức khỏe kết nối Google Flow ULTRA Cookie & ElevenLabs v3 API",
+            "summary": "Khám sức khỏe Hồ Sơ Chrome Cố Định (Persistent Profile), Cookie Xoay Vòng Tự Động & ElevenLabs v3 API",
             "google_flow_cookie_alive": flow_alive,
             "google_flow_cookie_count": cookie_count,
-            "google_flow_landed_url": current_url,
-            "google_flow_title": page_title,
+            "google_flow_psidts_rotated": bool(res.get("psidts_rotated")),
+            "google_flow_landed_url": res.get("landed_url", ""),
+            "google_flow_title": res.get("title", ""),
+            "chrome_profile_dir": str(CHROME_PROFILE_DIR),
             "elevenlabs_api_key_configured": bool(el_key),
             "elevenlabs_model": os.environ.get("ELEVENLABS_MODEL_ID", "eleven_v3"),
+            "elevenlabs_voice_id": os.environ.get("ELEVENLABS_VOICE_ID", "pNInz6obpgDQGcFmaJgB"),
             "remediation": (
-                "Sẵn sàng tạo Ảnh, Video & Voice!"
+                "Sẵn sàng tạo Ảnh, Video & Voice! Cookie đã được xoay vòng & lưu vào Hồ sơ cố định."
                 if ok
-                else "Nếu `google_flow_cookie_alive=false`, hãy yêu cầu người dùng xuất Cookie mới từ Cookie-Editor trên trang flow.google.com và dán vào `flow_cookies.txt`."
+                else "Nếu `google_flow_cookie_alive=false`, hãy chạy `python vf.py flow-login` để đăng nhập 1 lần trong cửa sổ Chrome cố định, hoặc dán JSON Cookie mới từ Cookie-Editor vào `flow_cookies.txt` rồi chạy lại `python vf.py flow-doctor`."
             ),
+        },
+        as_json=args.json,
+    )
+    return 0 if ok else 2
+
+
+def cmd_flow_login(args: argparse.Namespace) -> int:
+    load_dotenv_file()
+    init_db()
+    wait_sec = int(getattr(args, "timeout", 240) or 240)
+    if not args.json:
+        print(f"🌐 Đang mở cửa sổ Chrome Hồ Sơ Cố Định tại `{CHROME_PROFILE_DIR}`...")
+        print(f"👉 Bạn hãy đăng nhập Google Flow (hoặc nếu đã dán Cookie mới trong `flow_cookies.txt`, hệ thống sẽ tự nạp vào hồ sơ này). Thời gian chờ tối đa: {wait_sec}s...")
+    res = refresh_flow_cookie_session_once(user_id=1, interactive_login=True, wait_login_sec=wait_sec)
+    ok = bool(res.get("alive"))
+    emit_output(
+        {
+            "ok": ok,
+            "command": "flow-login",
+            "summary": (
+                f"Đã lưu phiên đăng nhập cố định vào `{CHROME_PROFILE_DIR}` và trích xuất {res.get('cookie_count', 0)} cookie xoay vòng!"
+                if ok
+                else "Chưa phát hiện phiên đăng nhập hợp lệ trên flow.google.com."
+            ),
+            "result": res,
+        },
+        as_json=args.json,
+    )
+    return 0 if ok else 2
+
+
+def cmd_flow_rotate(args: argparse.Namespace) -> int:
+    load_dotenv_file()
+    init_db()
+    interval = int(getattr(args, "daemon_interval", 0) or 0)
+    if interval > 0:
+        if not args.json:
+            print(f"🔄 Bắt đầu chạy tiến trình xoay vòng Cookie tự động mỗi {interval} giây (Ctrl+C để dừng)...")
+        try:
+            while True:
+                res = refresh_flow_cookie_session_once(user_id=1, interactive_login=False)
+                print(
+                    f"[{res.get('checked_at', '')}] alive={res.get('alive')} | "
+                    f"cookies={res.get('cookie_count', 0)} | PSIDTS={res.get('psidts_rotated', False)}"
+                )
+                time.sleep(max(60, interval))
+        except KeyboardInterrupt:
+            return 0
+
+    res = refresh_flow_cookie_session_once(user_id=1, interactive_login=False)
+    ok = bool(res.get("alive"))
+    emit_output(
+        {
+            "ok": ok,
+            "command": "flow-rotate",
+            "summary": (
+                f"Đã xoay vòng và làm mới {res.get('cookie_count', 0)} Cookie Google Flow lúc {res.get('checked_at', '')}!"
+                if ok
+                else "Không thể xoay vòng vì phiên hiện tại chưa đăng nhập hoặc đã hết hạn."
+            ),
+            "result": res,
         },
         as_json=args.json,
     )
@@ -793,6 +835,14 @@ def main() -> None:
     p_doc = sub.add_parser("flow-doctor", help="Check Google Flow cookie session validity and ElevenLabs API key")
     p_doc.add_argument("--json", action="store_true")
 
+    p_log = sub.add_parser("flow-login", help="Open persistent Chrome profile window to log in to Google Flow once permanently")
+    p_log.add_argument("--timeout", type=int, default=240, help="Max seconds to wait for login completion")
+    p_log.add_argument("--json", action="store_true")
+
+    p_rot = sub.add_parser("flow-rotate", help="Immediately rotate & refresh Google Flow cookies using persistent Chrome profile")
+    p_rot.add_argument("--daemon-interval", type=int, default=0, help="If >0, run continuous keep-alive rotation loop every N seconds")
+    p_rot.add_argument("--json", action="store_true")
+
     p_ra = sub.add_parser("research-add", help="Download reference viral video URLs, deconstruct & extract Golden Keyframes")
     p_ra.add_argument("slug", type=str)
     p_ra.add_argument("--urls", nargs="*", default=[])
@@ -838,6 +888,10 @@ def main() -> None:
         sys.exit(cmd_status(args))
     elif args.cmd == "flow-doctor":
         sys.exit(cmd_flow_doctor(args))
+    elif args.cmd == "flow-login":
+        sys.exit(cmd_flow_login(args))
+    elif args.cmd == "flow-rotate":
+        sys.exit(cmd_flow_rotate(args))
     elif args.cmd == "research-add":
         sys.exit(cmd_research_add(args))
     elif args.cmd == "brief-validate":

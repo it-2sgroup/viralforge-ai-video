@@ -25,11 +25,14 @@ from .database import (
 from .flow_worker import (
     assemble_project_video,
     get_active_flow_account_for_user,
+    get_cookie_rotation_state,
     get_user_tracker,
+    refresh_flow_cookie_session_once,
     run_cleanup_flow_cloud_worker,
     run_elevenlabs_voice_worker,
     run_project_scenes_worker,
     run_quick_playground_worker,
+    start_cookie_keepalive_daemon,
 )
 from .genre_templates import VIDEO_GENRES, build_default_style_bible, build_dynamic_scenes
 from viral_cloner.flow_generator import parse_cookies_any_format
@@ -44,6 +47,7 @@ TEMPLATE_PATH = Path(__file__).resolve().parent / "templates" / "app.html"
 @app.on_event("startup")
 def on_startup() -> None:
     init_db()
+    start_cookie_keepalive_daemon(interval_sec=1500)
 
 
 def get_current_user(authorization: Optional[str] = Header(None)) -> dict:
@@ -330,6 +334,35 @@ def api_cleanup_flow_cloud(user: dict = Depends(get_current_user)):
     if tracker.status == "running":
         raise HTTPException(status_code=409, detail="Đang có tiến trình Google Flow đang chạy. Vui lòng đợi!")
     t = threading.Thread(target=run_cleanup_flow_cloud_worker, args=(user["id"],), daemon=True)
+    t.start()
+    return {"ok": True, "started": True}
+
+
+@app.get("/api/flow-accounts/rotation-status")
+def api_cookie_rotation_status(user: dict = Depends(get_current_user)):
+    return {"ok": True, "rotation": get_cookie_rotation_state()}
+
+
+@app.post("/api/flow-accounts/rotate-now")
+def api_rotate_cookie_now(user: dict = Depends(get_current_user)):
+    res = refresh_flow_cookie_session_once(user_id=user["id"], interactive_login=False)
+    return {"ok": res.get("ok", False), "result": res, "rotation": get_cookie_rotation_state()}
+
+
+@app.post("/api/flow-accounts/interactive-login")
+def api_interactive_flow_login(user: dict = Depends(get_current_user)):
+    def _bg():
+        tracker = get_user_tracker(user["id"])
+        tracker.start("🌐 Mở Chrome Hồ Sơ Cố Định (Persistent Profile) — Đăng nhập Google Flow 1 lần", 1)
+        tracker.log("🖥️ Cửa sổ Chrome đang mở tại https://flow.google.com — Hãy đăng nhập Google Flow (hoặc kiểm tra đã vào trang dự án). Hệ thống sẽ tự động lưu Hồ sơ cố định + Cookie xoay vòng...")
+        res = refresh_flow_cookie_session_once(user_id=user["id"], interactive_login=True, wait_login_sec=240)
+        if res.get("alive"):
+            tracker.completed_steps = 1
+            tracker.finish(True, f"✅ Đã lưu Hồ Sơ Chrome Cố Định & {res.get('cookie_count', 0)} Cookie xoay vòng tự động!")
+        else:
+            tracker.finish(False, f"⚠️ Chưa phát hiện phiên đăng nhập hợp lệ trên flow.google.com ({res.get('landed_url', '')}).")
+
+    t = threading.Thread(target=_bg, daemon=True)
     t.start()
     return {"ok": True, "started": True}
 

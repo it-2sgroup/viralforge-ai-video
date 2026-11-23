@@ -501,12 +501,17 @@
   <section id="flowAccountsView" class="view-section">
     <div class="card">
       <h3>
-        <span>🔑 Quản Lý Pool Tài Khoản Google Flow ULTRA (Dùng Chung Cho Team Hoặc Cá Nhân)</span>
-        <div style="display:flex; gap:10px;">
-          <button class="btn-danger" onclick="triggerCleanupFlowCloud()">🗑️ Sao Lưu & Xóa Sạch Toàn Bộ Ảnh/Video Trên Google Flow Web</button>
-          <button class="btn-primary" onclick="openFlowAccountModal()">➕ Thêm / Cập Nhật Cookie Google Flow</button>
+        <span>🔑 Quản Lý Pool Tài Khoản Google Flow ULTRA & Xoay Vòng Cookie Tự Động</span>
+        <div style="display:flex; gap:8px; flex-wrap:wrap;">
+          <button class="btn-success" onclick="triggerInteractiveFlowLogin()">🌐 Mở Chrome Hồ Sơ Cố Định (Đăng Nhập 1 Lần Vĩnh Viễn)</button>
+          <button class="btn-outline" onclick="triggerRotateFlowCookieNow()">🔄 Xoay Vòng & Làm Mới Cookie Ngay</button>
+          <button class="btn-danger" onclick="triggerCleanupFlowCloud()">🗑️ Sao Lưu & Xóa Sạch Toàn Bộ Ảnh/Video Trên Flow</button>
+          <button class="btn-primary" onclick="openFlowAccountModal()">➕ Thêm / Cập Nhật Cookie JSON</button>
         </div>
       </h3>
+      <div id="cookieRotationBanner" style="margin:10px 0 14px 0; padding:10px 14px; border-radius:10px; background:rgba(16,185,129,0.10); border:1px solid rgba(16,185,129,0.30); font-size:13px; color:#a7f3d0;">
+        🛡️ <strong>Hệ thống Xoay Vòng Cookie Kép (Persistent Chrome Profile + Auto Keep-Alive 25 phút/lần):</strong> Đang kiểm tra trạng thái xoay vòng...
+      </div>
       <table class="data-table">
         <thead>
           <tr>
@@ -1247,6 +1252,34 @@
         `;
         tb.appendChild(tr);
       });
+      await loadCookieRotationStatus();
+    }
+
+    async function loadCookieRotationStatus() {
+      const banner = document.getElementById("cookieRotationBanner");
+      if (!banner) return;
+      try {
+        const r = await apiCall("/api/flow-accounts/rotation-status");
+        if (r && r.ok && r.rotation) {
+          const rot = r.rotation;
+          const badge = rot.last_status === "alive" ? "🟢 ĐANG SỐNG & TỰ XOAY VÒNG" : (rot.last_status === "expired" ? "🟠 CẦN ĐĂNG NHẬP LẠI 1 LẦN" : "🔵 ĐANG CHỜ CHU KỲ");
+          banner.innerHTML = `🛡️ <strong>Persistent Chrome Profile + Auto Keep-Alive (${Math.round((rot.interval_sec || 1500)/60)} phút/lần):</strong> <span>${badge}</span> · ${escHtml(rot.last_message || "")}`;
+        }
+      } catch (e) {}
+    }
+
+    async function triggerRotateFlowCookieNow() {
+      const banner = document.getElementById("cookieRotationBanner");
+      if (banner) banner.innerHTML = "⏳ Đang mở Hồ Sơ Chrome Cố Định ngầm để xoay vòng `__Secure-1PSIDTS` và làm mới Cookie...";
+      const r = await apiCall("/api/flow-accounts/rotate-now", "POST", {});
+      await loadFlowAccounts();
+      await bootstrapApp();
+    }
+
+    async function triggerInteractiveFlowLogin() {
+      await apiCall("/api/flow-accounts/interactive-login", "POST", {});
+      const studioBtn = document.querySelector(".nav-tab");
+      if (studioBtn) switchView("studioView", studioBtn);
     }
 
     function editFlowAccount(id, label, url) {
