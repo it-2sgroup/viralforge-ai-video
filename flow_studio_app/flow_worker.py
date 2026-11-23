@@ -92,11 +92,32 @@ def get_cookie_rotation_state() -> dict:
     return dict(_COOKIE_ROTATION_STATE)
 
 
-def open_persistent_flow_context(playwright_inst, headless: bool, pw_cookies: Optional[List[dict]] = None):
+def _cleanup_stale_profile_processes() -> None:
+    """Wait briefly if another process is finishing with CHROME_PROFILE_DIR."""
+    lockfile = CHROME_PROFILE_DIR / "lockfile"
+    t0 = time.time()
+    while lockfile.exists() and time.time() - t0 < 12:
+        try:
+            lockfile.unlink()
+            break
+        except PermissionError:
+            time.sleep(1.0)
+        except Exception:
+            break
+
+
+def open_persistent_flow_context(
+    playwright_inst,
+    headless: bool,
+    pw_cookies: Optional[List[dict]] = None,
+    cookies_updated_at: float = 0.0,
+):
     """Launch a persistent Chrome profile at `studio_storage/chrome_flow_profile` so Google's
     Device Bound Session Credentials (IndexedDB, LocalStorage, long-lived SID/1PSID tokens)
     are preserved across runs and automatically rotate `__Secure-1PSIDTS`."""
     CHROME_PROFILE_DIR.mkdir(parents=True, exist_ok=True)
+    _cleanup_stale_profile_processes()
+
     launch_args = [
         "--disable-blink-features=AutomationControlled",
         "--mute-audio",
@@ -112,7 +133,9 @@ def open_persistent_flow_context(playwright_inst, headless: bool, pw_cookies: Op
             accept_downloads=True,
             args=launch_args,
         )
-    except Exception:
+    except Exception as exc:
+        if "ProcessSingleton" in str(exc) or "lock file" in str(exc).lower():
+            raise
         context = playwright_inst.chromium.launch_persistent_context(
             user_data_dir=str(CHROME_PROFILE_DIR),
             channel="msedge",
@@ -122,9 +145,23 @@ def open_persistent_flow_context(playwright_inst, headless: bool, pw_cookies: Op
             args=launch_args,
         )
 
-    if pw_cookies:
+    seed_marker = CHROME_PROFILE_DIR / ".last_cookie_seed_ts"
+    last_seed_ts = 0.0
+    if seed_marker.exists():
+        try:
+            last_seed_ts = float(seed_marker.read_text(encoding="utf-8").strip() or "0")
+        except Exception:
+            last_seed_ts = 0.0
+
+    # Only clear & inject cookies when new cookies were pasted/updated externally
+    if pw_cookies and (cookies_updated_at <= 0 or cookies_updated_at > last_seed_ts + 0.5):
+        try:
+            context.clear_cookies()
+        except Exception:
+            pass
         try:
             context.add_cookies(pw_cookies)
+            seed_marker.write_text(str(max(time.time(), cookies_updated_at)), encoding="utf-8")
         except Exception:
             pass
 
@@ -145,6 +182,11 @@ def persist_rotated_cookies(context, acc_id: Optional[int] = None) -> int:
         raw_fresh = json.dumps(fresh_cookies, ensure_ascii=False, indent=2)
         now = time.time()
         (PROJECT_ROOT / "flow_cookies.txt").write_text(raw_fresh + "\n", encoding="utf-8")
+        try:
+            CHROME_PROFILE_DIR.mkdir(parents=True, exist_ok=True)
+            (CHROME_PROFILE_DIR / ".last_cookie_seed_ts").write_text(str(now + 1.0), encoding="utf-8")
+        except Exception:
+            pass
 
         conn = get_db()
         if acc_id:
@@ -190,7 +232,10 @@ def refresh_flow_cookie_session_once(user_id: int = 1, interactive_login: bool =
         try:
             with sync_playwright() as p:
                 headless = False if interactive_login else True
-                context, page = open_persistent_flow_context(p, headless=headless, pw_cookies=pw_cookies)
+                cookies_ts = float(acc.get("updated_at") or 0.0) if acc else 0.0
+                context, page = open_persistent_flow_context(
+                    p, headless=headless, pw_cookies=pw_cookies, cookies_updated_at=cookies_ts
+                )
                 try:
                     page.goto(flow_url, wait_until="domcontentloaded", timeout=60000)
                 except Exception:
@@ -479,7 +524,9 @@ def run_project_scenes_worker(
         try:
             with sync_playwright() as p:
                 headless = bool(acc.get("headless", 1))
-                context, page = open_persistent_flow_context(p, headless=headless, pw_cookies=pw_cookies)
+                context, page = open_persistent_flow_context(
+                    p, headless=headless, pw_cookies=pw_cookies, cookies_updated_at=float(acc.get("updated_at") or 0.0)
+                )
 
                 flow_url = os.environ.get("FLOW_PROJECT_URL") or acc.get("project_url") or FLOW_BASE_URL
                 if "YOUR_PROJECT_ID" in flow_url:
@@ -762,7 +809,9 @@ def run_quick_playground_worker(user_id: int, creation_id: int) -> None:
         try:
             with sync_playwright() as p:
                 headless = bool(acc.get("headless", 1))
-                context, page = open_persistent_flow_context(p, headless=headless, pw_cookies=pw_cookies)
+                context, page = open_persistent_flow_context(
+                    p, headless=headless, pw_cookies=pw_cookies, cookies_updated_at=float(acc.get("updated_at") or 0.0)
+                )
 
                 page.goto(acc.get("project_url") or FLOW_BASE_URL, wait_until="domcontentloaded", timeout=60000)
                 page.wait_for_timeout(6500)
@@ -1019,7 +1068,9 @@ def run_cleanup_flow_cloud_worker(user_id: int) -> None:
         try:
             with sync_playwright() as p:
                 headless = bool(acc.get("headless", 1))
-                context, page = open_persistent_flow_context(p, headless=headless, pw_cookies=pw_cookies)
+                context, page = open_persistent_flow_context(
+                    p, headless=headless, pw_cookies=pw_cookies, cookies_updated_at=float(acc.get("updated_at") or 0.0)
+                )
 
                 flow_url = acc.get("project_url") or FLOW_BASE_URL
                 tracker.log(f"🌐 Đang mở dự án Google Flow: {flow_url}")

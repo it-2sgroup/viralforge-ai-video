@@ -249,6 +249,30 @@ def cmd_status(args: argparse.Namespace) -> int:
     return 0
 
 
+def _rotate_via_server_or_local() -> dict:
+    """If Web Studio server (127.0.0.1:8765) is running, delegate rotation to it so both
+    CLI and server share the exact same in-memory _FLOW_BROWSER_LOCK without ProcessSingleton conflicts."""
+    try:
+        import requests
+        login_r = requests.post(
+            "http://127.0.0.1:8765/api/auth/login",
+            json={"username": "admin", "password": os.environ.get("STUDIO_ADMIN_PASSWORD", "admin123")},
+            timeout=2,
+        )
+        if login_r.ok and login_r.json().get("token"):
+            tok = login_r.json()["token"]
+            rot_r = requests.post(
+                "http://127.0.0.1:8765/api/flow-accounts/rotate-now",
+                headers={"Authorization": f"Bearer {tok}"},
+                timeout=45,
+            )
+            if rot_r.ok and isinstance(rot_r.json().get("result"), dict):
+                return rot_r.json()["result"]
+    except Exception:
+        pass
+    return refresh_flow_cookie_session_once(user_id=1, interactive_login=False)
+
+
 # ==============================================================================
 # 3. `vf flow-doctor [--json]` & `vf flow-login` & `vf flow-rotate`
 # ==============================================================================
@@ -256,7 +280,7 @@ def cmd_flow_doctor(args: argparse.Namespace) -> int:
     load_dotenv_file()
     init_db()
 
-    res = refresh_flow_cookie_session_once(user_id=1, interactive_login=False)
+    res = _rotate_via_server_or_local()
     flow_alive = bool(res.get("alive"))
     cookie_count = int(res.get("cookie_count") or 0)
     if not cookie_count:
@@ -333,7 +357,7 @@ def cmd_flow_rotate(args: argparse.Namespace) -> int:
         except KeyboardInterrupt:
             return 0
 
-    res = refresh_flow_cookie_session_once(user_id=1, interactive_login=False)
+    res = _rotate_via_server_or_local()
     ok = bool(res.get("alive"))
     emit_output(
         {
