@@ -785,10 +785,9 @@ def api_get_project_detail(project_id: int, user: dict = Depends(get_current_use
             sc["ref_keyframe_url"] = None
 
         ri = sc.get("ref_image_relpath") or ""
-        if ri and (PROJECT_ROOT / ri).exists():
-            sc["ref_image_url"] = f"/media/{ri}"
-        else:
-            sc["ref_image_url"] = None
+        ri_parts = [p.strip() for p in ri.split("|") if p.strip() and (PROJECT_ROOT / p.strip()).exists()]
+        sc["ref_image_urls"] = [f"/media/{p}" for p in ri_parts]
+        sc["ref_image_url"] = sc["ref_image_urls"][0] if sc["ref_image_urls"] else None
 
         vc = sc.get("video_clip_relpath") or ""
         if vc and (PROJECT_ROOT / vc).exists():

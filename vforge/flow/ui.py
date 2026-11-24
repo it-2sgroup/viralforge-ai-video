@@ -100,10 +100,13 @@ def _extract_all_image_urls(page) -> List[str]:
 
 def _clear_composer_attachment_chip(page) -> None:
     try:
-        clear_btns = page.locator('button:has-text("close"), button[aria-label*="Xoá"], button[aria-label*="Xóa"]')
-        if clear_btns.count() > 0 and clear_btns.first.is_visible():
-            clear_btns.first.click(timeout=1200)
-            page.wait_for_timeout(300)
+        for _ in range(5):
+            clear_btns = page.locator('button:has-text("close"), button[aria-label*="Xoá"], button[aria-label*="Xóa"]')
+            if clear_btns.count() > 0 and clear_btns.first.is_visible():
+                clear_btns.first.click(timeout=1200)
+                page.wait_for_timeout(280)
+            else:
+                break
     except Exception:
         pass
 
@@ -112,12 +115,12 @@ def _submit_scene_to_flow_composer(
     page,
     sc: dict,
     media_type: str,
-    attach_img: Optional[Path],
+    attach_img,
     sniffer: flow_matching.FlowNetworkSniffer,
     tracker: flow_tracker.UserJobTracker,
 ) -> None:
-    """Attach the reference image (if any), fill the prompt into Google Flow's composer, and click 'Bắt đầu tạo'
-    without waiting for the full render to finish (Rapid-Fire submission for parallel rendering)."""
+    """Attach 1 or multiple reference images (up to 3 in Google Flow Ingredients mode), fill the prompt into
+    Google Flow's composer, and click 'Bắt đầu tạo' without waiting for the full render to finish."""
     sc_id = int(sc["id"])
     sc_order = int(sc["scene_order"])
 
@@ -127,11 +130,26 @@ def _submit_scene_to_flow_composer(
 
     _clear_composer_attachment_chip(page)
 
-    if attach_img and attach_img.exists():
-        tracker.log(f"📎 [Cảnh #{sc_order:02d}] Đang đính kèm `{attach_img.name}`...")
-        att_ok = _attach_reference_image_if_present(page, attach_img)
-        if att_ok:
-            tracker.log(f"   ✅ Đã đính kèm `{attach_img.name}` vào Cảnh #{sc_order:02d}!")
+    if attach_img is None:
+        img_list: List[Path] = []
+    elif isinstance(attach_img, (list, tuple)):
+        img_list = [Path(p) for p in attach_img if p and Path(p).exists()][:3]
+    else:
+        p_single = Path(attach_img)
+        img_list = [p_single] if p_single.exists() else []
+
+    if img_list:
+        names = ", ".join(f"`{p.name}`" for p in img_list)
+        tracker.log(f"📎 [Cảnh #{sc_order:02d}] Đang đính kèm {len(img_list)} ảnh tham chiếu ({names})...")
+        attached_names = []
+        for p_img in img_list:
+            if _attach_reference_image_if_present(page, p_img):
+                attached_names.append(p_img.name)
+            if page.locator(".cdk-overlay-backdrop").count() > 0:
+                page.keyboard.press("Escape")
+                page.wait_for_timeout(250)
+        if attached_names:
+            tracker.log(f"   ✅ Đã đính kèm {len(attached_names)}/{len(img_list)} ảnh ({', '.join(attached_names)}) vào Cảnh #{sc_order:02d}!")
 
     if page.locator(".cdk-overlay-backdrop").count() > 0:
         page.keyboard.press("Escape")

@@ -29,12 +29,14 @@ def cmd_retry(args: argparse.Namespace) -> int:
         C.emit_output({"ok": False, "command": "retry", "summary": "Vui lòng chỉ định số thứ tự cảnh cần tạo lại qua `--scenes <N>` (VD: `--scenes 4`)."}, as_json=args.json)
         return C.EXIT_INPUT
 
-    if args.ref and not (C.PROJECT_ROOT / args.ref.strip()).exists():
-        C.emit_output(
-            {"ok": False, "command": "retry", "summary": f"File ảnh tham chiếu `--ref {args.ref}` không tồn tại; chưa thay đổi gì."},
-            as_json=args.json,
-        )
-        return C.EXIT_INPUT
+    if args.ref:
+        missing_refs = [p.strip() for p in args.ref.split("|") if p.strip() and not (C.PROJECT_ROOT / p.strip()).exists()]
+        if missing_refs:
+            C.emit_output(
+                {"ok": False, "command": "retry", "summary": f"File ảnh tham chiếu `--ref {missing_refs[0]}` không tồn tại; chưa thay đổi gì."},
+                as_json=args.json,
+            )
+            return C.EXIT_INPUT
 
     # 1. If plan.json exists, update ref_image_relpath / video_prompt / image_prompt for the target scenes
     pid = C._ensure_synced_db_project(slug)

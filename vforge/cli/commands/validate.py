@@ -74,7 +74,12 @@ def cmd_plan_validate(args: argparse.Namespace) -> int:
         img_p = (sc.get("image_prompt") or "").strip()
         vid_p = (sc.get("video_prompt") or "").strip()
         vo = (sc.get("voiceover_vi") or "").strip()
-        ref_img = (sc.get("ref_image_relpath") or "").strip()
+        ref_list = sc.get("ref_image_relpaths")
+        if isinstance(ref_list, list) and ref_list:
+            ref_img = "|".join(str(x).strip() for x in ref_list if str(x).strip())
+            sc["ref_image_relpath"] = ref_img
+        else:
+            ref_img = (sc.get("ref_image_relpath") or "").strip()
 
         if "[CONSISTENCY LOCK:" not in img_p or "[CONSISTENCY LOCK:" not in vid_p:
             errors.append(f"Cảnh #{idx:02d}: Thiếu tiền tố `[CONSISTENCY LOCK: ...]` trong image_prompt hoặc video_prompt.")
@@ -93,12 +98,13 @@ def cmd_plan_validate(args: argparse.Namespace) -> int:
         if wps > 5.8:
             warnings.append(f"Cảnh #{idx:02d}: Lời thoại hơi dài ({w_count} chữ / {dur}s = {wps:.1f} chữ/giây). Nên rút gọn còn <= {int(dur*4.5)} chữ.")
 
-        if ref_img and not (C.PROJECT_ROOT / ref_img).exists():
-            errors.append(f"Cảnh #{idx:02d}: File ảnh tham chiếu `{ref_img}` không tồn tại.")
+        ref_parts = [p.strip() for p in ref_img.split("|") if p.strip()]
+        for rp in ref_parts:
+            if not (C.PROJECT_ROOT / rp).exists():
+                errors.append(f"Cảnh #{idx:02d}: File ảnh tham chiếu `{rp}` không tồn tại.")
 
-        # Warn if the prompt mentions pouch/bag/packaging but ref_img is a "sheet-only" image (no real packaging front).
-        # brief.json may list `sheet_only_refs` (substrings of such image paths) and `packaging_ref_images`.
-        if any(tok in ref_img for tok in sheet_only_tokens) and any(w in vid_p.lower() for w in ["pouch", "bag", "túi", "packaging", "pack"]):
+        # Warn if the prompt mentions pouch/bag/packaging but none of ref_parts include a packaging ref (all are sheet-only).
+        if ref_parts and all(any(tok in rp for tok in sheet_only_tokens) for rp in ref_parts) and any(w in vid_p.lower() for w in ["pouch", "bag", "túi", "packaging", "pack"]):
             hint = f"`{packaging_refs[0]}`" if packaging_refs else "ảnh có mặt trước bao bì thật"
             warnings.append(
                 f"Cảnh #{idx:02d}: Prompt nhắc tới túi/bao bì nhưng đang gắn `{ref_img}` (chỉ có xấp giấy, dễ làm AI tự bịa bao bì). Đề xuất đổi sang {hint}."

@@ -129,7 +129,11 @@ def import_plan_json_to_db(plan_json_path: Path) -> int:
         vo_tagged = C._ensure_expressive_tags(sc.get("voiceover_vi", ""), idx)
         img_p = sanitize_veo_prompt(sc.get("image_prompt", ""))
         vid_p = sanitize_veo_prompt(sc.get("video_prompt", ""))
-        ref_img = sc.get("ref_image_relpath") or default_ref_0
+        ref_list = sc.get("ref_image_relpaths")
+        if isinstance(ref_list, list) and ref_list:
+            ref_img = "|".join(str(x).strip() for x in ref_list if str(x).strip())
+        else:
+            ref_img = sc.get("ref_image_relpath") or default_ref_0
 
         row_sc = cur.execute(
             "SELECT id FROM scenes WHERE project_id = ? AND scene_order = ?",

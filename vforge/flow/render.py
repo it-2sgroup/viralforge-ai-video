@@ -43,6 +43,21 @@ def _under_root(rel) -> Path:
     return target if target is not None else root / "__invalid_relpath__"
 
 
+def _resolve_scene_ref_images(ref_rel: str, default_ref_path: Optional[Path]) -> List[Path]:
+    """Resolve 1..3 reference image paths from a single path or `|`-separated paths in `ref_image_relpath`."""
+    parts = [p.strip() for p in (ref_rel or "").split("|") if p.strip()]
+    resolved: List[Path] = []
+    for part in parts:
+        cand = _under_root(part)
+        if cand.exists() and cand not in resolved:
+            resolved.append(cand)
+        if len(resolved) >= 3:
+            break
+    if not resolved and default_ref_path and default_ref_path.exists():
+        resolved.append(default_ref_path)
+    return resolved
+
+
 def _save_completed_scene_video(
     context,
     proj_dir: Path,
@@ -305,8 +320,8 @@ def run_project_scenes_worker(
 
                         for sc in wave:
                             ref_rel = sc.get("ref_image_relpath") or ""
-                            ref_file = (_under_root(ref_rel)) if ref_rel and (_under_root(ref_rel)).exists() else default_ref_path
-                            flow_ui._submit_scene_to_flow_composer(page, sc, "image", ref_file, sniffer, tracker)
+                            ref_files = _resolve_scene_ref_images(ref_rel, default_ref_path)
+                            flow_ui._submit_scene_to_flow_composer(page, sc, "image", ref_files, sniffer, tracker)
 
                         pending_imgs = list(wave)
                         t0 = time.time()
@@ -386,15 +401,13 @@ def run_project_scenes_worker(
                         for sc in wave:
                             ff_rel = sc.get("first_frame_relpath") or ""
                             ref_rel = sc.get("ref_image_relpath") or ""
-                            attach_img = None
-                            if ref_rel and (_under_root(ref_rel)).exists():
-                                attach_img = _under_root(ref_rel)
-                            elif use_first_frame and ff_rel and (_under_root(ff_rel)).exists():
-                                attach_img = _under_root(ff_rel)
-                            elif default_ref_path and default_ref_path.exists():
-                                attach_img = default_ref_path
+                            attach_imgs = _resolve_scene_ref_images(ref_rel, None)
+                            if not attach_imgs and use_first_frame and ff_rel and (_under_root(ff_rel)).exists():
+                                attach_imgs = [_under_root(ff_rel)]
+                            elif not attach_imgs and default_ref_path and default_ref_path.exists():
+                                attach_imgs = [default_ref_path]
 
-                            flow_ui._submit_scene_to_flow_composer(page, sc, "video", attach_img, sniffer, tracker)
+                            flow_ui._submit_scene_to_flow_composer(page, sc, "video", attach_imgs, sniffer, tracker)
 
                         # PHASE 2: Concurrent Poll & Collect all scenes in the wave as they render in parallel
                         pending_map: Dict[int, dict] = {int(sc["id"]): sc for sc in wave}
