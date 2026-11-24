@@ -54,7 +54,19 @@ async def lifespan(_app: FastAPI):
 app = FastAPI(title="Google Flow ULTRA Multi-User AI Video Studio", version="2.0.0", lifespan=lifespan)
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 TEMPLATE_PATH = STATIC_DIR / "index.html"
-app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
+
+
+class NoCacheStaticFiles(StaticFiles):
+    """Static UI files are revalidated on every load (ETag still allows cheap 304s),
+    so a UI update never mixes new HTML with stale cached CSS/JS."""
+
+    async def get_response(self, path, scope):
+        response = await super().get_response(path, scope)
+        response.headers["Cache-Control"] = "no-cache"
+        return response
+
+
+app.mount("/static", NoCacheStaticFiles(directory=str(STATIC_DIR)), name="static")
 
 SESSION_COOKIE = "vf_session"  # only sent to /media (the <img>/<video> tags cannot send an Authorization header)
 UPLOAD_MAX_BYTES = 25 * 1024 * 1024
