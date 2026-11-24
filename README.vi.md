@@ -2,69 +2,71 @@
 
 [English](README.md) | **Tiếng Việt**
 
-Luồng tạo video ngắn bằng AI (TikTok Shop / Reels) từ ý tưởng đến video hoàn chỉnh:
+Biến một ý tưởng thành video dọc ngắn hoàn chỉnh (TikTok Shop / Reels / Shorts) bằng AI: nghiên cứu nội dung đã viral, dựng lại từng cảnh, tạo clip bằng Google Flow (Veo / Omni), lồng giọng ElevenLabs, ghép video chính.
 
-```
-Ý tưởng → Tìm video viral → Giải phẫu video mẫu → Mô-típ viral → Production pack
-        → Sinh clip bằng Google Flow (Veo) → Giọng đọc ElevenLabs → Dựng bằng short-video-kit
-```
+AI agent là bộ não sáng tạo (viết `brief.json` và `plan.json`); toolkit này là đôi tay chính xác: kiểm tra, render, thử lại, ghép. **Không cần API LLM bên ngoài.**
 
-## Thành phần
+## Hai thư mục, hai vai trò
 
-| Thành phần | Vai trò |
-|---|---|
-| `download_tiktok.py` | Tải video TikTok không logo (đọc `links.txt` hoặc tham số) để làm video mẫu |
-| `viral_cloner.py` + `viral_cloner/` | Mở rộng từ khóa, chấm điểm video viral, giải phẫu (shot/cut/âm thanh/STT), tổng hợp mô-típ, sinh storyboard + prompt ảnh/video + `edit-plan.md` |
-| `flow_auto.py` | CLI tự động sinh các cảnh trên Google Flow (Veo) từ `production_pack.json` |
-| `flow_web_studio.py` + `flow_studio_app/` | Web Studio (FastAPI + SQLite, nhiều người dùng) quản lý dự án, cảnh, hàng đợi sinh clip |
-| `generate_elevenlabs_voice_and_mux.py` | Sinh giọng đọc ElevenLabs v3 theo từng cảnh, khớp thời lượng và ghép vào clip |
-| `prepare_fixed_model_project5.py` | Khóa nhân vật/bối cảnh/sản phẩm đồng nhất giữa các cảnh |
-| `cleanup_flow_cloud.py`, `clear_studio_media.py` | Sao lưu và dọn media trên Flow cloud / studio cục bộ |
-| `examples/` | Ví dụ đầu ra (production pack SAIZA MAX-KLEEN 30s) |
+| | Toolkit (repo này) | Workspace |
+|---|---|---|
+| Chứa | code, schema, template, ví dụ, tài liệu, test | dự án, ảnh sản phẩm, database, `.env`, cookie, hồ sơ Chrome, video |
+| Khi tạo video | chỉ đọc, luôn sạch | nơi duy nhất được ghi |
+| Đổi khi nào | có tính năng mới / sửa lỗi (nhánh riêng + test + `CHANGELOG.md`) | liên tục |
 
-Dựng video cuối dùng repo riêng [`short-video-kit`](https://github.com/it-2sgroup/short-video-kit) — clone vào thư mục `short-video-kit/` cạnh các file này.
+Agent vận hành được dặn không sửa toolkit (`AGENTS.md` của workspace, cộng luật quyền trong `.claude/settings.json`); các lệnh vận hành từ chối chạy nếu file đã commit của toolkit bị sửa.
 
-## Cài đặt
+## Cài đặt (máy mới)
+
+Cần Python 3.12+, `ffmpeg`/`ffprobe` trong PATH và đã cài Chrome hoặc Edge.
 
 ```powershell
-git clone https://github.com/it-2sgroup/short-video-kit.git short-video-kit
-python -m venv .venv
-.venv\Scripts\activate
+git clone https://github.com/it-2sgroup/viralforge-ai-video.git
+cd viralforge-ai-video
+python -m venv .venv ; .venv\Scripts\activate
 pip install -r requirements.txt
-playwright install chromium
-copy .env.example .env   # rồi điền ELEVENLABS_API_KEY
+
+python vf.py workspace init D:\project\viralforge-workspace --with-example   # workspace NGOÀI repo (+ dự án mẫu trung tính)
+notepad D:\project\viralforge-workspace\.env                                  # tự điền khoá vào đây
+cd D:\project\viralforge-workspace                                            # mở agent tại đây
+.\vf workspace doctor                                                         # kiểm tra workspace, ffmpeg, Chrome, .env (không in bí mật)
+.\vf plan-validate demo-product                                               # thử dự án mẫu
 ```
+Bộ dựng `short-video-kit` clone riêng vào `<workspace>\tools\short-video-kit` (tuỳ chọn; cần cho đồ hoạ chuyển động và phân tích nhịp cắt).
 
-Cần `ffmpeg` trong PATH.
-
-## Sử dụng
+## Dùng hằng ngày
 
 ```powershell
-# 1. Tải video mẫu
-python download_tiktok.py "https://www.tiktok.com/@user/video/..."
-
-# 2. Nghiên cứu + giải phẫu + sinh production pack
-python viral_cloner.py --idea "miếng lau sàn" --video-dir downloads --top 1 --out work_mieng_lau_san
-
-# 3. Sinh clip trên Google Flow (dán cookie vào flow_cookies.txt trước)
-python flow_auto.py --check
-python flow_auto.py --all
-
-# Hoặc dùng Web Studio
-python flow_web_studio.py --port 8765
-
-# 4. Giọng đọc (đặt ELEVENLABS_API_KEY trong môi trường)
-python generate_elevenlabs_voice_and_mux.py
+.\vf new video-cua-toi --title "Video của tôi" --product "Sản phẩm"   # khung dự án
+# agent viết projects\video-cua-toi\01_research\brief.json và 02_plan\plan.json (schemas\*.json)
+.\vf plan-validate video-cua-toi --json
+.\vf flow-login                                                       # 1 lần: đăng nhập Google Flow trong hồ sơ Chrome cố định
+.\vf gen video-cua-toi --step videos                                  # render (nhiều cảnh song song; hỗ trợ nhiều tài khoản Flow)
+.\vf edit video-cua-toi --speed 1.55 --json                           # video chính 04_edit\merged_master.mp4
+.\vf retry video-cua-toi --scenes 3 --ref reference\mat-truoc.png     # tạo lại cảnh lỗi
+python flow_web_studio.py --workspace D:\project\viralforge-workspace # Web Studio tại http://localhost:8765
 ```
+`vf -h` liệt kê mọi lệnh; tất cả hỗ trợ `--json` và thoát với `0` ổn, `1` lỗi đầu vào, `2` lỗi lúc chạy. Dữ liệu của bố cục cũ (nằm trong repo) chuyển bằng `vf workspace migrate --from <repo cũ> --dry-run` (chỉ sao chép, không xoá).
 
-## Dữ liệu mẫu
+## Cấu trúc toolkit
 
-`work_saiza_max_kleen_30s/` và `work_papacart_fb_reel/` chứa bộ nghiên cứu và production pack mẫu (chỉ text và ảnh tham chiếu, không có video). Web studio dùng chúng để tạo dự án demo. Thay `YOUR_PROJECT_ID` trong URL Flow bằng URL project Google Flow của bạn.
-
-## Dành cho AI agent
-
-Đọc [AGENTS.md](AGENTS.md) trước. Lộ trình: [docs/ANALYSIS-AND-ROADMAP.md](docs/ANALYSIS-AND-ROADMAP.md).
+```text
+vf.py, viralforge.py     entrypoint mỏng           vforge/cli      lệnh (mỗi họ lệnh một module)
+vforge/core              paths/workspace, database vforge/flow     Google Flow: accounts, lock, chrome, ui, render ...
+vforge/media             ghép ffmpeg, giọng nói    vforge/studio   Web Studio (FastAPI)
+vforge/research          từ khoá, harvester, deconstructor, tiktok
+schemas/  examples/  templates/workspace/  tests/  docs/  VERSION  CHANGELOG.md
+```
+Chi tiết: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Làm việc trên chính toolkit: [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md). Cho AI agent: [AGENTS.md](AGENTS.md).
 
 ## Bảo mật
 
-`flow_cookies.txt`, `.env`, `*.db`, media sinh ra đều nằm trong `.gitignore`. **Không commit cookie hoặc API key.**
+`.env`, `flow_cookies.txt`, `*.db`, hồ sơ Chrome và media nằm trong workspace và bị git bỏ qua; **không bao giờ commit cookie hay khoá API**. Web Studio chỉ bind `127.0.0.1`, cần đăng nhập, chỉ phục vụ media cho phiên đã đăng nhập và chỉ từ thư mục dự án.
+
+## Tuyên bố miễn trừ
+
+Dự án tự động hoá dịch vụ web của bên thứ ba bằng cookie tài khoản của chính bạn; hãy bảo đảm việc dùng tuân thủ điều khoản của họ. TikTok, Google Flow/Veo và ElevenLabs là nhãn hiệu của chủ sở hữu và dự án này không liên kết với họ.
+
+## Giấy phép
+
+[MIT](LICENSE)

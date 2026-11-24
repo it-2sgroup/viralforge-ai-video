@@ -11,7 +11,7 @@ def cmd_workspace(args: argparse.Namespace) -> int:
 
     as_json = getattr(args, "json", False)
     if args.ws_cmd == "init":
-        info = ws.init_workspace(args.path, set_default=args.set_default)
+        info = ws.init_workspace(args.path, set_default=args.set_default, with_example=args.with_example)
         C.emit_output({"ok": True, "command": "workspace init", "summary": f"Đã khởi tạo workspace tại `{info['workspace']}`", **info}, as_json=as_json)
         return C.EXIT_OK
     if args.ws_cmd == "doctor":

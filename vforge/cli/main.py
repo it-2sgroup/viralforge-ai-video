@@ -160,6 +160,7 @@ def main() -> None:
     w_init = ws_sub.add_parser("init", help="Create a workspace folder with AGENTS.md, .env, vf.cmd, ...")
     w_init.add_argument("path", type=str)
     w_init.add_argument("--set-default", action="store_true", help="Also remember it in ~/.viralforge/workspace")
+    w_init.add_argument("--with-example", action="store_true", help="Also copy the neutral demo project (projects/demo-product + reference image)")
     w_init.add_argument("--json", action="store_true")
     w_doc = ws_sub.add_parser("doctor", help="Check workspace, toolkit cleanliness, ffmpeg, Chrome, .env (never prints secret values)")
     w_doc.add_argument("--json", action="store_true")

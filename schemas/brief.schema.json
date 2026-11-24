@@ -1,0 +1,31 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://github.com/it-2sgroup/viralforge-ai-video/schemas/brief.schema.json",
+  "version": "1.0.0",
+  "title": "ViralForge brief.json",
+  "description": "Hồ sơ nội dung do Agent viết tại projects/<slug>/01_research/brief.json. `vf brief-validate` bắt buộc các trường trong `required` và 3 neo hình ảnh character_anchor, environment_anchor, product_anchor.",
+  "type": "object",
+  "required": ["product_name_vi", "usps", "pain_points", "visual_triggers", "visual_anchors"],
+  "properties": {
+    "product_name_vi": {"type": "string", "minLength": 1},
+    "category": {"type": "string"},
+    "mode": {"type": "string"},
+    "usps": {"type": "array", "minItems": 1, "items": {"type": "string", "minLength": 1}},
+    "pain_points": {"type": "array", "minItems": 1, "items": {"type": "string", "minLength": 1}},
+    "visual_triggers": {"type": "array", "minItems": 1, "items": {"type": "string", "minLength": 1}},
+    "visual_anchors": {
+      "type": "object",
+      "required": ["character_anchor", "environment_anchor", "product_anchor"],
+      "properties": {
+        "character_anchor": {"type": "string", "minLength": 1},
+        "environment_anchor": {"type": "string", "minLength": 1},
+        "product_anchor": {"type": "string", "minLength": 1},
+        "camera_style": {"type": "string"}
+      }
+    },
+    "reference_images": {"type": "array", "items": {"type": "string"}, "description": "Ảnh sản phẩm, đường dẫn tính từ gốc workspace."},
+    "sheet_only_refs": {"type": "array", "items": {"type": "string"}, "description": "Chuỗi con của đường dẫn ảnh chỉ chụp phần sản phẩm bên trong (không có mặt trước bao bì). plan-validate cảnh báo nếu cảnh nhắc tới túi/bao bì mà dùng ảnh này. Mặc định: ['sheets_ref']."},
+    "packaging_ref_images": {"type": "array", "items": {"type": "string"}, "description": "Ảnh mặt trước bao bì thật; được gợi ý trong cảnh báo của plan-validate."}
+  },
+  "additionalProperties": true
+}

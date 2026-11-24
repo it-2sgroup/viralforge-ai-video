@@ -1,0 +1,36 @@
+# Changelog
+
+Định dạng theo [Keep a Changelog](https://keepachangelog.com/vi/1.1.0/), phiên bản theo [SemVer](https://semver.org/lang/vi/).
+**Hợp đồng công khai** của toolkit gồm: tên lệnh và cờ CLI, endpoint và model của Web Studio, `schemas/*.json`, `layout_version` của workspace.
+Đổi hợp đồng bắt buộc tăng `VERSION`, thêm mục ở đây, rồi chạy `python tests/contract/update_fingerprint.py`.
+
+## [1.0.0] - 2026-11-24
+
+Bản dọn kiến trúc: repo trở thành toolkit cố định, mọi dữ liệu chạy nằm trong **workspace** ngoài repo.
+
+### Thay đổi hợp đồng
+- **Mới:** workspace. `vf workspace init|doctor|migrate`, cờ toàn cục `--workspace`, biến `VF_WORKSPACE`, file `workspace.json` (`layout_version` 1). Chế độ cũ (dữ liệu cạnh code) vẫn chạy kèm cảnh báo `DEPRECATED`.
+- **Mới:** `vf flow-cleanup --yes` (thay `cleanup_flow_cloud.py`); các lệnh cấp thấp `research-niche`, `analyze-url`, `plan`, `generate`, `postprod` trở thành lệnh con của `vf` (`python viralforge.py ...` vẫn chạy, kết quả giống hệt).
+- **Mới:** `--allow-dirty` cho `gen`, `edit`, `retry`, `batch`, `flow-cleanup`; các lệnh này từ chối chạy khi file đã commit của toolkit bị sửa (trừ khi `VF_DEV=1`).
+- **Mới:** `plan-validate --no-sync-db`; kết quả `edit` có thêm `plan_to_project` và `issues`; kết quả `retry` có thêm `warnings`, `missing_scenes`, `worker_errors`.
+- **Mới:** Web Studio `POST /api/auth/logout`, `POST /api/auth/change-password`; `/media` cần phiên đăng nhập.
+- **Mới:** `schemas/brief.schema.json`, `schemas/plan.schema.json`; `brief.json` có thêm khóa tuỳ chọn `sheet_only_refs`, `packaging_ref_images`.
+- **Mới:** dữ liệu ngách là JSON (`<workspace>/niches/*.json`, `examples/niches/*.json`), ví dụ `examples/demo-product/`.
+- **Đã xoá:** `viral_cloner.py`, `flow_auto.py`, `generate_elevenlabs_voice_and_mux.py`, `prepare_fixed_model_project5.py`, `clear_studio_media.py`, `cleanup_flow_cloud.py`, `viral_cloner/*` (giao diện `web_ui.html`, `flow_studio_engine.py` chưa bao giờ được phục vụ), các file `.bat` của luồng cũ, `AGENT_GUIDE.md`. Dữ liệu SAIZA/PapaCart không còn trong code; DB mới không còn dự án mẫu.
+- **Đổi cấu trúc mã:** package duy nhất `vforge/` (`core`, `flow`, `media`, `studio`, `research`, `cli`); `vf.py` và `viralforge.py` chỉ còn là entrypoint mỏng; `vforge.flow.worker` là facade giữ nguyên các tên cũ.
+
+### Bảo mật
+- C-01 `/media` từng phục vụ mọi file dưới thư mục gốc không cần đăng nhập (`.env`, `flow_cookies.txt`, `flow_studio.db`); nay chỉ phục vụ media dự án qua danh sách cho phép, có xác thực (cookie `HttpOnly` `SameSite=Strict` giới hạn đường dẫn `/media`), kèm `nosniff`.
+- C-02 `POST /api/auth/register` từng cho tự tạo admin; `POST /api/users` không kiểm tra quyền; mật khẩu mặc định `admin123`, `123456` bị bỏ (mật khẩu admin từ `VF_ADMIN_PASSWORD` hoặc sinh ngẫu nhiên vào `.initial_admin_password`); UI không còn tự đăng nhập admin.
+- C-13 chủ dự án hoặc Admin mới được sửa dự án, cảnh và tài khoản Flow; giới hạn đăng nhập sai (5 lần/5 phút); giới hạn upload (ảnh, 25 MB, tên an toàn); đường dẫn đọc từ DB không thể thoát khỏi thư mục dữ liệu.
+
+### Sửa lỗi
+- C-00 log emoji làm chết worker khi stdout là cp1252 hoặc pipe.
+- C-03 lỗi ffmpeg bị nuốt; `edit`/`retry` báo thành công khi thất bại; mã thoát thống nhất `0/1/2`.
+- C-04 `keyframes_contact_sheet.jpg` không bao giờ được tạo trên Windows (`-pattern_type glob`).
+- C-05 slug có `..` thoát khỏi `projects/`; `research-add` dùng cách chuẩn hoá slug khác `new`; file JSON hỏng gây traceback; `--sync-db` không tắt được; thông báo ngưỡng thời lượng sai.
+- C-12 chạy đa tài khoản báo "hoàn tất" dù một nhánh lỗi; race khi tạo tracker; rò kết nối DB khi xoay cookie; bảng kích thước tỉ lệ khung hình không nhất quán (4:3); lệnh ffmpeg tạo giọng không có timeout.
+- C-13 nhân bản cảnh rơi sau cảnh kế tiếp và mất `ref_keyframe_relpath`; import link viral lỗi để job kẹt "running" (chặn mọi lần render sau bằng 409); nút "Thêm tài khoản Flow" ghi đè tài khoản #1; nút dọn cloud văng lỗi và không hỏi xác nhận.
+
+### Kiểm thử
+- Bộ parity (`tests/parity`) so hành vi với golden chụp ở commit gốc; test chống ghi vào repo; test không tên chưa định nghĩa; test hợp đồng (`tests/test_p7_examples_schemas.py`).

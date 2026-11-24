@@ -59,7 +59,7 @@ def _render(template: str, workspace: Path) -> str:
 
 
 # ----------------------------------------------------------------------------------------------------- init
-def init_workspace(target: str | Path, set_default: bool = False) -> dict:
+def init_workspace(target: str | Path, set_default: bool = False, with_example: bool = False) -> dict:
     target = Path(target).expanduser().resolve()
     toolkit = paths.TOOLKIT_ROOT.resolve()
     if target == toolkit or paths.is_inside(target, toolkit):
@@ -121,6 +121,24 @@ def init_workspace(target: str | Path, set_default: bool = False) -> dict:
     else:
         cookies_dest.write_text("", encoding="utf-8")
         created.append("flow_cookies.txt")
+
+    if with_example:
+        example = paths.TOOLKIT_ROOT / "examples" / "demo-product"
+        project_dest = target / "projects" / "demo-product"
+        if project_dest.exists():
+            kept.append("projects/demo-product/")
+        else:
+            shutil.copytree(example / "project", project_dest)
+            for sub in ("01_research/refs/keyframes", "03_assets/images", "03_assets/videos", "03_assets/voice", "04_edit/clips"):
+                (project_dest / sub).mkdir(parents=True, exist_ok=True)
+            (project_dest / "01_research" / "sources.jsonl").write_text("", encoding="utf-8")
+            created.append("projects/demo-product/")
+        image_dest = target / "reference" / "demo_product_front.png"
+        if image_dest.exists():
+            kept.append("reference/demo_product_front.png")
+        else:
+            shutil.copy2(example / "reference" / "demo_product_front.png", image_dest)
+            created.append("reference/demo_product_front.png")
 
     pointer_written = ""
     if set_default:

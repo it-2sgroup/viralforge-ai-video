@@ -1,10 +1,13 @@
-fastapi
-uvicorn
-pydantic
-python-multipart
-requests
-playwright
-numpy
+# Phiên bản đã kiểm thử (Python 3.12, Windows). Ngoài pip còn cần: ffmpeg + ffprobe trong PATH, Chrome hoặc Edge cài sẵn
+# (Playwright dùng channel chrome/msedge), và (tuỳ chọn) bộ dựng short-video-kit clone riêng vào <workspace>/tools/short-video-kit.
+fastapi==0.165.0
+uvicorn==0.54.0
+pydantic==2.14.3
+python-multipart==0.0.34
+requests==2.34.2
+playwright==1.65.2
+numpy==2.5.3
+# Chưa ghim vì chưa được kiểm thử trên cấu hình dùng để dọn repo (không cài trong môi trường đó): cần cho research-add
 opencv-python
 yt-dlp
 # Phân tích video tham chiếu (STT) - xem thêm short-video-kit/requirements.txt

@@ -2,34 +2,50 @@ __pycache__/
 *.pyc
 .venv/
 venv/
+.vscode/
+.idea/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+*.log
+
+# Bí mật & dữ liệu cục bộ (từ khi có workspace, dữ liệu nằm NGOÀI repo; các dòng dưới đây chỉ bảo vệ khi ai đó chạy ở chế độ cũ)
 .env
-
-# Bí mật & dữ liệu cục bộ
-flow_cookies.txt
+.env.*
+!.env.example
+flow_cookies*.txt
+!flow_cookies.example.txt
+*cookies*.json
 *.db
+*.db-*
+.initial_admin_password
 
-# Toàn bộ dự án & dữ liệu video test sinh ra khi sử dụng (chỉ giữ trên máy, KHÔNG đẩy lên Git)
-projects/
-work_*/
-reference/
-links.txt
-downloads/
-input_videos/
-studio_storage/
-SAVED_GOOGLE_FLOW_MEDIA/
-_trimmed_temp/
-debug/
+# Thư mục dữ liệu ở GỐC repo (chế độ cũ). Có dấu / đầu dòng để KHÔNG chặn examples/**/reference/ ...
+/projects/
+/work_*/
+/reference/
+/links.txt
+/downloads/
+/input_videos/
+/studio_storage/
+/SAVED_GOOGLE_FLOW_MEDIA/
+/_trimmed_temp/
+/debug/
+/niches/
 
 # File media
 *.mp4
 *.mp3
 *.wav
+*.mov
+*.webm
+*.m4a
 
 # Submodule / clone riêng
-short-video-kit/
+/short-video-kit/
 
 # Cấu hình cục bộ của agent
 .claude/settings.local.json
 
-# Mật khẩu admin sinh ngẫu nhiên lần đầu (nằm cạnh flow_studio.db)
-.initial_admin_password
+# Thư mục kế hoạch dọn repo (tạm thời, xoá khi xong)
+/plan/

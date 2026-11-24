@@ -1,0 +1,26 @@
+{
+  "product_name_vi": "Bình giữ nhiệt Demo 500ml (sản phẩm ví dụ)",
+  "category": "household-lifestyle",
+  "mode": "discover_or_clone",
+  "usps": [
+    "Giữ nóng hoặc lạnh nhiều giờ nhờ lớp thép hai thành chân không",
+    "Nắp xoay một tay, không rò rỉ khi bỏ vào túi",
+    "Thân bình mờ chống trơn, dễ cầm khi tay ướt"
+  ],
+  "pain_points": [
+    "Nước nguội nhanh sau vài giờ nên phải mua đồ uống bên ngoài",
+    "Bình thường hay rò rỉ làm ướt sách vở, túi xách"
+  ],
+  "visual_triggers": [
+    "Hook 3 giây đầu: cận cảnh hơi nước bốc lên khi rót nước nóng vào bình",
+    "Chứng minh: viên đá vẫn còn nguyên sau nhiều giờ trong bình"
+  ],
+  "visual_anchors": {
+    "character_anchor": "Same 30-year-old creator with short black hair, wearing a plain grey hoodie",
+    "environment_anchor": "Same bright minimal studio with a white desk and soft daylight",
+    "product_anchor": "Exact reference product: matte blue 500ml insulated bottle with a white screw cap",
+    "camera_style": "9:16 vertical short-form video, crisp focus, natural light, 1.55x speed"
+  },
+  "reference_images": ["reference/demo_product_front.png"],
+  "packaging_ref_images": ["reference/demo_product_front.png"]
+}
