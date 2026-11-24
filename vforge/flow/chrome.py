@@ -72,6 +72,7 @@ def open_persistent_flow_context(
         "--no-first-run",
         "--no-default-browser-check",
     ]
+    ignore_defaults = ["--use-mock-keychain", "--password-store=basic", "--enable-automation"]
     try:
         context = playwright_inst.chromium.launch_persistent_context(
             user_data_dir=str(pdir),
@@ -80,6 +81,7 @@ def open_persistent_flow_context(
             viewport={"width": 1440, "height": 900},
             accept_downloads=True,
             args=launch_args,
+            ignore_default_args=ignore_defaults,
         )
     except Exception as exc:
         if "ProcessSingleton" in str(exc) or "lock file" in str(exc).lower():
@@ -91,6 +93,7 @@ def open_persistent_flow_context(
             viewport={"width": 1440, "height": 900},
             accept_downloads=True,
             args=launch_args,
+            ignore_default_args=ignore_defaults,
         )
 
     seed_marker = pdir / ".last_cookie_seed_ts"
@@ -233,7 +236,12 @@ def _run_interactive_login_window(
 
     port = _free_tcp_port()
     target_continue = flow_url if "flow.google.com" in flow_url else "https://flow.google.com/"
-    signin_url = "https://accounts.google.com/ServiceLogin?continue=" + urllib.parse.quote(target_continue, safe="")
+    # Start directly on Google AccountChooser (`passive=false`) so the window ALWAYS waits for explicit user selection/login
+    # and never auto-closes before the user interacts with it!
+    signin_url = (
+        "https://accounts.google.com/AccountChooser?hl=vi&continue="
+        + urllib.parse.quote(target_continue, safe="")
+    )
 
     cmd = [
         exe,
@@ -241,9 +249,10 @@ def _run_interactive_login_window(
         f"--remote-debugging-port={port}",
         "--no-first-run",
         "--no-default-browser-check",
+        "--disable-session-crashed-bubble",
         "--start-maximized",
         "--new-window",
-        target_continue,
+        signin_url,
     ]
 
     popen_kwargs: dict = {"stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL}
@@ -274,50 +283,48 @@ def _run_interactive_login_window(
 
         if browser and browser.contexts:
             context = browser.contexts[0]
-            redirected_to_signin = False
-            # Wait 6 seconds initially so Google Flow's SPA finishes checking auth & redirecting expired sessions to `/about`
-            time.sleep(6.0)
             t0 = time.time()
 
             while time.time() - t0 < wait_login_sec:
                 if proc.poll() is not None:
                     break
-                pages = list(context.pages)
-                if not pages:
+                http_pages = [pg for pg in context.pages if (pg.url or "").startswith("http")]
+                if not http_pages:
                     time.sleep(1.0)
                     continue
-                page = pages[-1]
+                # Prefer a tab that has navigated onto flow.google.com after login
+                flow_tabs = [
+                    pg for pg in http_pages
+                    if "flow.google.com" in (pg.url or "")
+                    and "/about" not in (pg.url or "")
+                    and "accounts.google.com" not in (pg.url or "")
+                ]
+                page = flow_tabs[-1] if flow_tabs else http_pages[-1]
                 try:
                     cur_url = page.url or ""
                 except Exception:
                     cur_url = ""
 
-                # If expired session dumped user onto marketing `/about` page, jump straight to Google Sign-In once!
-                if not redirected_to_signin and "/about" in cur_url:
-                    redirected_to_signin = True
-                    try:
-                        page.goto(signin_url, wait_until="domcontentloaded", timeout=30000)
-                        time.sleep(2.0)
-                        cur_url = page.url or ""
-                    except Exception:
-                        pass
-                    continue
-
                 if (
-                    ("flow.google.com" in cur_url or "labs.google/fx" in cur_url)
+                    "flow.google.com" in cur_url
                     and "/about" not in cur_url
                     and "accounts.google.com" not in cur_url
                 ):
-                    # Wait 5.5s and RE-VERIFY URL so a transient pre-redirect URL never triggers a false positive!
-                    time.sleep(5.5)
+                    # Wait 6s for SPA auth check & cookies to settle, then verify BOTH steady URL AND real SID/__Secure-1PSID cookie!
+                    time.sleep(6.0)
                     if proc.poll() is not None:
                         break
                     try:
                         cur_url = page.url or ""
+                        flow_cks = context.cookies(["https://flow.google.com", "https://www.google.com"])
                     except Exception:
                         cur_url = ""
+                        flow_cks = []
+
+                    has_google_sid = any(c.get("name") in ("__Secure-1PSID", "__Secure-3PSID", "SID") for c in flow_cks)
                     if (
-                        ("flow.google.com" in cur_url or "labs.google/fx" in cur_url)
+                        has_google_sid
+                        and "flow.google.com" in cur_url
                         and "/about" not in cur_url
                         and "accounts.google.com" not in cur_url
                     ):
@@ -327,11 +334,7 @@ def _run_interactive_login_window(
                         except Exception:
                             pass
                         saved_count = persist_rotated_cookies(context, acc_id)
-                        try:
-                            cks = context.cookies()
-                            has_psidts = any("PSIDTS" in (c.get("name") or "") for c in cks)
-                        except Exception:
-                            pass
+                        has_psidts = any("PSIDTS" in (c.get("name") or "") for c in flow_cks)
                         break
 
                 time.sleep(1.5)
