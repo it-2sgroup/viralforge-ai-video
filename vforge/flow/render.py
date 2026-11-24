@@ -16,6 +16,7 @@ from vforge.flow.common import _count_rendering_cards_on_page
 from vforge.flow.common import _extract_all_video_urls_on_page
 from vforge.flow.common import parse_cookies_any_format
 from vforge.core import database as core_db
+from vforge.core import paths
 from vforge.flow import accounts as flow_accounts
 from vforge.flow import chrome as flow_chrome
 from vforge.flow import lock as flow_lock
@@ -23,6 +24,23 @@ from vforge.flow import matching as flow_matching
 from vforge.flow import tracker as flow_tracker
 from vforge.flow import ui as flow_ui
 from vforge.media import assemble as media_assemble
+
+
+def _load_reference_assets(proj) -> list:
+    """Reference image paths of a project; a corrupt/missing JSON value simply means "no reference images"."""
+    try:
+        data = json.loads(proj["reference_assets_json"] or "[]")
+    except (ValueError, TypeError, KeyError):
+        return []
+    return [str(item) for item in data] if isinstance(data, list) else []
+
+
+def _under_root(rel) -> Path:
+    """`<data root> / rel` for a path stored in the database. A path that tries to leave the data root (absolute,
+    `..`) becomes a path that does not exist, so it is treated like a missing file instead of being read."""
+    target = paths.safe_join(core_db.PROJECT_ROOT, rel)
+    root = core_db.PROJECT_ROOT
+    return target if target is not None else root / "__invalid_relpath__"
 
 
 def _save_completed_scene_video(
@@ -47,7 +65,7 @@ def _save_completed_scene_video(
         rel_mp4 = out_mp4.relative_to(core_db.PROJECT_ROOT).as_posix()
 
         ff_save_rel = sc.get("first_frame_relpath") or ""
-        if force_regenerate or total_scenes_in_run == 1 or not ff_save_rel or not (core_db.PROJECT_ROOT / ff_save_rel).exists():
+        if force_regenerate or total_scenes_in_run == 1 or not ff_save_rel or not (_under_root(ff_save_rel)).exists():
             out_ff = proj_dir / f"scene_{sc_id}_first_frame.jpg"
             try:
                 subprocess.run(
@@ -126,6 +144,7 @@ def run_project_scenes_worker(
                         f"⚡ [ĐA LUỒNG ĐA TÀI KHOẢN] Chia {len(scene_ids)} cảnh cho {len(shards)} tài khoản Google Flow chạy đồng thời: "
                         + ", ".join(f"TK #{aid} ({len(sids)} cảnh)" for aid, sids in shards.items())
                     )
+                    shard_failures = 0
                     with ThreadPoolExecutor(max_workers=len(shards)) as pool:
                         futs = [
                             pool.submit(
@@ -147,9 +166,13 @@ def run_project_scenes_worker(
                             try:
                                 f.result()
                             except Exception as exc:
+                                shard_failures += 1
                                 tracker.log(f"⚠️ Lỗi nhánh tài khoản song song: {exc}")
                     media_assemble.assemble_project_video(project_id, tracker=tracker)
-                    tracker.finish(True, "✅ Hoàn tất render song song đa tài khoản trên Google Flow ULTRA!")
+                    if shard_failures or tracker.error_count:
+                        tracker.finish(False, "❌ Có nhánh tài khoản Google Flow bị lỗi (xem log phía trên); các cảnh đã tạo được vẫn được giữ lại.")
+                    else:
+                        tracker.finish(True, "✅ Hoàn tất render song song đa tài khoản trên Google Flow ULTRA!")
                     return
 
     acc = flow_accounts.get_active_flow_account_for_user(user_id, account_id)
@@ -192,8 +215,8 @@ def run_project_scenes_worker(
         return
 
     aspect_ratio = proj["aspect_ratio"] or "9:16"
-    proj_ref_assets = json.loads(proj["reference_assets_json"] or "[]")
-    default_ref_path = (core_db.PROJECT_ROOT / proj_ref_assets[0]) if proj_ref_assets and (core_db.PROJECT_ROOT / proj_ref_assets[0]).exists() else None
+    proj_ref_assets = _load_reference_assets(proj)
+    default_ref_path = (_under_root(proj_ref_assets[0])) if proj_ref_assets and (_under_root(proj_ref_assets[0])).exists() else None
 
     proj_dir = core_db.MEDIA_STORAGE_DIR / f"proj_{project_id}"
     proj_dir.mkdir(parents=True, exist_ok=True)
@@ -267,7 +290,7 @@ def run_project_scenes_worker(
 
                     todo_img_scenes: List[dict] = []
                     for sc in scenes:
-                        if len(scenes) > 1 and not force_regenerate and sc.get("first_frame_relpath") and (core_db.PROJECT_ROOT / sc["first_frame_relpath"]).exists():
+                        if len(scenes) > 1 and not force_regenerate and sc.get("first_frame_relpath") and (_under_root(sc["first_frame_relpath"])).exists():
                             tracker.log(f"⏭️ [Cảnh #{sc['scene_order']:02d}] Đã có sẵn ảnh First-Frame, bỏ qua.")
                             tracker.completed_steps += 1
                         else:
@@ -282,7 +305,7 @@ def run_project_scenes_worker(
 
                         for sc in wave:
                             ref_rel = sc.get("ref_image_relpath") or ""
-                            ref_file = (core_db.PROJECT_ROOT / ref_rel) if ref_rel and (core_db.PROJECT_ROOT / ref_rel).exists() else default_ref_path
+                            ref_file = (_under_root(ref_rel)) if ref_rel and (_under_root(ref_rel)).exists() else default_ref_path
                             flow_ui._submit_scene_to_flow_composer(page, sc, "image", ref_file, sniffer, tracker)
 
                         pending_imgs = list(wave)
@@ -344,7 +367,7 @@ def run_project_scenes_worker(
                         c_sc.close()
                         fresh_sc = dict(fresh_row) if fresh_row else dict(sc)
 
-                        if len(scenes) > 1 and not force_regenerate and fresh_sc.get("video_clip_relpath") and (core_db.PROJECT_ROOT / fresh_sc["video_clip_relpath"]).exists():
+                        if len(scenes) > 1 and not force_regenerate and fresh_sc.get("video_clip_relpath") and (_under_root(fresh_sc["video_clip_relpath"])).exists():
                             tracker.log(f"⏭️ [Cảnh #{sc_order:02d}] Đã có sẵn video `{fresh_sc['video_clip_relpath']}`, bỏ qua.")
                             tracker.completed_steps += 1
                         else:
@@ -364,10 +387,10 @@ def run_project_scenes_worker(
                             ff_rel = sc.get("first_frame_relpath") or ""
                             ref_rel = sc.get("ref_image_relpath") or ""
                             attach_img = None
-                            if ref_rel and (core_db.PROJECT_ROOT / ref_rel).exists():
-                                attach_img = core_db.PROJECT_ROOT / ref_rel
-                            elif use_first_frame and ff_rel and (core_db.PROJECT_ROOT / ff_rel).exists():
-                                attach_img = core_db.PROJECT_ROOT / ff_rel
+                            if ref_rel and (_under_root(ref_rel)).exists():
+                                attach_img = _under_root(ref_rel)
+                            elif use_first_frame and ff_rel and (_under_root(ff_rel)).exists():
+                                attach_img = _under_root(ff_rel)
                             elif default_ref_path and default_ref_path.exists():
                                 attach_img = default_ref_path
 
@@ -481,7 +504,7 @@ def run_quick_playground_worker(user_id: int, creation_id: int) -> None:
     ar = item["aspect_ratio"] or "9:16"
     prompt = item["prompt"]
     ref_rel = item["ref_image_relpath"]
-    ref_path = (core_db.PROJECT_ROOT / ref_rel) if ref_rel and (core_db.PROJECT_ROOT / ref_rel).exists() else None
+    ref_path = (_under_root(ref_rel)) if ref_rel and (_under_root(ref_rel)).exists() else None
 
     quick_dir = core_db.MEDIA_STORAGE_DIR / "quick_playground"
     quick_dir.mkdir(parents=True, exist_ok=True)

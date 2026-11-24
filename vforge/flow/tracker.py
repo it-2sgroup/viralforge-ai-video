@@ -20,12 +20,15 @@ class UserJobTracker:
         self.total_steps: int = 0
         self.completed_steps: int = 0
         self.logs: List[str] = []
+        self.error_count: int = 0  # number of `❌` lines logged since the job started
 
     def log(self, msg: str) -> None:
         ts = datetime.now().strftime("%H:%M:%S")
         line = f"[{ts}] {msg}"
         safe_print(line)
         with self.lock:
+            if "❌" in msg:
+                self.error_count += 1
             self.logs.append(line)
             if len(self.logs) > 200:
                 self.logs = self.logs[-200:]
@@ -36,6 +39,7 @@ class UserJobTracker:
             self.task_title = title
             self.total_steps = max(1, total_steps)
             self.completed_steps = 0
+            self.error_count = 0
         self.log(f"🚀 Bắt đầu: {title}")
 
     def finish(self, ok: bool, msg: str = "") -> None:
@@ -63,7 +67,11 @@ def tracker_key(user_id: int, account_id: Optional[int] = None):
     return user_id if account_id is None else f"{user_id}:{int(account_id)}"
 
 
+_TRACKERS_LOCK = threading.Lock()
+
+
 def get_user_tracker(user_id) -> UserJobTracker:
-    if user_id not in _USER_TRACKERS:
-        _USER_TRACKERS[user_id] = UserJobTracker()
-    return _USER_TRACKERS[user_id]
+    with _TRACKERS_LOCK:  # check-then-set must be atomic: two threads must never get two trackers for one key
+        if user_id not in _USER_TRACKERS:
+            _USER_TRACKERS[user_id] = UserJobTracker()
+        return _USER_TRACKERS[user_id]

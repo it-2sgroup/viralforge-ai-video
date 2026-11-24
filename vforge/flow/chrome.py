@@ -125,27 +125,29 @@ def persist_rotated_cookies(context, acc_id: Optional[int] = None) -> int:
         raw_fresh = json.dumps(fresh_cookies, ensure_ascii=False, indent=2)
         now = time.time()
         conn = core_db.get_db()
-        row = conn.execute("SELECT * FROM flow_accounts WHERE id = ?", (acc_id,)).fetchone() if acc_id else None
-        acc = dict(row) if row else None
-        default_id = conn.execute("SELECT MIN(id) FROM flow_accounts").fetchone()[0]
-        target_id = acc["id"] if acc else default_id
-
-        if target_id is not None and target_id == default_id:
-            (core_db.PROJECT_ROOT / "flow_cookies.txt").write_text(raw_fresh + "\n", encoding="utf-8")
         try:
-            pdir = flow_accounts.profile_dir_for(acc)
-            pdir.mkdir(parents=True, exist_ok=True)
-            (pdir / ".last_cookie_seed_ts").write_text(str(now + 1.0), encoding="utf-8")
-        except Exception:
-            pass
+            row = conn.execute("SELECT * FROM flow_accounts WHERE id = ?", (acc_id,)).fetchone() if acc_id else None
+            acc = dict(row) if row else None
+            default_id = conn.execute("SELECT MIN(id) FROM flow_accounts").fetchone()[0]
+            target_id = acc["id"] if acc else default_id
 
-        if target_id is not None:
-            conn.execute(
-                "UPDATE flow_accounts SET cookies_raw = ?, cookie_count = ?, status = 'active', updated_at = ? WHERE id = ?",
-                (raw_fresh, len(fresh_cookies), now, target_id),
-            )
-            conn.commit()
-        conn.close()
+            if target_id is not None and target_id == default_id:
+                (core_db.PROJECT_ROOT / "flow_cookies.txt").write_text(raw_fresh + "\n", encoding="utf-8")
+            try:
+                pdir = flow_accounts.profile_dir_for(acc)
+                pdir.mkdir(parents=True, exist_ok=True)
+                (pdir / ".last_cookie_seed_ts").write_text(str(now + 1.0), encoding="utf-8")
+            except Exception:
+                pass
+
+            if target_id is not None:
+                conn.execute(
+                    "UPDATE flow_accounts SET cookies_raw = ?, cookie_count = ?, status = 'active', updated_at = ? WHERE id = ?",
+                    (raw_fresh, len(fresh_cookies), now, target_id),
+                )
+                conn.commit()
+        finally:
+            conn.close()
         return len(fresh_cookies)
     except Exception:
         return 0

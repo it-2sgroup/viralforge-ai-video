@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import List
 
 from vforge.core import database as core_db
+from vforge.media import assemble as media_assemble
 from vforge.flow import tracker as flow_tracker
 
 
@@ -97,7 +98,7 @@ def run_elevenlabs_voice_worker(
     p_dict = dict(proj)
     speed = max(0.5, min(2.5, float(p_dict.get("speed_multiplier") or 1.55)))
     ar = p_dict.get("aspect_ratio") or "9:16"
-    w, h = (720, 1280) if ar in ("9:16", "3:4") else ((1280, 720) if ar in ("16:9", "4:3") else (1080, 1080))
+    w, h = media_assemble.aspect_to_size(ar)
 
     proj_dir = core_db.MEDIA_STORAGE_DIR / f"proj_{project_id}"
     voice_dir = proj_dir / "elevenlabs_voices"
@@ -157,7 +158,7 @@ def run_elevenlabs_voice_worker(
                     "-af", "silenceremove=start_periods=1:start_silence=0.05:start_threshold=-42dB",
                     "-ar", "44100", "-ac", "2", str(trimmed_wav),
                 ],
-                capture_output=True, check=True,
+                capture_output=True, check=True, timeout=180,
             )
             raw_dur = _probe_audio_duration(trimmed_wav)
             usable_slot = max(1.0, dur - 0.12)
@@ -176,7 +177,7 @@ def run_elevenlabs_voice_worker(
                     "-af", af_chain, "-t", f"{dur:.3f}",
                     "-ar", "44100", "-ac", "2", str(fitted_wav),
                 ],
-                capture_output=True, check=True,
+                capture_output=True, check=True, timeout=180,
             )
             fitted_wavs.append(fitted_wav)
             tracker.log(f"   🎚️ Đã khớp thời lượng Cảnh #{sc_order:02d}: gốc {raw_dur:.2f}s -> tempo {tempo:.2f}x -> chuẩn {dur:.2f}s")
@@ -200,7 +201,7 @@ def run_elevenlabs_voice_worker(
                         "-c:a", "aac", "-b:a", "192k", "-ar", "44100", "-ac", "2",
                         "-shortest", str(voiced_clip),
                     ],
-                    capture_output=True, check=True,
+                    capture_output=True, check=True, timeout=180,
                 )
                 shutil.copy2(voiced_clip, src_clip)
                 voiced_clips.append(voiced_clip)
@@ -214,7 +215,7 @@ def run_elevenlabs_voice_worker(
             full_vo_mp3 = proj_dir / "full_voiceover_elevenlabs_v3.mp3"
             subprocess.run(
                 ["ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", str(wav_concat), "-c:a", "libmp3lame", "-b:a", "192k", str(full_vo_mp3)],
-                capture_output=True, check=True,
+                capture_output=True, check=True, timeout=180,
             )
 
         # Concatenate all voiced scene clips into merged_master.mp4
@@ -229,7 +230,7 @@ def run_elevenlabs_voice_worker(
                     "-c:a", "aac", "-b:a", "192k", "-ar", "44100", "-ac", "2",
                     str(merged_out),
                 ],
-                capture_output=True, check=True,
+                capture_output=True, check=True, timeout=180,
             )
             rel_merged = merged_out.relative_to(core_db.PROJECT_ROOT).as_posix()
             c_m = core_db.get_db()

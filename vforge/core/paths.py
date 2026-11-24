@@ -71,6 +71,22 @@ def apply_cli_workspace(argv: List[str]) -> Optional[str]:
     return value
 
 
+def safe_join(root: Path, rel) -> Optional[Path]:
+    """`root / rel` for a relative path coming from the database or a plan; None when it is empty, absolute, has a
+    drive letter, or climbs out of `root` (`..`, symlinks)."""
+    if rel is None:
+        return None
+    text = str(rel).strip().replace("\\", "/")
+    if not text or text.startswith("/") or (len(text) > 1 and text[1] == ":"):
+        return None
+    root_resolved = Path(root).resolve()
+    try:
+        target = (root_resolved / text).resolve()
+    except OSError:
+        return None
+    return target if is_inside(target, root_resolved) else None
+
+
 def find_marker_upwards(start: Path) -> Optional[Path]:
     start = Path(start).resolve()
     for folder in [start, *start.parents]:

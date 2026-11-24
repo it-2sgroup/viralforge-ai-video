@@ -11,6 +11,16 @@ from vforge.core import database as core_db
 from vforge.flow import tracker as flow_tracker
 
 
+def aspect_to_size(aspect_ratio) -> tuple:
+    """Output size (width, height) of a project: one table for the master video and the voiced clips."""
+    ratio = (aspect_ratio or "9:16").strip()
+    if ratio in ("16:9", "4:3"):
+        return 1280, 720
+    if ratio == "1:1":
+        return 1080, 1080
+    return 720, 1280  # 9:16, 3:4 and anything unknown: portrait
+
+
 def _ffmpeg_error_tail(exc: BaseException) -> str:
     if isinstance(exc, subprocess.CalledProcessError):
         raw = exc.stderr or b""
@@ -52,13 +62,7 @@ def assemble_project_video(
     speed = float(speed_override or proj_dict.get("speed_multiplier") or 1.55)
     speed = max(0.5, min(2.5, round(speed, 2)))
 
-    ar = proj["aspect_ratio"] or "9:16"
-    if ar == "16:9":
-        w, h = 1280, 720
-    elif ar == "1:1":
-        w, h = 1080, 1080
-    else:
-        w, h = 720, 1280
+    w, h = aspect_to_size(proj["aspect_ratio"])
 
     proj_dir = core_db.MEDIA_STORAGE_DIR / f"proj_{project_id}"
     trim_dir = proj_dir / "_trimmed"
