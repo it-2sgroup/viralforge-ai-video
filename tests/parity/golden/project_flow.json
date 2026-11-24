@@ -358,7 +358,7 @@
       "total_scenes": 3,
       "warnings": [
         "Cảnh #02: `voiceover_vi` chưa có thẻ biểu cảm ElevenLabs v3 (`[excited gasp]`, `[exclaims]`, `[chuckles]`...). Hệ thống sẽ tự động gắn thêm.",
-        "Cảnh #03: duration_sec=12.0s nằm ngoài khoảng khuyến nghị (2.5s - 6.0s)."
+        "Cảnh #03: duration_sec=12.0s nằm ngoài khoảng cho phép (1.5s - 8.0s)."
       ]
     }
   },

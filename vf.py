@@ -100,8 +100,26 @@ def emit_output(payload: dict, as_json: bool = False) -> None:
                 print(f"  - {k}: {v}")
 
 
+class InputError(Exception):
+    """Bad user input (unsafe slug, corrupt JSON...): reported as `ok:false` with exit code 1, never as a traceback."""
+
+
+def read_json(path: Path):
+    try:
+        return json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise InputError(f"Không đọc được file JSON `{path}`: {exc}") from exc
+
+
+def normalize_slug(raw: str) -> str:
+    return re.sub(r"[^a-zA-Z0-9_-]+", "-", (raw or "").strip()).strip("-").lower()
+
+
 def get_project_dir(slug: str) -> Path:
-    return PROJECTS_DIR / slug
+    s = (slug or "").strip()
+    if not s or ".." in s or any(ch in s for ch in "/\\:"):
+        raise InputError(f"Tên dự án không hợp lệ: `{slug}` (chỉ dùng chữ, số, '-' và '_').")
+    return PROJECTS_DIR / s
 
 
 # ==============================================================================
@@ -110,7 +128,9 @@ def get_project_dir(slug: str) -> Path:
 def cmd_new(args: argparse.Namespace) -> int:
     load_dotenv_file()
     init_db()
-    slug = re.sub(r"[^a-zA-Z0-9_-]+", "-", args.slug.strip()).strip("-").lower()
+    slug = normalize_slug(args.slug)
+    if not slug:
+        raise InputError(f"Tên dự án không hợp lệ: `{args.slug}` (chỉ dùng chữ, số, '-' và '_').")
     pdir = get_project_dir(slug)
 
     for sub in [
@@ -206,7 +226,7 @@ def cmd_status(args: argparse.Namespace) -> int:
         emit_output({"ok": False, "command": "status", "summary": f"Không tìm thấy dự án `projects/{slug}`"}, as_json=args.json)
         return 1
 
-    manifest = json.loads((pdir / "project.json").read_text(encoding="utf-8")) if (pdir / "project.json").exists() else {}
+    manifest = read_json((pdir / "project.json")) if (pdir / "project.json").exists() else {}
     brief_path = pdir / "01_research" / "brief.json"
     plan_path = pdir / "02_plan" / "plan.json"
     kf_files = sorted((pdir / "01_research" / "refs" / "keyframes").glob("keyframe_*.jpg"))
@@ -222,7 +242,7 @@ def cmd_status(args: argparse.Namespace) -> int:
         },
         "02_plan": {
             "plan_exists": plan_path.exists(),
-            "scene_count": len(json.loads(plan_path.read_text(encoding="utf-8")).get("scenes", [])) if plan_path.exists() else 0,
+            "scene_count": len(read_json(plan_path).get("scenes", [])) if plan_path.exists() else 0,
         },
         "03_assets": {
             "images_count": len(img_files),
@@ -420,7 +440,9 @@ def cmd_flow_rotate(args: argparse.Namespace) -> int:
 def cmd_research_add(args: argparse.Namespace) -> int:
     load_dotenv_file()
     init_db()
-    slug = args.slug.strip().lower()
+    slug = normalize_slug(args.slug)
+    if not slug:
+        raise InputError(f"Tên dự án không hợp lệ: `{args.slug}` (chỉ dùng chữ, số, '-' và '_').")
     pdir = get_project_dir(slug)
     if not pdir.exists():
         cmd_new(argparse.Namespace(slug=slug, title=slug, product=slug, duration=args.target_duration, scenes=args.scenes, json=True))
@@ -445,7 +467,7 @@ def cmd_research_add(args: argparse.Namespace) -> int:
     # Append entry to sources.jsonl
     analysis_file = refs_dir / "01_video_keyframe_analysis.json"
     if analysis_file.exists():
-        adata = json.loads(analysis_file.read_text(encoding="utf-8"))
+        adata = read_json(analysis_file)
         sources_jsonl = pdir / "01_research" / "sources.jsonl"
         with open(sources_jsonl, "a", encoding="utf-8") as f:
             f.write(
@@ -488,7 +510,7 @@ def cmd_brief_validate(args: argparse.Namespace) -> int:
         emit_output({"ok": False, "command": "brief-validate", "summary": f"Thiếu file `{brief_path}`"}, as_json=args.json)
         return 1
 
-    data = json.loads(brief_path.read_text(encoding="utf-8"))
+    data = read_json(brief_path)
     errors = []
     for req_key in ("product_name_vi", "usps", "pain_points", "visual_triggers", "visual_anchors"):
         if not data.get(req_key):
@@ -521,7 +543,7 @@ def cmd_plan_validate(args: argparse.Namespace) -> int:
         emit_output({"ok": False, "command": "plan-validate", "summary": f"Thiếu file `{plan_path}`"}, as_json=args.json)
         return 1
 
-    data = json.loads(plan_path.read_text(encoding="utf-8"))
+    data = read_json(plan_path)
     scenes = data.get("scenes") or []
     errors = []
     warnings = []
@@ -534,7 +556,7 @@ def cmd_plan_validate(args: argparse.Namespace) -> int:
         dur = float(sc.get("duration_sec") or 0)
         total_dur += dur
         if dur < 1.5 or dur > 8.0:
-            warnings.append(f"Cảnh #{idx:02d}: duration_sec={dur}s nằm ngoài khoảng khuyến nghị (2.5s - 6.0s).")
+            warnings.append(f"Cảnh #{idx:02d}: duration_sec={dur}s nằm ngoài khoảng cho phép (1.5s - 8.0s).")
 
         img_p = (sc.get("image_prompt") or "").strip()
         vid_p = (sc.get("video_prompt") or "").strip()
@@ -574,7 +596,7 @@ def cmd_plan_validate(args: argparse.Namespace) -> int:
         manifest_path = pdir / "project.json"
         existing_pid = 0
         if manifest_path.exists():
-            m = json.loads(manifest_path.read_text(encoding="utf-8"))
+            m = read_json(manifest_path)
             existing_pid = int(m.get("db_project_id") or 0)
         if existing_pid > 0 and not int(data.get("project_id") or 0):
             data["project_id"] = existing_pid
@@ -584,7 +606,7 @@ def cmd_plan_validate(args: argparse.Namespace) -> int:
             data["project_id"] = db_pid
             plan_path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
         if manifest_path.exists():
-            m = json.loads(manifest_path.read_text(encoding="utf-8"))
+            m = read_json(manifest_path)
             m["db_project_id"] = db_pid
             m["updated_at"] = time.strftime("%Y-%m-%dT%H:%M:%S%z")
             manifest_path.write_text(json.dumps(m, ensure_ascii=False, indent=2), encoding="utf-8")
@@ -614,13 +636,13 @@ def _ensure_synced_db_project(slug: str) -> int:
     plan_path = pdir / "02_plan" / "plan.json"
     pid = 0
     if manifest_path.exists():
-        m = json.loads(manifest_path.read_text(encoding="utf-8"))
+        m = read_json(manifest_path)
         pid = int(m.get("db_project_id") or 0)
     if pid == 0 and plan_path.exists():
         from viralforge import import_plan_json_to_db
         pid = import_plan_json_to_db(plan_path)
         if manifest_path.exists():
-            m = json.loads(manifest_path.read_text(encoding="utf-8"))
+            m = read_json(manifest_path)
             m["db_project_id"] = pid
             manifest_path.write_text(json.dumps(m, ensure_ascii=False, indent=2), encoding="utf-8")
     return pid
@@ -866,7 +888,7 @@ def cmd_retry(args: argparse.Namespace) -> int:
     # 1. If plan.json exists, update ref_image_relpath / video_prompt / image_prompt for the target scenes
     pid = _ensure_synced_db_project(slug)
     if plan_path.exists():
-        plan_data = json.loads(plan_path.read_text(encoding="utf-8"))
+        plan_data = read_json(plan_path)
         if pid > 0:
             plan_data["project_id"] = pid
         if args.ref or args.video_prompt or args.image_prompt:
@@ -1194,7 +1216,7 @@ def main() -> None:
 
     p_pv = sub.add_parser("plan-validate", help="Validate projects/<slug>/02_plan/plan.json (Consistency lock, Veo filter, VO speed) and sync to DB")
     p_pv.add_argument("slug", type=str)
-    p_pv.add_argument("--sync-db", action="store_true", default=True)
+    p_pv.add_argument("--sync-db", action=argparse.BooleanOptionalAction, default=True, help="Sync plan.json into the Studio DB (default: on; use --no-sync-db to validate only)")
     p_pv.add_argument("--json", action="store_true")
 
     p_gen = sub.add_parser("gen", help="Run generation step: images | videos | voice | all")
@@ -1241,32 +1263,18 @@ def main() -> None:
     p_ba.add_argument("--json", action="store_true")
 
     args = parser.parse_args()
-    if args.cmd == "new":
-        sys.exit(cmd_new(args))
-    elif args.cmd == "status":
-        sys.exit(cmd_status(args))
-    elif args.cmd == "flow-doctor":
-        sys.exit(cmd_flow_doctor(args))
-    elif args.cmd == "flow-login":
-        sys.exit(cmd_flow_login(args))
-    elif args.cmd == "flow-rotate":
-        sys.exit(cmd_flow_rotate(args))
-    elif args.cmd == "research-add":
-        sys.exit(cmd_research_add(args))
-    elif args.cmd == "brief-validate":
-        sys.exit(cmd_brief_validate(args))
-    elif args.cmd == "plan-validate":
-        sys.exit(cmd_plan_validate(args))
-    elif args.cmd == "gen":
-        sys.exit(cmd_gen(args))
-    elif args.cmd == "edit":
-        sys.exit(cmd_edit(args))
-    elif args.cmd == "retry":
-        sys.exit(cmd_retry(args))
-    elif args.cmd == "flow-accounts":
-        sys.exit(cmd_flow_accounts(args))
-    elif args.cmd == "batch":
-        sys.exit(cmd_batch(args))
+    handlers = {
+        "new": cmd_new, "status": cmd_status, "flow-doctor": cmd_flow_doctor, "flow-login": cmd_flow_login,
+        "flow-rotate": cmd_flow_rotate, "research-add": cmd_research_add, "brief-validate": cmd_brief_validate,
+        "plan-validate": cmd_plan_validate, "gen": cmd_gen, "edit": cmd_edit, "retry": cmd_retry,
+        "flow-accounts": cmd_flow_accounts, "batch": cmd_batch,
+    }
+    try:
+        code = handlers[args.cmd](args)
+    except InputError as exc:
+        emit_output({"ok": False, "command": args.cmd, "summary": str(exc)}, as_json=getattr(args, "json", False))
+        code = EXIT_INPUT
+    sys.exit(code)
 
 
 if __name__ == "__main__":
