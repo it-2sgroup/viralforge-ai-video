@@ -1,0 +1,269 @@
+"""Campaign -> video hierarchy for the Web Studio.
+
+Data model: a `campaigns` row groups the final videos of one campaign; every `projects` row is ONE final video (it owns
+the scenes, the media folder and `merged_video_relpath`). Because a video is still a `projects` row, the render /
+assemble / voice workers and the `vf` CLI keep working unchanged. This module only holds the read-side aggregation
+(progress of every pipeline stage), the "which video is running right now" registry and video duplication.
+"""
+from __future__ import annotations
+
+import threading
+import time
+from typing import Callable, Dict, List, Optional
+
+from vforge.core import database as core_db
+
+# --- Which pipeline stages are running right now, per video (in memory: the render workers run in this process) ---
+_ACTIVE: Dict[int, List[str]] = {}
+_ACTIVE_LOCK = threading.Lock()
+
+# stage key -> stage keys it covers on the pipeline strip
+_STAGE_COVERS = {"images": {"images"}, "videos": {"videos"}, "both": {"images", "videos"}, "voice": {"voice"}, "merge": {"merge"}}
+
+# weight of every stage in the overall progress of one video
+_STAGE_WEIGHT = {"images": 0.20, "videos": 0.45, "voice": 0.10, "merge": 0.25}
+_STAGE_LABEL = {"images": "Ảnh", "videos": "Video", "voice": "Giọng", "merge": "Ghép"}
+
+
+def run_tracked(project_id: int, stage: str, fn: Callable, *args, **kwargs):
+    """Run `fn` while marking `stage` as running for `project_id` (always cleared, even when `fn` raises)."""
+    with _ACTIVE_LOCK:
+        _ACTIVE.setdefault(project_id, []).append(stage)
+    try:
+        return fn(*args, **kwargs)
+    finally:
+        with _ACTIVE_LOCK:
+            stages = _ACTIVE.get(project_id, [])
+            if stage in stages:
+                stages.remove(stage)
+            if not stages:
+                _ACTIVE.pop(project_id, None)
+
+
+def active_stages(project_id: int) -> set:
+    with _ACTIVE_LOCK:
+        names = list(_ACTIVE.get(project_id, []))
+    covered: set = set()
+    for name in names:
+        covered |= _STAGE_COVERS.get(name, {name})
+    return covered
+
+
+def active_project_ids() -> set:
+    with _ACTIVE_LOCK:
+        return {pid for pid, stages in _ACTIVE.items() if stages}
+
+
+# --- helpers ---
+def _media_url(rel: str, with_mtime: bool = True) -> Optional[str]:
+    if not rel:
+        return None
+    path = core_db.PROJECT_ROOT / rel
+    if not path.is_file():
+        return None
+    return f"/media/{rel}?t={int(path.stat().st_mtime)}" if with_mtime else f"/media/{rel}"
+
+
+def _has_voice(project_id: int) -> bool:
+    voice_dir = core_db.MEDIA_STORAGE_DIR / f"proj_{project_id}" / "elevenlabs_voices"
+    try:
+        return voice_dir.is_dir() and any(p.is_file() for p in voice_dir.iterdir())
+    except OSError:
+        return False
+
+
+def _stage(key: str, done: int, total: int, running: bool) -> dict:
+    if running:
+        state = "running"
+    elif total > 0 and done >= total:
+        state = "done"
+    elif done > 0:
+        state = "partial"
+    else:
+        state = "pending"
+    return {"key": key, "label": _STAGE_LABEL[key], "done": done, "total": total, "state": state}
+
+
+def _overall(stages: List[dict]) -> int:
+    score = 0.0
+    for st in stages:
+        ratio = (st["done"] / st["total"]) if st["total"] else 0.0
+        score += _STAGE_WEIGHT[st["key"]] * min(1.0, ratio)
+    return int(round(score * 100))
+
+
+def _video_status(scene_total: int, images: int, clips: int, merged: bool, running: bool) -> str:
+    if running:
+        return "running"
+    if merged:
+        return "done"
+    if scene_total == 0:
+        return "empty"
+    if images == 0 and clips == 0:
+        return "draft"
+    return "progress"
+
+
+def video_pipeline(project: dict, scenes: List[dict]) -> dict:
+    """Pipeline of ONE video (a `projects` row): progress of every stage, checked against the files on disk."""
+    pid = int(project["id"])
+    total = len(scenes)
+    images = sum(1 for s in scenes if _media_url(s.get("first_frame_relpath") or "", False))
+    clips = sum(1 for s in scenes if _media_url(s.get("video_clip_relpath") or "", False))
+    merged_url = _media_url(project.get("merged_video_relpath") or "")
+    running = active_stages(pid)
+    stages = [
+        _stage("images", images, total, "images" in running),
+        _stage("videos", clips, total, "videos" in running),
+        _stage("voice", 1 if _has_voice(pid) else 0, 1, "voice" in running),
+        _stage("merge", 1 if merged_url else 0, 1, "merge" in running),
+    ]
+    thumb = next((_media_url(s["first_frame_relpath"]) for s in scenes if _media_url(s.get("first_frame_relpath") or "", False)), None)
+    return {
+        "id": pid,
+        "campaign_id": project.get("campaign_id"),
+        "title": project.get("title") or f"Video #{pid}",
+        "aspect_ratio": project.get("aspect_ratio") or "9:16",
+        "video_genre": project.get("video_genre") or "",
+        "target_duration": project.get("target_duration") or 0,
+        "scene_total": total,
+        "stages": stages,
+        "progress_pct": _overall(stages),
+        "status": _video_status(total, images, clips, bool(merged_url), bool(running)),
+        "running_stages": sorted(running),
+        "thumb_url": thumb,
+        "merged_video_url": merged_url,
+        "updated_at": project.get("updated_at") or 0,
+        "author_name": project.get("author_name") or "",
+    }
+
+
+def _campaign_row_to_dict(row) -> dict:
+    return {
+        "id": row["id"],
+        "user_id": row["user_id"],
+        "title": row["title"],
+        "topic_or_product": row["topic_or_product"],
+        "notes": row["notes"],
+        "author_name": row["author_name"],
+        "created_at": row["created_at"],
+        "updated_at": row["updated_at"],
+    }
+
+
+def list_campaigns(conn, scope: str = "all", user_id: Optional[int] = None) -> List[dict]:
+    """Campaign cards for the overview page. Counts come from the DB (cheap); only thumbnails touch the disk."""
+    where, params = ("WHERE c.user_id = ?", (user_id,)) if scope == "mine" and user_id else ("", ())
+    campaigns = conn.execute(
+        f"""SELECT c.*, u.display_name AS author_name FROM campaigns c JOIN users u ON u.id = c.user_id
+            {where} ORDER BY c.updated_at DESC""",
+        params,
+    ).fetchall()
+    videos = conn.execute(
+        """SELECT p.id, p.campaign_id, p.merged_video_relpath, p.updated_at,
+                  (SELECT COUNT(*) FROM scenes s WHERE s.project_id = p.id) AS scene_total,
+                  (SELECT COUNT(*) FROM scenes s WHERE s.project_id = p.id AND s.first_frame_relpath != '') AS images,
+                  (SELECT COUNT(*) FROM scenes s WHERE s.project_id = p.id AND s.video_clip_relpath != '') AS clips,
+                  (SELECT s.first_frame_relpath FROM scenes s WHERE s.project_id = p.id AND s.first_frame_relpath != ''
+                   ORDER BY s.scene_order LIMIT 1) AS thumb_rel
+           FROM projects p"""
+    ).fetchall()
+    by_campaign: Dict[int, List] = {}
+    for v in videos:
+        by_campaign.setdefault(v["campaign_id"], []).append(v)
+
+    running_ids = active_project_ids()
+    out: List[dict] = []
+    for c in campaigns:
+        vids = by_campaign.get(c["id"], [])
+        done = sum(1 for v in vids if v["merged_video_relpath"])
+        running = sum(1 for v in vids if v["id"] in running_ids)
+        scene_total = sum(v["scene_total"] for v in vids)
+        clips = sum(v["clips"] for v in vids)
+        progress = int(round(100 * sum(1 for v in vids if v["merged_video_relpath"]) / len(vids))) if vids else 0
+        if vids and progress < 100:  # blend in clip progress so a campaign with no master yet is not stuck at 0%
+            clip_ratio = clips / scene_total if scene_total else 0.0
+            progress = max(progress, int(round(100 * (done + (len(vids) - done) * clip_ratio * 0.7) / len(vids))))
+        thumbs = [t for t in (_media_url(v["thumb_rel"] or "") for v in vids) if t][:3]
+        d = _campaign_row_to_dict(c)
+        d.update(
+            {
+                "video_count": len(vids),
+                "videos_done": done,
+                "videos_running": running,
+                "scene_total": scene_total,
+                "clips_done": clips,
+                "progress_pct": min(100, progress),
+                "thumb_urls": thumbs,
+                "status": "running" if running else ("done" if vids and done == len(vids) else ("empty" if not vids else "progress")),
+                "last_activity": max([c["updated_at"]] + [v["updated_at"] for v in vids]),
+            }
+        )
+        out.append(d)
+    out.sort(key=lambda d: d["last_activity"], reverse=True)
+    return out
+
+
+def get_campaign(conn, campaign_id: int) -> Optional[dict]:
+    """One campaign with the full pipeline of each of its videos."""
+    c = conn.execute(
+        "SELECT c.*, u.display_name AS author_name FROM campaigns c JOIN users u ON u.id = c.user_id WHERE c.id = ?",
+        (campaign_id,),
+    ).fetchone()
+    if not c:
+        return None
+    projects = conn.execute(
+        """SELECT p.*, u.display_name AS author_name FROM projects p JOIN users u ON u.id = p.user_id
+           WHERE p.campaign_id = ? ORDER BY p.created_at ASC, p.id ASC""",
+        (campaign_id,),
+    ).fetchall()
+    videos = []
+    for p in projects:
+        scenes = [dict(s) for s in conn.execute(
+            "SELECT id, first_frame_relpath, video_clip_relpath FROM scenes WHERE project_id = ? ORDER BY scene_order, id",
+            (p["id"],),
+        ).fetchall()]
+        videos.append(video_pipeline(dict(p), scenes))
+    d = _campaign_row_to_dict(c)
+    d["videos"] = videos
+    d["video_count"] = len(videos)
+    d["videos_done"] = sum(1 for v in videos if v["status"] == "done")
+    d["videos_running"] = sum(1 for v in videos if v["status"] == "running")
+    d["progress_pct"] = int(round(sum(v["progress_pct"] for v in videos) / len(videos))) if videos else 0
+    return d
+
+
+def duplicate_video(conn, project_id: int, user_id: int, title: str = "") -> Optional[int]:
+    """Copy a video (settings + every scene's text/prompts/references) into the same campaign, without any media."""
+    src = conn.execute("SELECT * FROM projects WHERE id = ?", (project_id,)).fetchone()
+    if not src:
+        return None
+    now = time.time()
+    new_title = (title or "").strip() or f"{src['title']} (bản sao)"
+    cur = conn.execute(
+        """INSERT INTO projects
+           (user_id, campaign_id, title, video_genre, aspect_ratio, target_duration, topic_or_product, style_bible_json,
+            reference_assets_json, merged_video_relpath, speed_multiplier, ref_video_url, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?, ?, ?, ?)""",
+        (
+            user_id, src["campaign_id"], new_title, src["video_genre"], src["aspect_ratio"], src["target_duration"],
+            src["topic_or_product"], src["style_bible_json"], src["reference_assets_json"], src["speed_multiplier"],
+            src["ref_video_url"], now, now,
+        ),
+    )
+    new_id = cur.lastrowid
+    for s in conn.execute("SELECT * FROM scenes WHERE project_id = ? ORDER BY scene_order, id", (project_id,)).fetchall():
+        conn.execute(
+            """INSERT INTO scenes
+               (project_id, scene_order, phase_label, duration_sec, framing, camera_move, transition_type, description_vi,
+                voiceover_vi, on_screen_text, image_prompt, video_prompt, ref_image_relpath, ref_keyframe_relpath,
+                first_frame_relpath, video_clip_relpath, status, updated_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', '', 'draft', ?)""",
+            (
+                new_id, s["scene_order"], s["phase_label"], s["duration_sec"], s["framing"], s["camera_move"],
+                s["transition_type"], s["description_vi"], s["voiceover_vi"], s["on_screen_text"], s["image_prompt"],
+                s["video_prompt"], s["ref_image_relpath"], s["ref_keyframe_relpath"], now,
+            ),
+        )
+    conn.execute("UPDATE campaigns SET updated_at = ? WHERE id = ?", (now, src["campaign_id"]))
+    return new_id

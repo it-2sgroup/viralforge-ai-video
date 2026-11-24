@@ -59,6 +59,37 @@ def verify_password(password: str, password_hash: str, salt: str) -> bool:
     return secrets.compare_digest(calc_hash, password_hash)
 
 
+def _migrate_campaigns(conn: sqlite3.Connection) -> None:
+    """Give every video (`projects` row) a campaign.
+
+    * Existing videos without one get their own single-video campaign (nothing is guessed or merged).
+    * A trigger does the same for rows created later by code that does not know about campaigns (the `vf` CLI, plan
+      import), so `projects.campaign_id` is never NULL in practice and the render/assemble/CLI code needs no change.
+    Idempotent: safe to run on every start.
+    """
+    cur = conn.cursor()
+    for row in cur.execute(
+        "SELECT id, user_id, title, topic_or_product, created_at, updated_at FROM projects WHERE campaign_id IS NULL"
+    ).fetchall():
+        c = conn.execute(
+            "INSERT INTO campaigns (user_id, title, topic_or_product, created_at, updated_at) VALUES (?, ?, ?, ?, ?)",
+            (row["user_id"], row["title"], row["topic_or_product"], row["created_at"], row["updated_at"]),
+        )
+        conn.execute("UPDATE projects SET campaign_id = ? WHERE id = ?", (c.lastrowid, row["id"]))
+    cur.executescript("""
+    CREATE TRIGGER IF NOT EXISTS trg_projects_default_campaign
+    AFTER INSERT ON projects
+    WHEN NEW.campaign_id IS NULL
+    BEGIN
+        INSERT INTO campaigns (user_id, title, topic_or_product, created_at, updated_at)
+        VALUES (NEW.user_id, NEW.title, NEW.topic_or_product, NEW.created_at, NEW.updated_at);
+        UPDATE projects SET campaign_id = last_insert_rowid() WHERE id = NEW.id;
+    END;
+    CREATE INDEX IF NOT EXISTS idx_projects_campaign ON projects(campaign_id);
+    """)
+    conn.commit()
+
+
 def init_db() -> None:
     """Create tables and seed default multi-user accounts + existing projects."""
     paths.require_workspace()
@@ -98,6 +129,17 @@ def init_db() -> None:
         status TEXT NOT NULL DEFAULT 'active',
         updated_at REAL NOT NULL,
         FOREIGN KEY (owner_user_id) REFERENCES users(id) ON DELETE CASCADE
+    );
+
+    CREATE TABLE IF NOT EXISTS campaigns (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        user_id INTEGER NOT NULL,
+        title TEXT NOT NULL,
+        topic_or_product TEXT NOT NULL DEFAULT '',
+        notes TEXT NOT NULL DEFAULT '',
+        created_at REAL NOT NULL,
+        updated_at REAL NOT NULL,
+        FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
     );
 
     CREATE TABLE IF NOT EXISTS projects (
@@ -159,12 +201,16 @@ def init_db() -> None:
         "ALTER TABLE scenes ADD COLUMN ref_keyframe_relpath TEXT NOT NULL DEFAULT '';",
         # v2.2: one persistent Chrome profile per Google Flow account (empty = derive `chrome_flow_profile[_<id>]`)
         "ALTER TABLE flow_accounts ADD COLUMN profile_dir TEXT NOT NULL DEFAULT '';",
+        # v2.3: campaign -> video hierarchy. A `projects` row is ONE final video; `campaign_id` groups the videos of a campaign.
+        "ALTER TABLE projects ADD COLUMN campaign_id INTEGER REFERENCES campaigns(id) ON DELETE CASCADE;",
     ]:
         try:
             cur.execute(alter_sql)
             conn.commit()
         except Exception:
             pass
+
+    _migrate_campaigns(conn)
 
     # Seed default users if empty
     user_count = cur.execute("SELECT COUNT(*) FROM users").fetchone()[0]

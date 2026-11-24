@@ -1,5 +1,12 @@
 {
   "paths": {
+    "DELETE /api/campaigns/{campaign_id}": {
+      "body": null,
+      "params": [
+        "header:authorization:opt",
+        "path:campaign_id:req"
+      ]
+    },
     "DELETE /api/projects/{project_id}": {
       "body": null,
       "params": [
@@ -29,6 +36,20 @@
       "body": null,
       "params": [
         "header:authorization:opt"
+      ]
+    },
+    "GET /api/campaigns": {
+      "body": null,
+      "params": [
+        "header:authorization:opt",
+        "query:scope:opt"
+      ]
+    },
+    "GET /api/campaigns/{campaign_id}": {
+      "body": null,
+      "params": [
+        "header:authorization:opt",
+        "path:campaign_id:req"
       ]
     },
     "GET /api/flow-accounts": {
@@ -105,6 +126,12 @@
       "body": "#/components/schemas/RegisterReq",
       "params": []
     },
+    "POST /api/campaigns": {
+      "body": "#/components/schemas/CreateCampaignReq",
+      "params": [
+        "header:authorization:opt"
+      ]
+    },
     "POST /api/flow-accounts": {
       "body": "#/components/schemas/FlowAccountReq",
       "params": [
@@ -138,6 +165,13 @@
       ]
     },
     "POST /api/projects/{project_id}/assemble": {
+      "body": null,
+      "params": [
+        "header:authorization:opt",
+        "path:project_id:req"
+      ]
+    },
+    "POST /api/projects/{project_id}/duplicate": {
       "body": null,
       "params": [
         "header:authorization:opt",
@@ -198,6 +232,13 @@
         "header:authorization:opt"
       ]
     },
+    "PUT /api/campaigns/{campaign_id}": {
+      "body": "#/components/schemas/UpdateCampaignReq",
+      "params": [
+        "header:authorization:opt",
+        "path:campaign_id:req"
+      ]
+    },
     "PUT /api/projects/{project_id}": {
       "body": "#/components/schemas/UpdateProjectReq",
       "params": [
@@ -253,9 +294,20 @@
         "old_password"
       ]
     },
+    "CreateCampaignReq": {
+      "properties": {
+        "notes": "string",
+        "title": "string",
+        "topic_or_product": "string"
+      },
+      "required": [
+        "title"
+      ]
+    },
     "CreateProjectReq": {
       "properties": {
         "aspect_ratio": "string",
+        "campaign_id": "anyOf",
         "custom_script": "string",
         "scene_count": "integer",
         "speed_multiplier": "number",
@@ -268,6 +320,12 @@
       "required": [
         "title"
       ]
+    },
+    "DuplicateVideoReq": {
+      "properties": {
+        "title": "string"
+      },
+      "required": []
     },
     "ElevenLabsVoiceReq": {
       "properties": {
@@ -350,9 +408,18 @@
         "username"
       ]
     },
+    "UpdateCampaignReq": {
+      "properties": {
+        "notes": "anyOf",
+        "title": "anyOf",
+        "topic_or_product": "anyOf"
+      },
+      "required": []
+    },
     "UpdateProjectReq": {
       "properties": {
         "aspect_ratio": "anyOf",
+        "campaign_id": "anyOf",
         "speed_multiplier": "anyOf",
         "style_bible": "anyOf",
         "title": "anyOf",

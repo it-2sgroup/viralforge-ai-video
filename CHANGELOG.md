@@ -4,6 +4,16 @@
 **Hợp đồng công khai** của toolkit gồm: tên lệnh và cờ CLI, endpoint và model của Web Studio, `schemas/*.json`, `layout_version` của workspace.
 Đổi hợp đồng bắt buộc tăng `VERSION`, thêm mục ở đây, rồi chạy `python tests/contract/update_fingerprint.py`.
 
+## [1.1.0] - 2026-11-24
+
+Web Studio có thêm tầng **chiến dịch** phía trên video: chiến dịch → video final → pipeline của từng video.
+
+### Thay đổi hợp đồng
+- **Mới:** bảng `campaigns` và cột `projects.campaign_id`. Mỗi dòng `projects` vẫn là MỘT video final (worker render, ghép, giọng và lệnh `vf` không đổi). DB cũ được chuyển tự động: mỗi dự án có sẵn thành một chiến dịch 1 video, không gộp hay đoán nhóm; dự án tạo sau bằng code không biết chiến dịch (CLI `vf`) được trigger tự gán một chiến dịch riêng.
+- **Mới:** endpoint `GET/POST /api/campaigns`, `GET/PUT/DELETE /api/campaigns/{id}` (GET trả tiến độ từng chặng Ảnh/Video/Giọng/Ghép của mỗi video), `POST /api/projects/{id}/duplicate` (nhân bản video: giữ kịch bản và prompt, bỏ media).
+- **Đổi (tương thích ngược):** `POST /api/projects` nhận thêm `campaign_id` (bỏ trống = chiến dịch mới 1 video); `PUT /api/projects/{id}` nhận thêm `campaign_id` để chuyển video sang chiến dịch khác; `GET /api/projects` và `GET /api/projects/{id}` trả thêm thông tin chiến dịch.
+- **Giao diện:** tab "Chiến dịch" (lưới chiến dịch, bấm vào xem danh sách video và pipeline từng video, bấm tiếp vào video để mở Bàn dựng), điều hướng bằng `#/campaigns`, `#/campaign/<id>`, `#/video/<id>`.
+
 ## [1.0.0] - 2026-11-24
 
 Bản dọn kiến trúc: repo trở thành toolkit cố định, mọi dữ liệu chạy nằm trong **workspace** ngoài repo.

@@ -4,8 +4,8 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Flow Studio — Xưởng Video AI</title>
-  <script src="/static/js/theme.js?v=20261124"></script>
-  <link rel="stylesheet" href="/static/styles.css?v=20261124" />
+  <script src="/static/js/theme.js?v=20261125"></script>
+  <link rel="stylesheet" href="/static/styles.css?v=20261125" />
 </head>
 <body>
 
@@ -48,6 +48,10 @@
       <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/></symbol>
       <symbol id="i-box" viewBox="0 0 24 24"><path d="M21 8a2 2 0 0 0-1-1.700l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.700l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><path d="m3.300 7 8.700 5 8.700-5M12 22V12"/></symbol>
       <symbol id="i-bolt" viewBox="0 0 24 24"><path d="M13 2 3 14h9l-1 8 10-12h-9z"/></symbol>
+      <symbol id="i-folder" viewBox="0 0 24 24"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2z"/></symbol>
+      <symbol id="i-chevron-right" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></symbol>
+      <symbol id="i-arrow-left" viewBox="0 0 24 24"><path d="m12 19-7-7 7-7M19 12H5"/></symbol>
+      <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></symbol>
     </defs>
   </svg>
 
@@ -62,7 +66,8 @@
     </div>
 
     <div class="nav-tabs" role="tablist">
-      <button type="button" class="nav-tab active" data-view="studioView" role="tab"><svg class="ic"><use href="#i-film"/></svg>Bàn dựng</button>
+      <button type="button" class="nav-tab active" data-view="campaignsView" role="tab"><svg class="ic"><use href="#i-folder"/></svg>Chiến dịch</button>
+      <button type="button" class="nav-tab" data-view="studioView" role="tab"><svg class="ic"><use href="#i-film"/></svg>Bàn dựng</button>
       <button type="button" class="nav-tab" data-view="quickView" role="tab"><svg class="ic"><use href="#i-zap"/></svg>Tạo nhanh</button>
       <button type="button" class="nav-tab" data-view="flowAccountsView" role="tab"><svg class="ic"><use href="#i-key"/></svg>Tài khoản Flow</button>
       <button type="button" class="nav-tab" data-view="usersView" role="tab"><svg class="ic"><use href="#i-users"/></svg>Team</button>
@@ -88,18 +93,70 @@
     </div>
   </nav>
 
-  <!-- VIEW 1: STUDIO -->
-  <section id="studioView" class="view-section active">
+  <!-- VIEW 0: CAMPAIGNS (overview of every campaign) -->
+  <section id="campaignsView" class="view-section active">
+    <div class="view-head">
+      <div>
+        <h2>Chiến dịch</h2>
+        <p>Mỗi chiến dịch gồm một hoặc nhiều video final. Bấm vào chiến dịch để xem từng luồng video.</p>
+      </div>
+      <button type="button" class="btn-primary" data-ui="openNewCampaignModal"><svg class="ic"><use href="#i-plus"/></svg>Chiến dịch mới</button>
+    </div>
+    <div class="list-tools">
+      <div class="search-box">
+        <svg class="ic"><use href="#i-search"/></svg>
+        <input type="search" id="campaignSearch" placeholder="Tìm chiến dịch hoặc sản phẩm..." autocomplete="off" />
+      </div>
+      <div class="filter-pills" role="group" aria-label="Lọc chiến dịch" id="campaignFilters">
+        <button type="button" class="filter-pill active" data-camp-filter="all">Tất cả</button>
+        <button type="button" class="filter-pill" data-camp-filter="running">Đang chạy</button>
+        <button type="button" class="filter-pill" data-camp-filter="progress">Đang làm</button>
+        <button type="button" class="filter-pill" data-camp-filter="done">Hoàn tất</button>
+      </div>
+      <select id="campaignScopeSelect" title="Phạm vi hiển thị">
+        <option value="all">Của cả team</option>
+        <option value="mine">Của tôi</option>
+      </select>
+    </div>
+    <div id="campaignGrid" class="campaign-grid"></div>
+  </section>
+
+  <!-- VIEW 0b: ONE CAMPAIGN (its videos, each with its pipeline) -->
+  <section id="campaignDetailView" class="view-section">
+    <nav class="crumbs" aria-label="Vị trí">
+      <a href="#/campaigns" class="crumb"><svg class="ic ic-sm"><use href="#i-arrow-left"/></svg>Chiến dịch</a>
+      <svg class="ic ic-sm crumb-sep"><use href="#i-chevron-right"/></svg>
+      <span class="crumb is-current" id="cdCrumbTitle">-</span>
+    </nav>
+    <div class="view-head">
+      <div>
+        <h2 id="cdTitle">-</h2>
+        <p id="cdSub">-</p>
+      </div>
+      <div class="toolbar-row">
+        <button type="button" class="btn-secondary" data-ui="openEditCampaignModal"><svg class="ic"><use href="#i-pencil"/></svg>Sửa chiến dịch</button>
+        <button type="button" class="btn-primary" data-ui="openNewVideoFromCampaign"><svg class="ic"><use href="#i-plus"/></svg>Video mới</button>
+      </div>
+    </div>
+    <div id="cdStats" class="proj-meta"></div>
+    <div id="videoList" class="video-list"></div>
+  </section>
+
+  <!-- VIEW 1: STUDIO (the pipeline of ONE video) -->
+  <section id="studioView" class="view-section">
     <div class="project-toolbar">
       <div class="toolbar-main">
         <div class="toolbar-row">
-          <select id="projectScopeSelect" title="Phạm vi hiển thị dự án">
-            <option value="all">Tất cả dự án</option>
-            <option value="mine">Dự án của tôi</option>
-          </select>
-          <select id="projectSelect" class="select-project"></select>
-          <button type="button" class="btn-primary" data-ui="openNewProjectModal"><svg class="ic"><use href="#i-plus"/></svg>Dự án mới</button>
-          <button type="button" class="btn-danger icon-btn" data-ui="deleteCurrentProject" title="Xóa dự án" aria-label="Xóa dự án"><svg class="ic"><use href="#i-trash"/></svg></button>
+          <nav class="crumbs grow" aria-label="Vị trí">
+            <a href="#/campaigns" class="crumb">Chiến dịch</a>
+            <svg class="ic ic-sm crumb-sep"><use href="#i-chevron-right"/></svg>
+            <a href="#/campaigns" class="crumb" id="crumbCampaign">-</a>
+            <svg class="ic ic-sm crumb-sep"><use href="#i-chevron-right"/></svg>
+            <select id="videoSwitch" class="crumb-select" title="Chuyển sang video khác trong chiến dịch"></select>
+          </nav>
+          <button type="button" class="btn-secondary" data-ui="openNewVideoFromStudio"><svg class="ic"><use href="#i-plus"/></svg>Video mới</button>
+          <button type="button" class="btn-secondary icon-btn" data-ui="duplicateCurrentVideo" title="Nhân bản video này (giữ kịch bản, bỏ media)" aria-label="Nhân bản video"><svg class="ic"><use href="#i-copy"/></svg></button>
+          <button type="button" class="btn-danger icon-btn" data-ui="deleteCurrentProject" title="Xóa video" aria-label="Xóa video"><svg class="ic"><use href="#i-trash"/></svg></button>
         </div>
         <div class="proj-meta">
           <span class="meta-chip">Thể loại <strong id="metaGenre">-</strong></span>
@@ -317,18 +374,79 @@
     </div>
   </section>
 
-  <!-- MODAL 1: NEW PROJECT -->
+  <!-- MODAL 0a: NEW CAMPAIGN -->
+  <div id="newCampaignModal" class="modal-backdrop">
+    <div class="modal">
+      <div class="modal-head">
+        <span class="h-ico"><svg class="ic"><use href="#i-folder"/></svg></span>
+        <div>
+          <h3>Tạo chiến dịch mới</h3>
+          <div class="modal-sub">Sau đó thêm một hoặc nhiều video final vào chiến dịch.</div>
+        </div>
+      </div>
+      <div class="field-col">
+        <label for="ncTitle">Tên chiến dịch</label>
+        <input type="text" id="ncTitle" placeholder="VD: Cà phê ủ lạnh — đợt 12.12" />
+      </div>
+      <div class="field-col">
+        <label for="ncTopic">Sản phẩm / chủ đề chính</label>
+        <input type="text" id="ncTopic" placeholder="VD: Cà phê ủ lạnh NHẸ" />
+      </div>
+      <div class="field-col">
+        <label for="ncNotes">Ghi chú <span class="hint">(tuỳ chọn)</span></label>
+        <textarea id="ncNotes" style="height:80px;" placeholder="Mục tiêu, đối tượng, kênh đăng..."></textarea>
+      </div>
+      <div class="modal-actions">
+        <button type="button" class="btn-ghost" data-close-modal="newCampaignModal">Hủy</button>
+        <button type="button" class="btn-primary" data-ui="submitNewCampaign"><svg class="ic"><use href="#i-plus"/></svg>Tạo chiến dịch</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL 0b: EDIT CAMPAIGN -->
+  <div id="editCampaignModal" class="modal-backdrop">
+    <div class="modal">
+      <div class="modal-head">
+        <span class="h-ico"><svg class="ic"><use href="#i-pencil"/></svg></span>
+        <div>
+          <h3>Sửa chiến dịch</h3>
+          <div class="modal-sub">Đổi tên, sản phẩm, ghi chú — hoặc xóa cả chiến dịch.</div>
+        </div>
+      </div>
+      <div class="field-col">
+        <label for="ecTitle">Tên chiến dịch</label>
+        <input type="text" id="ecTitle" />
+      </div>
+      <div class="field-col">
+        <label for="ecTopic">Sản phẩm / chủ đề chính</label>
+        <input type="text" id="ecTopic" />
+      </div>
+      <div class="field-col">
+        <label for="ecNotes">Ghi chú</label>
+        <textarea id="ecNotes" style="height:80px;"></textarea>
+      </div>
+      <div class="modal-actions split">
+        <button type="button" class="btn-danger" data-ui="deleteCurrentCampaign"><svg class="ic"><use href="#i-trash"/></svg>Xóa chiến dịch</button>
+        <div class="modal-actions-right">
+          <button type="button" class="btn-ghost" data-close-modal="editCampaignModal">Hủy</button>
+          <button type="button" class="btn-primary" data-ui="submitEditCampaign"><svg class="ic"><use href="#i-save"/></svg>Lưu</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL 1: NEW VIDEO (inside a campaign) -->
   <div id="newProjectModal" class="modal-backdrop">
     <div class="modal">
       <div class="modal-head">
         <span class="h-ico"><svg class="ic"><use href="#i-film"/></svg></span>
         <div>
-          <h3>Tạo dự án video mới</h3>
-          <div class="modal-sub">Đa thể loại, số cảnh co giãn tự do.</div>
+          <h3>Tạo video mới</h3>
+          <div class="modal-sub">Trong chiến dịch <strong id="npCampaignLabel">-</strong> · đa thể loại, số cảnh co giãn tự do.</div>
         </div>
       </div>
       <div class="field-col">
-        <label for="npTitle">Tên dự án</label>
+        <label for="npTitle">Tên video</label>
         <input type="text" id="npTitle" placeholder="VD: TVC máy pha cà phê mini / Phim ngắn / Review sản phẩm..." />
       </div>
       <div class="grid-ratio">
@@ -376,7 +494,7 @@
 
       <div class="modal-actions">
         <button type="button" class="btn-ghost" data-close-modal="newProjectModal">Hủy</button>
-        <button type="button" class="btn-primary" data-ui="submitNewProject"><svg class="ic"><use href="#i-rocket"/></svg>Khởi tạo dự án</button>
+        <button type="button" class="btn-primary" data-ui="submitNewProject"><svg class="ic"><use href="#i-rocket"/></svg>Tạo video</button>
       </div>
     </div>
   </div>
@@ -603,6 +721,6 @@
   <!-- Toasts -->
   <div id="toastStack" class="toast-stack" aria-live="polite"></div>
 
-  <script type="module" src="/static/js/studio.js?v=20261124"></script>
+  <script type="module" src="/static/js/studio.js?v=20261125"></script>
 </body>
 </html>

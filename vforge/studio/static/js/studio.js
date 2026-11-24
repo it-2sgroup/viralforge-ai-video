@@ -3,16 +3,23 @@
  * Connects UI events, modals, multi-account controls, and live parallel scene reconciliation.
  */
 
-import { apiCall, escAttr, escHtml, getAuthToken, icon, setAuthToken, showToast } from "./api.js?v=20261124";
-import { parseRenderingSceneOrders, reconcileQuickGallery, reconcileScenesGrid } from "./dom.js?v=20261124";
+import { apiCall, escAttr, escHtml, getAuthToken, icon, setAuthToken, showToast } from "./api.js?v=20261125";
+import { parseRenderingSceneOrders, reconcileQuickGallery, reconcileScenesGrid } from "./dom.js?v=20261125";
+import { renderCampaignDetail, renderCampaignGrid, renderVideoSwitch } from "./campaigns.js?v=20261125";
 
 const state = {
   currentUser: null,
   genresList: [],
-  projectsList: [],
   flowAccounts: [],
   currentProject: null,
-  projectScope: "all",
+  campaigns: [],
+  currentCampaign: null, // the campaign (with its videos) of the open campaign page / open video
+  campaignScope: "all",
+  campaignFilter: "all",
+  campaignSearch: "",
+  newVideoCampaignId: null,
+  routeSeq: 0,
+  lastOverviewAt: 0,
   sceneFilter: "all",
   lastJobStatus: "idle",
   lastCompletedSteps: 0,
@@ -32,7 +39,7 @@ export function closeModal(id) {
   if (el) el.classList.remove("open");
 }
 
-export function switchView(viewId, btn) {
+export function switchView(viewId, btn, tabView) {
   document.querySelectorAll(".view-section").forEach((s) => s.classList.remove("active"));
   const section = document.getElementById(viewId);
   if (section) section.classList.add("active");
@@ -41,7 +48,7 @@ export function switchView(viewId, btn) {
   if (btn) {
     btn.classList.add("active");
   } else {
-    const matchBtn = document.querySelector(`.nav-tab[data-view="${viewId}"]`);
+    const matchBtn = document.querySelector(`.nav-tab[data-view="${tabView || viewId}"]`);
     if (matchBtn) matchBtn.classList.add("active");
   }
 
@@ -89,12 +96,8 @@ async function bootstrapApp() {
   state.genresList = gRes.genres || [];
   populateGenresSelect();
 
-  await Promise.all([
-    loadFlowAccounts(),
-    loadProjectsList(state.currentProject ? state.currentProject.id : null),
-    loadQuickGallery(),
-    loadUsersList(),
-  ]);
+  await Promise.all([loadFlowAccounts(), loadQuickGallery(), loadUsersList()]);
+  await handleRoute();
 
   if (!state.pollTimer) {
     state.pollTimer = window.setInterval(pollUserJob, 2200);
@@ -173,41 +176,143 @@ function onGenreChange() {
   }
 }
 
-async function loadProjectsList(selectId = null) {
-  const res = await apiCall(`/api/projects?scope=${encodeURIComponent(state.projectScope)}`);
-  state.projectsList = res.projects || [];
-  const sel = document.getElementById("projectSelect");
-  const prevId = selectId || (sel.value ? Number(sel.value) : null);
-  sel.innerHTML = "";
+/* ---------- Routing: #/campaigns  ·  #/campaign/<id>  ·  #/video/<id> ---------- */
 
-  state.projectsList.forEach((p) => {
-    const opt = document.createElement("option");
-    opt.value = p.id;
-    opt.textContent = `[#${p.id} · ${p.aspect_ratio}] ${p.title} (${p.scene_count} cảnh · ${p.target_duration}s · Video: ${p.done_clips}/${p.scene_count})`;
-    if (prevId && p.id === prevId) opt.selected = true;
-    sel.appendChild(opt);
+function parseHash() {
+  const [kind, id] = location.hash.replace(/^#\/?/, "").split("/");
+  const num = Number(id);
+  return { kind: kind || "campaigns", id: Number.isFinite(num) && num > 0 ? num : null };
+}
+
+export function navigate(hash) {
+  if (location.hash === hash) handleRoute();
+  else location.hash = hash;
+}
+
+async function handleRoute() {
+  if (!state.currentUser) return;
+  const { kind, id } = parseHash();
+  if (kind === "campaign" && id) await showCampaign(id);
+  else if (kind === "video" && id) await openVideo(id);
+  else if (kind === "campaigns") await showCampaigns();
+}
+
+function campaignsTab() {
+  return document.querySelector('.nav-tab[data-view="campaignsView"]');
+}
+
+async function loadCampaigns() {
+  const res = await apiCall(`/api/campaigns?scope=${encodeURIComponent(state.campaignScope)}`);
+  state.lastOverviewAt = Date.now();
+  if (!res.ok) return;
+  state.campaigns = res.campaigns || [];
+  renderCampaigns();
+}
+
+function renderCampaigns() {
+  renderCampaignGrid(document.getElementById("campaignGrid"), state.campaigns, {
+    filter: state.campaignFilter,
+    query: state.campaignSearch,
   });
+}
 
-  if (state.projectsList.length > 0) {
-    await loadSelectedProject();
-  } else {
-    state.currentProject = null;
-    document.getElementById("scenesContainer").innerHTML =
-      `<div class="empty-state">${icon("film")}Chưa có dự án nào. Bấm <strong>Dự án mới</strong> hoặc tạo từ AI Agent (<code>.\\vf new ...</code>).</div>`;
+async function showCampaigns() {
+  state.routeSeq += 1;
+  switchView("campaignsView");
+  await loadCampaigns();
+}
+
+async function fetchCampaign(id) {
+  const res = await apiCall(`/api/campaigns/${id}`, "GET", null, { silentError: true });
+  state.lastOverviewAt = Date.now();
+  return res.ok ? res.campaign : null;
+}
+
+function renderCampaignPage() {
+  if (!state.currentCampaign) return;
+  renderCampaignDetail(state.currentCampaign, {
+    crumb: document.getElementById("cdCrumbTitle"),
+    title: document.getElementById("cdTitle"),
+    sub: document.getElementById("cdSub"),
+    stats: document.getElementById("cdStats"),
+    list: document.getElementById("videoList"),
+  });
+}
+
+async function showCampaign(id) {
+  const seq = ++state.routeSeq;
+  const campaign = await fetchCampaign(id);
+  if (seq !== state.routeSeq) return;
+  if (!campaign) {
+    showToast("Không tìm thấy chiến dịch.", "warning");
+    navigate("#/campaigns");
+    return;
+  }
+  state.currentCampaign = campaign;
+  switchView("campaignDetailView", null, "campaignsView");
+  renderCampaignPage();
+}
+
+async function openVideo(id) {
+  const seq = ++state.routeSeq;
+  const res = await apiCall(`/api/projects/${id}`, "GET", null, { silentError: true });
+  if (seq !== state.routeSeq) return;
+  if (!res.ok || !res.project) {
+    showToast("Không tìm thấy video.", "warning");
+    navigate("#/campaigns");
+    return;
+  }
+  const switchedProject = !state.currentProject || state.currentProject.id !== res.project.id;
+  state.currentProject = res.project;
+  if (switchedProject) document.getElementById("scenesContainer").innerHTML = "";
+  switchView("studioView");
+  renderCurrentProject();
+  await refreshStudioCrumbs();
+}
+
+async function refreshStudioCrumbs() {
+  const p = state.currentProject;
+  if (!p) return;
+  const cid = p.campaign ? p.campaign.id : null;
+  if (cid && (!state.currentCampaign || state.currentCampaign.id !== cid || !state.currentCampaign.videos.some((v) => v.id === p.id))) {
+    const campaign = await fetchCampaign(cid);
+    if (campaign) state.currentCampaign = campaign;
+  }
+  const crumb = document.getElementById("crumbCampaign");
+  crumb.textContent = p.campaign ? p.campaign.title : "Chiến dịch";
+  crumb.href = cid ? `#/campaign/${cid}` : "#/campaigns";
+  const videos = state.currentCampaign && state.currentCampaign.id === cid ? state.currentCampaign.videos : [];
+  renderVideoSwitch(document.getElementById("videoSwitch"), videos, p.id, p.title);
+}
+
+/** Reload the open video (scenes, master) in place, without touching the view or the route. */
+async function loadSelectedProject() {
+  if (!state.currentProject) return;
+  const res = await apiCall(`/api/projects/${state.currentProject.id}`, "GET", null, { silentError: true });
+  if (res.ok && res.project && state.currentProject && state.currentProject.id === res.project.id) {
+    state.currentProject = res.project;
+    renderCurrentProject();
   }
 }
 
-async function loadSelectedProject() {
-  const pid = document.getElementById("projectSelect").value;
-  if (!pid) return;
-  const res = await apiCall(`/api/projects/${pid}`);
-  if (res.ok && res.project) {
-    const switchedProject = !state.currentProject || state.currentProject.id !== res.project.id;
-    state.currentProject = res.project;
-    if (switchedProject) {
-      document.getElementById("scenesContainer").innerHTML = "";
+/** Live refresh of whichever overview page is on screen (campaign grid / campaign page). */
+async function refreshOverview(force = false) {
+  const gridVisible = document.getElementById("campaignsView").classList.contains("active");
+  const pageVisible = document.getElementById("campaignDetailView").classList.contains("active");
+  if (!gridVisible && !pageVisible) return;
+  const live = gridVisible
+    ? state.campaigns.some((c) => c.videos_running > 0)
+    : Boolean(state.currentCampaign && state.currentCampaign.videos_running > 0);
+  if (!force && Date.now() - state.lastOverviewAt < (live ? 3500 : 15000)) return;
+  state.lastOverviewAt = Date.now();
+  if (gridVisible) {
+    await loadCampaigns();
+  } else if (state.currentCampaign) {
+    const campaign = await fetchCampaign(state.currentCampaign.id);
+    if (campaign && document.getElementById("campaignDetailView").classList.contains("active")) {
+      state.currentCampaign = campaign;
+      renderCampaignPage();
     }
-    renderCurrentProject();
   }
 }
 
@@ -370,8 +475,21 @@ async function uploadProjectAsset(input) {
   }
 }
 
+/** Open the "new video" dialog for a campaign (the video is always created inside a campaign). */
+function openNewVideoModal(campaign) {
+  if (!campaign) {
+    showToast("Hãy chọn hoặc tạo một chiến dịch trước.", "warning");
+    return;
+  }
+  state.newVideoCampaignId = campaign.id;
+  document.getElementById("npCampaignLabel").textContent = campaign.title;
+  openModal("newProjectModal");
+}
+
 async function submitNewProject() {
+  if (!state.newVideoCampaignId) return;
   const body = {
+    campaign_id: state.newVideoCampaignId,
     title: document.getElementById("npTitle").value,
     video_genre: document.getElementById("npGenre").value,
     aspect_ratio: document.getElementById("npRatio").value,
@@ -384,18 +502,90 @@ async function submitNewProject() {
   closeModal("newProjectModal");
   const res = await apiCall("/api/projects", "POST", body);
   if (res.ok) {
-    showToast("Đã khởi tạo dự án mới!", "success");
-    await loadProjectsList(res.project_id);
+    showToast("Đã tạo video mới!", "success");
+    navigate(`#/video/${res.project_id}`);
   }
 }
 
 async function deleteCurrentProject() {
   if (!state.currentProject) return;
-  if (!confirm(`Xóa dự án "${state.currentProject.title}"? Thao tác này không thể hoàn tác.`)) return;
+  if (!confirm(`Xóa video "${state.currentProject.title}"? Thao tác này không thể hoàn tác.`)) return;
+  const campaign = state.currentProject.campaign;
   const res = await apiCall(`/api/projects/${state.currentProject.id}`, "DELETE");
   if (res.ok) {
-    showToast("Đã xóa dự án.", "info");
-    await loadProjectsList();
+    showToast("Đã xóa video.", "info");
+    state.currentProject = null;
+    state.currentCampaign = null;
+    navigate(campaign ? `#/campaign/${campaign.id}` : "#/campaigns");
+  }
+}
+
+async function duplicateVideo(videoId) {
+  const res = await apiCall(`/api/projects/${videoId}/duplicate`, "POST", {});
+  if (res.ok) {
+    showToast("Đã nhân bản video (giữ kịch bản, bỏ media).", "success");
+    navigate(`#/video/${res.project_id}`);
+  }
+}
+
+/* ---------- Campaign actions ---------- */
+
+async function submitNewCampaign() {
+  const title = document.getElementById("ncTitle").value.trim();
+  const topic = document.getElementById("ncTopic").value.trim();
+  if (!title && !topic) {
+    showToast("Vui lòng nhập tên chiến dịch.", "warning");
+    return;
+  }
+  const res = await apiCall("/api/campaigns", "POST", {
+    title,
+    topic_or_product: topic,
+    notes: document.getElementById("ncNotes").value,
+  });
+  if (res.ok) {
+    closeModal("newCampaignModal");
+    ["ncTitle", "ncTopic", "ncNotes"].forEach((id) => (document.getElementById(id).value = ""));
+    showToast("Đã tạo chiến dịch. Thêm video đầu tiên nhé!", "success");
+    navigate(`#/campaign/${res.campaign_id}`);
+  }
+}
+
+function openEditCampaignModal() {
+  const c = state.currentCampaign;
+  if (!c) return;
+  document.getElementById("ecTitle").value = c.title;
+  document.getElementById("ecTopic").value = c.topic_or_product || "";
+  document.getElementById("ecNotes").value = c.notes || "";
+  openModal("editCampaignModal");
+}
+
+async function submitEditCampaign() {
+  const c = state.currentCampaign;
+  if (!c) return;
+  const res = await apiCall(`/api/campaigns/${c.id}`, "PUT", {
+    title: document.getElementById("ecTitle").value,
+    topic_or_product: document.getElementById("ecTopic").value,
+    notes: document.getElementById("ecNotes").value,
+  });
+  if (res.ok) {
+    closeModal("editCampaignModal");
+    showToast("Đã lưu chiến dịch.", "success");
+    await showCampaign(c.id);
+  }
+}
+
+async function deleteCurrentCampaign() {
+  const c = state.currentCampaign;
+  if (!c) return;
+  const n = c.video_count;
+  if (!confirm(`Xóa chiến dịch "${c.title}" cùng ${n} video và toàn bộ cảnh bên trong? Thao tác này không thể hoàn tác.`)) return;
+  const res = await apiCall(`/api/campaigns/${c.id}`, "DELETE");
+  if (res.ok) {
+    closeModal("editCampaignModal");
+    state.currentCampaign = null;
+    if (state.currentProject && state.currentProject.campaign && state.currentProject.campaign.id === c.id) state.currentProject = null;
+    showToast("Đã xóa chiến dịch.", "info");
+    navigate("#/campaigns");
   }
 }
 
@@ -681,7 +871,7 @@ async function pollUserJob() {
   if (stepAdvanced || justFinished) {
     await loadSelectedProject();
     if (justFinished) {
-      await loadProjectsList(state.currentProject ? state.currentProject.id : null);
+      await refreshOverview(true);
       await loadQuickGallery();
       showToast(
         status === "error" ? "Tiến trình kết thúc có cảnh báo/lỗi. Xem nhật ký Flow." : "Hoàn tất tiến trình tạo Media!",
@@ -696,6 +886,9 @@ async function pollUserJob() {
       state.sceneFilter,
     );
   }
+
+  // Campaign grid / campaign page: live progress of every video (several can run at once on different accounts)
+  await refreshOverview();
 }
 
 /* ---------- Event Wiring (Clean Delegation, Zero Inline Globals) ---------- */
@@ -703,8 +896,14 @@ async function pollUserJob() {
 function bindEvents() {
   // Navbar tabs
   document.querySelectorAll(".nav-tab[data-view]").forEach((btn) => {
-    btn.addEventListener("click", () => switchView(btn.dataset.view, btn));
+    btn.addEventListener("click", () => {
+      const view = btn.dataset.view;
+      if (view === "campaignsView") navigate("#/campaigns");
+      else if (view === "studioView") navigate(state.currentProject ? `#/video/${state.currentProject.id}` : "#/campaigns");
+      else switchView(view, btn);
+    });
   });
+  window.addEventListener("hashchange", handleRoute);
 
   // Modal close buttons & backdrop click
   document.querySelectorAll("[data-close-modal]").forEach((btn) => {
@@ -721,7 +920,14 @@ function bindEvents() {
     openLoginModal: () => openModal("loginModal"),
     openChangePasswordModal: () => openModal("changePasswordModal"),
     logoutSession,
-    openNewProjectModal: () => openModal("newProjectModal"),
+    openNewCampaignModal: () => openModal("newCampaignModal"),
+    submitNewCampaign,
+    openEditCampaignModal,
+    submitEditCampaign,
+    deleteCurrentCampaign,
+    openNewVideoFromCampaign: () => openNewVideoModal(state.currentCampaign),
+    openNewVideoFromStudio: () => openNewVideoModal(state.currentProject && state.currentProject.campaign),
+    duplicateCurrentVideo: () => state.currentProject && duplicateVideo(state.currentProject.id),
     deleteCurrentProject,
     openAddSceneModal: () => openModal("addSceneModal"),
     openStyleBibleModal,
@@ -752,10 +958,33 @@ function bindEvents() {
       return;
     }
 
+    // Campaign overview: filter pills, campaign cards, video rows
+    const campFilter = ev.target.closest(".filter-pill[data-camp-filter]");
+    if (campFilter) {
+      campFilter.parentElement.querySelectorAll(".filter-pill").forEach((b) => b.classList.remove("active"));
+      campFilter.classList.add("active");
+      state.campaignFilter = campFilter.dataset.campFilter;
+      renderCampaigns();
+      return;
+    }
+    const campCard = ev.target.closest(".campaign-card[data-campaign-id]");
+    if (campCard) {
+      navigate(`#/campaign/${campCard.dataset.campaignId}`);
+      return;
+    }
+    const videoRow = ev.target.closest(".video-row[data-video-id]");
+    if (videoRow) {
+      if (ev.target.closest("a")) return; // "Xem" link opens the final video in a new tab
+      const vid = Number(videoRow.dataset.videoId);
+      if (ev.target.closest('[data-action="duplicate-video"]')) await duplicateVideo(vid);
+      else navigate(`#/video/${vid}`);
+      return;
+    }
+
     // Scene filter pills
     const filterBtn = ev.target.closest(".filter-pill[data-filter]");
     if (filterBtn) {
-      document.querySelectorAll(".filter-pill").forEach((b) => b.classList.remove("active"));
+      filterBtn.parentElement.querySelectorAll(".filter-pill").forEach((b) => b.classList.remove("active"));
       filterBtn.classList.add("active");
       state.sceneFilter = filterBtn.dataset.filter;
       if (state.currentProject) renderCurrentProject();
@@ -817,10 +1046,22 @@ function bindEvents() {
   });
 
   // Select & File input change handlers
-  document.getElementById("projectSelect").addEventListener("change", loadSelectedProject);
-  document.getElementById("projectScopeSelect").addEventListener("change", (ev) => {
-    state.projectScope = ev.target.value;
-    loadProjectsList();
+  document.getElementById("videoSwitch").addEventListener("change", (ev) => navigate(`#/video/${ev.target.value}`));
+  document.getElementById("campaignScopeSelect").addEventListener("change", (ev) => {
+    state.campaignScope = ev.target.value;
+    loadCampaigns();
+  });
+  document.getElementById("campaignSearch").addEventListener("input", (ev) => {
+    state.campaignSearch = ev.target.value;
+    renderCampaigns();
+  });
+  // Keyboard: Enter / Space on a focused campaign card or video row opens it
+  document.addEventListener("keydown", (ev) => {
+    if (ev.key !== "Enter" && ev.key !== " ") return;
+    const el = ev.target.closest && ev.target.closest(".campaign-card, .video-row");
+    if (!el || ev.target !== el) return;
+    ev.preventDefault();
+    el.click();
   });
   document.getElementById("npGenre").addEventListener("change", onGenreChange);
   document.getElementById("assetUploadInput").addEventListener("change", (ev) => uploadProjectAsset(ev.target));

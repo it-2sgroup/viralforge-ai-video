@@ -1,0 +1,180 @@
+/**
+ * FLOW STUDIO — Campaign views (pure renderers, no network, no global state).
+ * Hierarchy: Campaign  ->  Video (final)  ->  Pipeline (the Bàn dựng screen).
+ * Each renderer only writes to the DOM when its output changed, so the 2-4 s live refresh never flickers or resets
+ * hover / scroll / focus.
+ */
+
+import { escAttr, escHtml, icon } from "./api.js?v=20261125";
+
+const STATUS = {
+  running: ["Đang chạy", "running"],
+  progress: ["Đang làm", "progress"],
+  done: ["Hoàn tất", "done"],
+  draft: ["Nháp", "draft"],
+  empty: ["Chưa có video", "draft"],
+};
+
+const STEP_ICON = { images: "image", videos: "video", voice: "mic", merge: "layers" };
+
+export function statusPill(status) {
+  const [label, cls] = STATUS[status] || STATUS.draft;
+  return `<span class="st-pill ${cls}">${escHtml(label)}</span>`;
+}
+
+export function timeAgo(ts) {
+  const sec = Math.max(0, Math.round(Date.now() / 1000 - Number(ts || 0)));
+  if (!ts || sec < 45) return "vừa xong";
+  if (sec < 3600) return `${Math.round(sec / 60)} phút trước`;
+  if (sec < 86400) return `${Math.round(sec / 3600)} giờ trước`;
+  return `${Math.round(sec / 86400)} ngày trước`;
+}
+
+function setHtml(el, html) {
+  if (!el) return;
+  if (el.dataset.sig === html) return;
+  el.dataset.sig = html;
+  el.innerHTML = html;
+}
+
+function bgStyle(url) {
+  return url ? ` style="background-image:url('${escAttr(url)}')"` : "";
+}
+
+/* ---------- Campaign overview ---------- */
+
+export function filterCampaigns(list, filter, query) {
+  const q = String(query || "").trim().toLowerCase();
+  return list.filter((c) => {
+    if (filter === "running" && !(c.videos_running > 0)) return false;
+    if (filter === "progress" && !(c.status === "progress" || c.status === "running")) return false;
+    if (filter === "done" && c.status !== "done") return false;
+    if (!q) return true;
+    return [c.title, c.topic_or_product, c.author_name].some((s) => String(s || "").toLowerCase().includes(q));
+  });
+}
+
+function campaignCardHtml(c) {
+  const thumbs = [0, 1, 2]
+    .map((i) => {
+      const url = (c.thumb_urls || [])[i];
+      return `<div class="camp-thumb${url ? "" : " is-empty"}"${bgStyle(url)}>${url ? "" : icon("film")}</div>`;
+    })
+    .join("");
+  const running = c.videos_running > 0;
+  return `
+    <article class="campaign-card${running ? " is-running" : ""}" role="button" tabindex="0" data-campaign-id="${c.id}" aria-label="Mở chiến dịch ${escAttr(c.title)}">
+      <div class="camp-thumbs">${thumbs}</div>
+      <div class="camp-top">
+        <h3 class="camp-title" title="${escAttr(c.title)}">${escHtml(c.title)}</h3>
+        ${statusPill(c.status)}
+      </div>
+      <div class="camp-topic">${escHtml(c.topic_or_product || "Chưa ghi sản phẩm")}</div>
+      <div class="camp-stats">
+        <span><strong>${c.video_count}</strong> video</span>
+        <span><strong>${c.videos_done}</strong> hoàn tất</span>
+        ${running ? `<span class="is-live"><strong>${c.videos_running}</strong> đang chạy</span>` : ""}
+        <span><strong>${c.scene_total}</strong> cảnh</span>
+      </div>
+      <div class="mini-bar" title="${c.progress_pct}%"><span style="width:${c.progress_pct}%"></span></div>
+      <div class="camp-foot"><span>${escHtml(c.author_name || "")}</span><span>${timeAgo(c.last_activity)}</span></div>
+    </article>`;
+}
+
+export function renderCampaignGrid(container, campaigns, { filter = "all", query = "" } = {}) {
+  const shown = filterCampaigns(campaigns, filter, query);
+  let html;
+  if (!campaigns.length) {
+    html = `<div class="empty-state wide">${icon("folder")}
+      <p>Chưa có chiến dịch nào. Mỗi chiến dịch gom các video final của cùng một sản phẩm hoặc đợt quảng cáo.</p>
+      <button type="button" class="btn-primary" data-ui="openNewCampaignModal">${icon("plus")}Tạo chiến dịch đầu tiên</button></div>`;
+  } else if (!shown.length) {
+    html = `<div class="empty-state wide">${icon("search")}<p>Không có chiến dịch nào khớp bộ lọc.</p></div>`;
+  } else {
+    html = shown.map(campaignCardHtml).join("");
+  }
+  setHtml(container, html);
+}
+
+/* ---------- One campaign: its videos and their pipelines ---------- */
+
+function pipelineHtml(stages) {
+  return `<div class="pipe" role="list">${stages
+    .map((s) => {
+      const count =
+        s.key === "images" || s.key === "videos"
+          ? s.total
+            ? `${s.done}/${s.total}`
+            : "—"
+          : s.state === "done"
+            ? "Xong"
+            : s.state === "running"
+              ? "Đang chạy"
+              : "Chờ";
+      return `<div class="pipe-step is-${s.state}" role="listitem" title="${escAttr(s.label)}: ${escAttr(count)}">
+        <span class="pipe-dot">${icon(STEP_ICON[s.key] || "layers")}</span>
+        <span class="pipe-label">${escHtml(s.label)}</span>
+        <span class="pipe-count">${escHtml(count)}</span>
+      </div>`;
+    })
+    .join("")}</div>`;
+}
+
+function videoRowHtml(v) {
+  const merged = v.merged_video_url
+    ? `<a class="btn-secondary btn-sm" href="${escAttr(v.merged_video_url)}" target="_blank" rel="noopener" title="Xem video final">${icon("play")}Xem</a>`
+    : "";
+  return `
+    <article class="video-row is-${v.status}" role="button" tabindex="0" data-video-id="${v.id}" aria-label="Mở pipeline ${escAttr(v.title)}">
+      <div class="video-thumb${v.thumb_url ? "" : " is-empty"}"${bgStyle(v.thumb_url)}>${v.thumb_url ? "" : icon("video")}</div>
+      <div class="v-main">
+        <div class="v-title-row">
+          <h3 class="v-title" title="${escAttr(v.title)}">${escHtml(v.title)}</h3>
+          ${statusPill(v.status)}
+        </div>
+        <div class="v-meta">${v.scene_total} cảnh · ${v.target_duration}s · ${escHtml(v.aspect_ratio)}${v.author_name ? ` · ${escHtml(v.author_name)}` : ""}</div>
+        <div class="v-progress"><div class="mini-bar"><span style="width:${v.progress_pct}%"></span></div><span class="v-pct">${v.progress_pct}%</span></div>
+      </div>
+      ${pipelineHtml(v.stages)}
+      <div class="v-actions">
+        ${merged}
+        <button type="button" class="btn-ghost icon-btn btn-sm" data-action="duplicate-video" title="Nhân bản video (giữ kịch bản, bỏ media)" aria-label="Nhân bản video">${icon("copy")}</button>
+        <button type="button" class="btn-primary btn-sm" data-action="open-video">Mở pipeline${icon("chevron-right")}</button>
+      </div>
+    </article>`;
+}
+
+export function renderCampaignDetail(campaign, els) {
+  els.crumb.textContent = campaign.title;
+  els.title.textContent = campaign.title;
+  const parts = [campaign.topic_or_product, campaign.notes].filter(Boolean);
+  els.sub.textContent = parts.length ? parts.join(" · ") : `Tạo bởi ${campaign.author_name || "—"}`;
+
+  const chips = [
+    `<span class="meta-chip">Video <strong>${campaign.video_count}</strong></span>`,
+    `<span class="meta-chip">Hoàn tất <strong>${campaign.videos_done}/${campaign.video_count}</strong></span>`,
+    campaign.videos_running ? `<span class="meta-chip is-progress">Đang chạy <strong>${campaign.videos_running}</strong></span>` : "",
+    `<span class="meta-chip">Tiến độ chung <strong>${campaign.progress_pct}%</strong></span>`,
+    `<span class="meta-chip">Người tạo <strong>${escHtml(campaign.author_name || "—")}</strong></span>`,
+  ].join("");
+  setHtml(els.stats, chips);
+
+  const html = campaign.videos.length
+    ? campaign.videos.map(videoRowHtml).join("")
+    : `<div class="empty-state wide">${icon("video")}
+        <p>Chiến dịch này chưa có video nào. Mỗi video là một luồng riêng: kịch bản → ảnh → video → giọng → ghép.</p>
+        <button type="button" class="btn-primary" data-ui="openNewVideoFromCampaign">${icon("plus")}Tạo video đầu tiên</button></div>`;
+  setHtml(els.list, html);
+}
+
+/* ---------- Studio breadcrumb: switch between sibling videos without going back ---------- */
+
+export function renderVideoSwitch(select, videos, currentId, currentTitle) {
+  const options = videos.length ? videos : [{ id: currentId, title: currentTitle }];
+  const html = options.map((v) => `<option value="${v.id}">${escHtml(v.title)}</option>`).join("");
+  if (select.dataset.sig !== html) {
+    select.dataset.sig = html;
+    select.innerHTML = html;
+  }
+  select.value = String(currentId);
+}

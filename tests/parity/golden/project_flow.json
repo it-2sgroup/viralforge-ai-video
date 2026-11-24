@@ -48,6 +48,7 @@
   "db_after_sync": {
     "project": {
       "aspect_ratio": "9:16",
+      "campaign_id": 1,
       "id": 1,
       "merged_video_relpath": "",
       "ref_video_url": "",

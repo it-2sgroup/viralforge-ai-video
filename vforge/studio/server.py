@@ -38,6 +38,7 @@ from vforge.flow.worker import (
     run_quick_playground_worker,
     start_cookie_keepalive_daemon,
 )
+from vforge.studio import campaigns as campaign_store
 from vforge.studio.genre_templates import VIDEO_GENRES, build_default_style_bible, build_dynamic_scenes
 from vforge.flow.common import parse_cookies_any_format
 from vforge.research.harvester import collect_videos_from_inputs
@@ -129,6 +130,18 @@ def _require_project_write(project_id: int, user: dict) -> None:
         raise HTTPException(status_code=403, detail="Chỉ chủ dự án hoặc Admin mới được thay đổi dự án này.")
 
 
+def _require_campaign_write(campaign_id: int, user: dict) -> None:
+    conn = get_db()
+    try:
+        row = conn.execute("SELECT user_id FROM campaigns WHERE id = ?", (campaign_id,)).fetchone()
+    finally:
+        conn.close()
+    if not row:
+        raise HTTPException(status_code=404, detail="Không tìm thấy chiến dịch.")
+    if not _can_modify(user, row["user_id"]):
+        raise HTTPException(status_code=403, detail="Chỉ chủ chiến dịch hoặc Admin mới được thay đổi chiến dịch này.")
+
+
 def _require_scene_write(scene_id: int, user: dict) -> None:
     conn = get_db()
     try:
@@ -165,7 +178,24 @@ class FlowAccountReq(BaseModel):
     headless: bool = True
 
 
+class CreateCampaignReq(BaseModel):
+    title: str
+    topic_or_product: str = ""
+    notes: str = ""
+
+
+class UpdateCampaignReq(BaseModel):
+    title: Optional[str] = None
+    topic_or_product: Optional[str] = None
+    notes: Optional[str] = None
+
+
+class DuplicateVideoReq(BaseModel):
+    title: str = ""
+
+
 class CreateProjectReq(BaseModel):
+    campaign_id: Optional[int] = None  # the campaign this video belongs to; None = a new single-video campaign
     title: str
     video_genre: str = "viral-url-clone"
     aspect_ratio: str = "9:16"
@@ -178,6 +208,7 @@ class CreateProjectReq(BaseModel):
 
 
 class UpdateProjectReq(BaseModel):
+    campaign_id: Optional[int] = None  # move this video to another campaign
     title: Optional[str] = None
     aspect_ratio: Optional[str] = None
     speed_multiplier: Optional[float] = None
@@ -577,19 +608,19 @@ def api_list_projects(scope: str = "all", user: dict = Depends(get_current_user)
     conn = get_db()
     if scope == "mine":
         rows = conn.execute(
-            """SELECT p.*, u.display_name AS author_name,
+            """SELECT p.*, u.display_name AS author_name, c.title AS campaign_title,
                       (SELECT COUNT(*) FROM scenes s WHERE s.project_id = p.id) AS scene_count,
                       (SELECT COUNT(*) FROM scenes s WHERE s.project_id = p.id AND s.video_clip_relpath != '') AS done_clips
-               FROM projects p JOIN users u ON p.user_id = u.id
+               FROM projects p JOIN users u ON p.user_id = u.id LEFT JOIN campaigns c ON c.id = p.campaign_id
                WHERE p.user_id = ? ORDER BY p.updated_at DESC""",
             (user["id"],),
         ).fetchall()
     else:
         rows = conn.execute(
-            """SELECT p.*, u.display_name AS author_name,
+            """SELECT p.*, u.display_name AS author_name, c.title AS campaign_title,
                       (SELECT COUNT(*) FROM scenes s WHERE s.project_id = p.id) AS scene_count,
                       (SELECT COUNT(*) FROM scenes s WHERE s.project_id = p.id AND s.video_clip_relpath != '') AS done_clips
-               FROM projects p JOIN users u ON p.user_id = u.id
+               FROM projects p JOIN users u ON p.user_id = u.id LEFT JOIN campaigns c ON c.id = p.campaign_id
                ORDER BY p.updated_at DESC"""
         ).fetchall()
     conn.close()
@@ -598,6 +629,8 @@ def api_list_projects(scope: str = "all", user: dict = Depends(get_current_user)
 
 @app.post("/api/projects")
 def api_create_project(req: CreateProjectReq, user: dict = Depends(get_current_user)):
+    if req.campaign_id is not None:  # validate before any download / expensive work
+        _require_campaign_write(req.campaign_id, user)
     now = time.time()
     title = req.title.strip() or req.topic_or_product.strip() or "Dự Án Video Mới"
     topic = req.topic_or_product.strip() or title
@@ -691,11 +724,12 @@ def api_create_project(req: CreateProjectReq, user: dict = Depends(get_current_u
     cur = conn.cursor()
     cur.execute(
         """INSERT INTO projects
-           (user_id, title, video_genre, aspect_ratio, target_duration, topic_or_product,
+           (user_id, campaign_id, title, video_genre, aspect_ratio, target_duration, topic_or_product,
             style_bible_json, reference_assets_json, merged_video_relpath, speed_multiplier, ref_video_url, created_at, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, '', ?, ?, ?, ?)""",
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?, ?, ?, ?)""",
         (
             user["id"],
+            req.campaign_id,  # NULL -> the DB trigger creates a single-video campaign
             title,
             genre,
             ar,
@@ -738,6 +772,8 @@ def api_create_project(req: CreateProjectReq, user: dict = Depends(get_current_u
                 now,
             ),
         )
+    if req.campaign_id is not None:
+        cur.execute("UPDATE campaigns SET updated_at = ? WHERE id = ?", (now, req.campaign_id))
     conn.commit()
     conn.close()
     return {"ok": True, "project_id": proj_id}
@@ -759,9 +795,11 @@ def api_get_project_detail(project_id: int, user: dict = Depends(get_current_use
         "SELECT * FROM scenes WHERE project_id = ? ORDER BY scene_order ASC, id ASC",
         (project_id,),
     ).fetchall()
-    conn.close()
 
     p_dict = dict(proj)
+    camp = conn.execute("SELECT id, title FROM campaigns WHERE id = ?", (p_dict.get("campaign_id"),)).fetchone()
+    p_dict["campaign"] = {"id": camp["id"], "title": camp["title"]} if camp else None
+    conn.close()
     p_dict["style_bible"] = json.loads(p_dict.get("style_bible_json") or "{}")
     ref_list = json.loads(p_dict.get("reference_assets_json") or "[]")
     p_dict["reference_assets"] = [f"/media/{r}" for r in ref_list if (PROJECT_ROOT / r).exists()]
@@ -834,10 +872,16 @@ def api_update_project(project_id: int, req: UpdateProjectReq, user: dict = Depe
     spd = float(req.speed_multiplier) if req.speed_multiplier is not None else float(p_dict.get("speed_multiplier") or 1.55)
     topic = req.topic_or_product.strip() if req.topic_or_product is not None else proj["topic_or_product"]
     bible_str = json.dumps(req.style_bible, ensure_ascii=False) if req.style_bible is not None else proj["style_bible_json"]
+    campaign_id = proj["campaign_id"]
+    if req.campaign_id is not None and req.campaign_id != campaign_id:  # move the video to another campaign
+        conn.close()
+        _require_campaign_write(req.campaign_id, user)
+        conn = get_db()
+        campaign_id = req.campaign_id
 
     conn.execute(
-        "UPDATE projects SET title = ?, aspect_ratio = ?, speed_multiplier = ?, topic_or_product = ?, style_bible_json = ?, updated_at = ? WHERE id = ?",
-        (title, ar, spd, topic, bible_str, time.time(), project_id),
+        "UPDATE projects SET title = ?, aspect_ratio = ?, speed_multiplier = ?, topic_or_product = ?, style_bible_json = ?, campaign_id = ?, updated_at = ? WHERE id = ?",
+        (title, ar, spd, topic, bible_str, campaign_id, time.time(), project_id),
     )
     conn.commit()
     conn.close()
@@ -851,6 +895,101 @@ def api_delete_project(project_id: int, user: dict = Depends(get_current_user)):
     conn.execute("DELETE FROM projects WHERE id = ?", (project_id,))
     conn.commit()
     conn.close()
+    return {"ok": True}
+
+
+@app.post("/api/projects/{project_id}/duplicate")
+def api_duplicate_video(project_id: int, req: Optional[DuplicateVideoReq] = None, user: dict = Depends(get_current_user)):
+    """Copy a video (settings + scene texts/prompts, no media) inside its campaign: the quick way to make a variant."""
+    _require_project_write(project_id, user)
+    conn = get_db()
+    try:
+        new_id = campaign_store.duplicate_video(conn, project_id, user["id"], req.title if req else "")
+        conn.commit()
+    finally:
+        conn.close()
+    if not new_id:
+        raise HTTPException(status_code=404, detail="Không tìm thấy video.")
+    return {"ok": True, "project_id": new_id}
+
+
+# --- Campaigns: a campaign groups the final videos (`projects` rows) made for it ---
+@app.get("/api/campaigns")
+def api_list_campaigns(scope: str = "all", user: dict = Depends(get_current_user)):
+    conn = get_db()
+    try:
+        return {"ok": True, "campaigns": campaign_store.list_campaigns(conn, scope, user["id"])}
+    finally:
+        conn.close()
+
+
+@app.post("/api/campaigns")
+def api_create_campaign(req: CreateCampaignReq, user: dict = Depends(get_current_user)):
+    title = req.title.strip() or req.topic_or_product.strip()
+    if not title:
+        raise HTTPException(status_code=400, detail="Vui lòng nhập tên chiến dịch.")
+    now = time.time()
+    conn = get_db()
+    try:
+        cur = conn.execute(
+            "INSERT INTO campaigns (user_id, title, topic_or_product, notes, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)",
+            (user["id"], title, req.topic_or_product.strip(), req.notes.strip(), now, now),
+        )
+        conn.commit()
+        return {"ok": True, "campaign_id": cur.lastrowid}
+    finally:
+        conn.close()
+
+
+@app.get("/api/campaigns/{campaign_id}")
+def api_get_campaign(campaign_id: int, user: dict = Depends(get_current_user)):
+    conn = get_db()
+    try:
+        data = campaign_store.get_campaign(conn, campaign_id)
+    finally:
+        conn.close()
+    if not data:
+        raise HTTPException(status_code=404, detail="Không tìm thấy chiến dịch.")
+    return {"ok": True, "campaign": data}
+
+
+@app.put("/api/campaigns/{campaign_id}")
+def api_update_campaign(campaign_id: int, req: UpdateCampaignReq, user: dict = Depends(get_current_user)):
+    _require_campaign_write(campaign_id, user)
+    conn = get_db()
+    try:
+        row = conn.execute("SELECT * FROM campaigns WHERE id = ?", (campaign_id,)).fetchone()
+        title = req.title.strip() if req.title is not None and req.title.strip() else row["title"]
+        topic = req.topic_or_product.strip() if req.topic_or_product is not None else row["topic_or_product"]
+        notes = req.notes.strip() if req.notes is not None else row["notes"]
+        conn.execute(
+            "UPDATE campaigns SET title = ?, topic_or_product = ?, notes = ?, updated_at = ? WHERE id = ?",
+            (title, topic, notes, time.time(), campaign_id),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+    return {"ok": True}
+
+
+@app.delete("/api/campaigns/{campaign_id}")
+def api_delete_campaign(campaign_id: int, user: dict = Depends(get_current_user)):
+    """Deletes the campaign AND every video (and scene) in it."""
+    _require_campaign_write(campaign_id, user)
+    if campaign_store.active_project_ids():
+        conn = get_db()
+        try:
+            busy = [r["id"] for r in conn.execute("SELECT id FROM projects WHERE campaign_id = ?", (campaign_id,)).fetchall()]
+        finally:
+            conn.close()
+        if any(pid in campaign_store.active_project_ids() for pid in busy):
+            raise HTTPException(status_code=409, detail="Chiến dịch có video đang chạy. Vui lòng đợi hoàn tất rồi xóa.")
+    conn = get_db()
+    try:
+        conn.execute("DELETE FROM campaigns WHERE id = ?", (campaign_id,))
+        conn.commit()
+    finally:
+        conn.close()
     return {"ok": True}
 
 
@@ -1093,9 +1232,15 @@ def api_generate_project_scenes(project_id: int, req: GenerateProjectReq, user: 
     if tracker.status == "running":
         raise HTTPException(status_code=409, detail="Đang có tiến trình Google Flow đang chạy. Vui lòng đợi hoàn tất!")
 
+    stage = req.gen_mode if req.gen_mode in ("image", "video", "both") else "both"
     t = threading.Thread(
-        target=run_project_scenes_worker,
-        args=(user["id"], project_id, req.scene_ids, req.gen_mode, req.use_first_frame, req.force_regenerate, req.account_id),
+        target=campaign_store.run_tracked,
+        args=(
+            project_id,
+            {"image": "images", "video": "videos", "both": "both"}[stage],
+            run_project_scenes_worker,
+            user["id"], project_id, req.scene_ids, req.gen_mode, req.use_first_frame, req.force_regenerate, req.account_id,
+        ),
         daemon=True,
     )
     t.start()
@@ -1116,7 +1261,7 @@ def api_assemble_project(project_id: int, req: Optional[AssembleReq] = None, use
     _require_project_write(project_id, user)
     tracker = get_user_tracker(user["id"])
     spd = req.speed_multiplier if req and req.speed_multiplier else None
-    rel = assemble_project_video(project_id, tracker=tracker, speed_override=spd)
+    rel = campaign_store.run_tracked(project_id, "merge", assemble_project_video, project_id, tracker=tracker, speed_override=spd)
     return {"ok": bool(rel), "merged_video_url": f"/media/{rel}?t={int(time.time())}" if rel else None}
 
 
@@ -1129,8 +1274,8 @@ def api_generate_elevenlabs_voice(project_id: int, req: Optional[ElevenLabsVoice
     api_k = (req.api_key if req else "") or ""
     v_id = (req.voice_id if req else "") or ""
     t = threading.Thread(
-        target=run_elevenlabs_voice_worker,
-        args=(user["id"], project_id, api_k, v_id),
+        target=campaign_store.run_tracked,
+        args=(project_id, "voice", run_elevenlabs_voice_worker, user["id"], project_id, api_k, v_id),
         daemon=True,
     )
     t.start()
