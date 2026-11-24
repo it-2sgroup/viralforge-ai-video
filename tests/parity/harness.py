@@ -53,7 +53,7 @@ def sandbox():
         sb.storage.mkdir()
 
         import vforge.core.database as db
-        import vforge.flow.worker as fw
+        from vforge.flow import accounts as flow_accounts, lock as flow_lock
         import vforge.studio.server as srv
         from vforge.cli import common as cli_common
 
@@ -61,10 +61,8 @@ def sandbox():
         _patch(patches, db, "PROJECT_ROOT", root)
         _patch(patches, db, "DB_PATH", root / "flow_studio.db")
         _patch(patches, db, "MEDIA_STORAGE_DIR", sb.storage)
-        _patch(patches, fw, "PROJECT_ROOT", root)
-        _patch(patches, fw, "MEDIA_STORAGE_DIR", sb.storage)
-        _patch(patches, fw, "CHROME_PROFILE_DIR", sb.storage / "chrome_flow_profile")
-        _patch(patches, fw, "FLOW_BROWSER_LOCK_FILE", sb.storage / ".flow_browser.lock")
+        _patch(patches, flow_accounts, "CHROME_PROFILE_DIR", sb.storage / "chrome_flow_profile")
+        _patch(patches, flow_lock, "FLOW_BROWSER_LOCK_FILE", sb.storage / ".flow_browser.lock")
         _patch(patches, srv, "PROJECT_ROOT", root)
         _patch(patches, srv, "MEDIA_STORAGE_DIR", sb.storage)
         _patch(patches, cli_common, "PROJECT_ROOT", root)

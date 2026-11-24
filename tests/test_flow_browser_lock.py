@@ -20,6 +20,8 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
+from vforge.core import database as core_db  # noqa: E402
+from vforge.flow import accounts as flow_accounts, lock as flow_lock  # noqa: E402
 from vforge.flow import worker as fw  # noqa: E402
 
 
@@ -28,8 +30,8 @@ class FlowBrowserLockTests(unittest.TestCase):
         self._tmp = tempfile.TemporaryDirectory()
         root = Path(self._tmp.name)
         self.lock_file = root / ".flow_browser.lock"
-        self._orig = fw.FLOW_BROWSER_LOCK_FILE
-        fw.FLOW_BROWSER_LOCK_FILE = self.lock_file
+        self._orig = flow_lock.FLOW_BROWSER_LOCK_FILE
+        flow_lock.FLOW_BROWSER_LOCK_FILE = self.lock_file
 
         # Isolate from the developer's real DB / cookie file / storage: the rotation test below reaches
         # get_active_flow_account_for_user(), which reads flow_studio.db and flow_cookies.txt.
@@ -59,10 +61,10 @@ class FlowBrowserLockTests(unittest.TestCase):
             return c
 
         self._patches = [
-            mock.patch.object(fw, "get_db", _get_db),
-            mock.patch.object(fw, "PROJECT_ROOT", root),
-            mock.patch.object(fw, "MEDIA_STORAGE_DIR", storage),
-            mock.patch.object(fw, "CHROME_PROFILE_DIR", storage / "chrome_flow_profile"),
+            mock.patch.object(core_db, "get_db", _get_db),
+            mock.patch.object(core_db, "PROJECT_ROOT", root),
+            mock.patch.object(core_db, "MEDIA_STORAGE_DIR", storage),
+            mock.patch.object(flow_accounts, "CHROME_PROFILE_DIR", storage / "chrome_flow_profile"),
         ]
         for p in self._patches:
             p.start()
@@ -70,7 +72,7 @@ class FlowBrowserLockTests(unittest.TestCase):
     def tearDown(self) -> None:
         for p in self._patches:
             p.stop()
-        fw.FLOW_BROWSER_LOCK_FILE = self._orig
+        flow_lock.FLOW_BROWSER_LOCK_FILE = self._orig
         self._tmp.cleanup()
 
     def test_acquire_release_cycle(self) -> None:
@@ -96,9 +98,9 @@ class FlowBrowserLockTests(unittest.TestCase):
         child_code = (
             "import sys, time, pathlib\n"
             f"sys.path.insert(0, {str(ROOT)!r})\n"
-            "from vforge.flow import worker as fw\n"
-            "fw.FLOW_BROWSER_LOCK_FILE = pathlib.Path(sys.argv[1])\n"
-            "l = fw.FlowBrowserLock('child'); assert l.acquire()\n"
+            "from vforge.flow import lock as flow_lock\n"
+            "flow_lock.FLOW_BROWSER_LOCK_FILE = pathlib.Path(sys.argv[1])\n"
+            "l = flow_lock.FlowBrowserLock('child'); assert l.acquire()\n"
             "print('held', flush=True); time.sleep(30)\n"
         )
         child = subprocess.Popen([sys.executable, "-c", child_code, str(self.lock_file)], stdout=subprocess.PIPE, text=True)

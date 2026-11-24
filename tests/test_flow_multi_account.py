@@ -17,6 +17,8 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
+from vforge.core import database as core_db  # noqa: E402
+from vforge.flow import accounts as flow_accounts, lock as flow_lock  # noqa: E402
 from vforge.flow import worker as fw  # noqa: E402
 from vforge.flow.batch import run_batch  # noqa: E402
 
@@ -64,11 +66,11 @@ class MultiAccountTests(unittest.TestCase):
             return c
 
         self._patches = [
-            mock.patch.object(fw, "get_db", _get_db),
-            mock.patch.object(fw, "PROJECT_ROOT", root),
-            mock.patch.object(fw, "MEDIA_STORAGE_DIR", self.storage),
-            mock.patch.object(fw, "CHROME_PROFILE_DIR", self.storage / "chrome_flow_profile"),
-            mock.patch.object(fw, "FLOW_BROWSER_LOCK_FILE", self.storage / ".flow_browser.lock"),
+            mock.patch.object(core_db, "get_db", _get_db),
+            mock.patch.object(core_db, "PROJECT_ROOT", root),
+            mock.patch.object(core_db, "MEDIA_STORAGE_DIR", self.storage),
+            mock.patch.object(flow_accounts, "CHROME_PROFILE_DIR", self.storage / "chrome_flow_profile"),
+            mock.patch.object(flow_lock, "FLOW_BROWSER_LOCK_FILE", self.storage / ".flow_browser.lock"),
         ]
         for p in self._patches:
             p.start()

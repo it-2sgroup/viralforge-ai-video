@@ -13,7 +13,10 @@ import time
 import unittest
 from unittest import mock
 
+from vforge.core import database as core_db
+from vforge.flow import accounts as flow_accounts, lock as flow_lock, render as flow_render
 from vforge.flow import worker as fw
+from vforge.media import assemble as media_assemble
 
 
 SHARED_LOCK = (
@@ -279,11 +282,11 @@ class MultiAccountSceneShardingTests(unittest.TestCase):
         fake_conn = mock.MagicMock()
         fake_conn.execute.return_value.fetchone.return_value = {"id": 10, "title": "SAIZA 15 Scenes", "aspect_ratio": "9:16"}
 
-        with mock.patch.object(fw, "list_flow_account_ids", return_value=[1, 2, 3]), \
-             mock.patch.object(fw, "flow_browser_busy", return_value=False), \
-             mock.patch.object(fw, "get_db", return_value=fake_conn), \
-             mock.patch.object(fw, "run_project_scenes_worker", side_effect=intercept_worker), \
-             mock.patch.object(fw, "assemble_project_video", return_value="studio_storage/proj_10/merged_master.mp4"):
+        with mock.patch.object(flow_accounts, "list_flow_account_ids", return_value=[1, 2, 3]), \
+             mock.patch.object(flow_lock, "flow_browser_busy", return_value=False), \
+             mock.patch.object(core_db, "get_db", return_value=fake_conn), \
+             mock.patch.object(flow_render, "run_project_scenes_worker", side_effect=intercept_worker), \
+             mock.patch.object(media_assemble, "assemble_project_video", return_value="studio_storage/proj_10/merged_master.mp4"):
             t0 = time.time()
             fw.run_project_scenes_worker(
                 user_id=1,
