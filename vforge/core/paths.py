@@ -5,8 +5,8 @@ Rules
   under the *workspace*, a folder OUTSIDE the toolkit repository. The repository stays clean while videos are made.
 - The workspace is found, in order: `--workspace <dir>` (applied through the VF_WORKSPACE variable), the VF_WORKSPACE
   variable, a `workspace.json` in the current folder or one of its parents, the one-line file `~/.viralforge/workspace`.
-- While nothing is configured the legacy behaviour is kept (data next to the code) and a DEPRECATED notice is printed
-  once. That mode only exists to compare behaviour before/after the clean-up.
+- Without a workspace the tools refuse to touch data (they print how to create one). The old "data next to the code"
+  mode survives only for developers and the test-suite, behind VF_ALLOW_LEGACY=1.
 
 This module is standard-library only: the entrypoints load it by file path before importing the package, so that no
 bytecode is written into the repository (see vf_boot.py).
@@ -26,7 +26,7 @@ MARKER = "workspace.json"
 LAYOUT_VERSION = 1
 ENV_WORKSPACE = "VF_WORKSPACE"
 ENV_KIT = "SVK_ROOT"
-ENV_QUIET_LEGACY = "VF_QUIET_LEGACY"
+ENV_ALLOW_LEGACY = "VF_ALLOW_LEGACY"
 ENV_DEV = "VF_DEV"
 
 
@@ -156,21 +156,22 @@ def data_root() -> Path:
     return get_resolution().path
 
 
-_LEGACY_WARNED = False
+def legacy_allowed() -> bool:
+    return os.environ.get(ENV_ALLOW_LEGACY, "").strip() in ("1", "true", "yes")
 
 
 def require_workspace() -> Path:
-    """Call before touching data. Raises WorkspaceError when the configured workspace is invalid."""
-    global _LEGACY_WARNED
+    """Call before touching data. Raises WorkspaceError when there is no valid workspace (legacy mode only with
+    VF_ALLOW_LEGACY=1, for developers and tests)."""
     res = get_resolution()
     if res.mode == "invalid":
         raise WorkspaceError(res.problem)
-    if res.mode == "legacy" and not _LEGACY_WARNED and not os.environ.get(ENV_QUIET_LEGACY):
-        _LEGACY_WARNED = True
-        print(
-            "[DEPRECATED] Chưa cấu hình workspace: dữ liệu đang ghi cạnh code trong repo. "
-            "Hãy chạy `python vf.py workspace init <thư-mục-ngoài-repo>` rồi đặt VF_WORKSPACE.",
-            file=sys.stderr,
+    if res.mode == "legacy" and not legacy_allowed():
+        raise WorkspaceError(
+            "Chưa cấu hình workspace nên không có chỗ để ghi dữ liệu (repo toolkit luôn được giữ sạch). "
+            "Tạo workspace NGOÀI repo: python vf.py workspace init <thư-mục>  rồi đặt biến VF_WORKSPACE, "
+            "dùng --workspace <thư-mục>, hoặc chạy lệnh từ trong thư mục workspace. "
+            "Dữ liệu cũ nằm trong repo: python vf.py workspace migrate --from <thư-mục-repo> --to <workspace> --dry-run."
         )
     return res.path
 

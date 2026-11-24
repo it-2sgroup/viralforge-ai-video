@@ -14,7 +14,7 @@ git switch -c feat/<tên>            # hoặc fix/<tên>
 $env:PYTHONUTF8 = "1"
 python -m unittest discover -s tests -t . -v      # bộ test đầy đủ (khoảng 40 giây, không cần Google Flow)
 ```
-`tests/__init__.py` đặt `VF_DEV=1` (cho phép chạy lệnh vận hành khi cây làm việc đang sửa dở) và `VF_QUIET_LEGACY=1`. Khi chạy tay lệnh `gen`/`edit`/`retry`/`batch` trong lúc repo đang sửa dở, dùng `--allow-dirty` hoặc `$env:VF_DEV = "1"`.
+`tests/__init__.py` đặt `VF_DEV=1` (cho phép chạy lệnh vận hành khi cây làm việc đang sửa dở) và `VF_ALLOW_LEGACY=1` (test dùng cách xác định đường dẫn cũ, đã chuyển hướng sang thư mục tạm). Người vận hành không bao giờ cần hai biến này. Khi chạy tay lệnh `gen`/`edit`/`retry`/`batch` trong lúc repo đang sửa dở, dùng `--allow-dirty` hoặc `$env:VF_DEV = "1"`.
 
 Viết lỗi → viết **test tái hiện trước** (phải đỏ trên code cũ) → sửa → xanh → commit. Test không bao giờ được chạm dữ liệu thật hoặc ghi vào repo: dùng `sandbox()` trong `tests/parity/harness.py` (thư mục tạm; nó cố tình báo lỗi nếu một đường dẫn cần chuyển hướng không tồn tại).
 

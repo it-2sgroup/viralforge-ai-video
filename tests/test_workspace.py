@@ -325,6 +325,29 @@ class MigrateTests(unittest.TestCase):
             ws.migrate(self.src, self.base / "not-a-workspace")
 
 
+class RefusesWithoutAWorkspaceTests(unittest.TestCase):
+    def test_no_workspace_means_no_data_and_no_writes_into_the_repo(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            before = snapshot(REPO)
+            code, data, out = run_cli("new", "x", "--json", env={"VF_ALLOW_LEGACY": ""}, cwd=Path(tmp))
+            self.assertEqual(1, code, out)
+            self.assertFalse(data["ok"])
+            self.assertIn("workspace init", data["summary"])
+            self.assertEqual(before, snapshot(REPO))
+            code, data, out = run_cli("status", "x", "--json", env={"VF_ALLOW_LEGACY": ""}, cwd=Path(tmp))
+            self.assertEqual(1, code, out)
+
+    def test_studio_launcher_prints_a_clear_message_instead_of_a_traceback(self) -> None:
+        env = {k: v for k, v in os.environ.items() if k not in ("VF_WORKSPACE", "VF_ALLOW_LEGACY")}
+        env["PYTHONUTF8"] = "1"
+        with tempfile.TemporaryDirectory() as tmp:
+            res = subprocess.run([sys.executable, str(REPO / "flow_web_studio.py"), "--port", "8799"], cwd=tmp, env=env,
+                                 capture_output=True, text=True, encoding="utf-8", timeout=60)
+        self.assertEqual(1, res.returncode)
+        self.assertIn("workspace init", res.stderr)
+        self.assertNotIn("Traceback", res.stderr)
+
+
 class EndToEndTests(unittest.TestCase):
     """Real `python vf.py` processes: data goes to the workspace, the repository tree stays byte-identical."""
 

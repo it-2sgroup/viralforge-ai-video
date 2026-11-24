@@ -9,7 +9,7 @@
 Bản dọn kiến trúc: repo trở thành toolkit cố định, mọi dữ liệu chạy nằm trong **workspace** ngoài repo.
 
 ### Thay đổi hợp đồng
-- **Mới:** workspace. `vf workspace init|doctor|migrate`, cờ toàn cục `--workspace`, biến `VF_WORKSPACE`, file `workspace.json` (`layout_version` 1). Chế độ cũ (dữ liệu cạnh code) vẫn chạy kèm cảnh báo `DEPRECATED`.
+- **Mới:** workspace. `vf workspace init|doctor|migrate`, cờ toàn cục `--workspace`, biến `VF_WORKSPACE`, file `workspace.json` (`layout_version` 1). **Không còn chế độ cũ (dữ liệu cạnh code):** không có workspace thì lệnh từ chối chạy kèm hướng dẫn tạo (`workspace init`) hoặc chuyển dữ liệu cũ (`workspace migrate`); chỉ dev và test dùng `VF_ALLOW_LEGACY=1`.
 - **Mới:** `vf flow-cleanup --yes` (thay `cleanup_flow_cloud.py`); các lệnh cấp thấp `research-niche`, `analyze-url`, `plan`, `generate`, `postprod` trở thành lệnh con của `vf` (`python viralforge.py ...` vẫn chạy, kết quả giống hệt).
 - **Mới:** `--allow-dirty` cho `gen`, `edit`, `retry`, `batch`, `flow-cleanup`; các lệnh này từ chối chạy khi file đã commit của toolkit bị sửa (trừ khi `VF_DEV=1`).
 - **Mới:** `plan-validate --no-sync-db`; kết quả `edit` có thêm `plan_to_project` và `issues`; kết quả `retry` có thêm `warnings`, `missing_scenes`, `worker_errors`.

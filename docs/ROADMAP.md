@@ -18,7 +18,7 @@ Bản phân tích cũ (viết ở commit `5d98ba9`) đã được thay bằng fi
 4. **Mã hoá cookie lúc nghỉ** và quản lý khoá.
 5. Gộp hai cài đặt dọn cloud (`flow-cleanup` và `flow/cloud_cleanup.py`) sau khi có cách kiểm thử với Flow thật.
 6. Web Studio: tách `server.py` thành routers và `app.html` thành tệp tĩnh; dùng `PRAGMA user_version` cho migration; nếu không cần đa người dùng, thu về bảng theo dõi chỉ đọc.
-7. Bỏ chế độ cũ (dữ liệu cạnh code) ở bản MAJOR kế tiếp.
+7. Gỡ hẳn `VF_ALLOW_LEGACY` khỏi mã khi sandbox test chuyển sang workspace thật.
 
 ## Rủi ro cần nhớ
 - Cào dữ liệu TikTok/Douyin/Facebook trái điều khoản của nền tảng; chỉ dùng cho nghiên cứu, không đăng lại nguyên video.

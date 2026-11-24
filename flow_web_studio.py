@@ -18,6 +18,7 @@ vf_boot.configure(sys.argv)  # honours --workspace / VF_WORKSPACE
 import uvicorn  # noqa: E402
 
 from vforge.core.console import ensure_utf8_streams  # noqa: E402
+from vforge.core.paths import WorkspaceError  # noqa: E402
 from vforge.core.database import init_db  # noqa: E402
 
 ensure_utf8_streams()
@@ -30,7 +31,11 @@ def main() -> int:
     parser.add_argument("--workspace", type=str, default=None, help="Workspace folder holding all data (default: $VF_WORKSPACE or workspace.json found upwards)")
     args = parser.parse_args()
 
-    init_db()
+    try:
+        init_db()
+    except WorkspaceError as exc:
+        print(f"❌ {exc}", file=sys.stderr)
+        return 1
     print("=" * 78)
     print("🚀 FLOW ULTRA STUDIO v2.0 (MULTI-USER · MULTI-GENRE · SQLITE + FASTAPI)")
     print(f"🌐 Truy cập hệ thống tại: http://{args.host}:{args.port}")

@@ -12,7 +12,7 @@
 Toolkit (repo) và dữ liệu (workspace) tách rời. `vforge/core/paths.py` là cửa duy nhất xác định "dữ liệu nằm đâu".
 
 ## Workspace
-Tìm theo thứ tự: `--workspace`, `VF_WORKSPACE`, `workspace.json` ở thư mục hiện tại hoặc cha, `~/.viralforge/workspace`. Không cấu hình gì thì chạy **chế độ cũ** (dữ liệu cạnh code) kèm cảnh báo `DEPRECATED`; workspace hỏng hoặc nằm trong repo bị từ chối kèm hướng dẫn. Bố cục (giữ nguyên bố cục tương đối của chế độ cũ nên đường dẫn trong DB vẫn đúng sau khi migrate):
+Tìm theo thứ tự: `--workspace`, `VF_WORKSPACE`, `workspace.json` ở thư mục hiện tại hoặc cha, `~/.viralforge/workspace`. Không có workspace (hoặc workspace hỏng, hoặc nằm trong repo) thì lệnh **từ chối chạy** kèm hướng dẫn; chế độ cũ (dữ liệu cạnh code) chỉ còn cho dev/test sau `VF_ALLOW_LEGACY=1`. Bố cục (giữ nguyên bố cục tương đối của chế độ cũ nên đường dẫn trong DB vẫn đúng sau khi migrate):
 ```text
 workspace.json  AGENTS.md  CLAUDE.md  .claude/settings.json  vf.cmd  .env  flow_cookies.txt  flow_studio.db
 projects/<slug>/{project.json, 01_research, 02_plan, 03_assets, 04_edit}    reference/   niches/
@@ -39,7 +39,7 @@ downloads/  debug/  issues/  tools/short-video-kit/  SAVED_GOOGLE_FLOW_MEDIA/  .
 
 ## Quyết định thiết kế
 - Bố cục tương đối giữ nguyên khi đổi từ "dữ liệu trong repo" sang workspace ⇒ `migrate` chỉ sao chép, không viết lại DB.
-- Chế độ cũ còn tồn tại để so sánh hành vi trước/sau; có thể bỏ ở bản MAJOR kế tiếp.
+- Chế độ cũ chỉ còn để dev/test (`VF_ALLOW_LEGACY=1`): bộ test dùng nó vì sandbox chuyển hướng các đường dẫn dữ liệu sang thư mục tạm.
 - Lớp parity (`tests/parity`) chụp hành vi ở commit gốc; mọi thay đổi có chủ ý đều có dòng trong `CHANGELOG.md`.
 
 ## Giới hạn đã biết
