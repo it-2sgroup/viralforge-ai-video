@@ -20,7 +20,7 @@ def main() -> int:
     print("=" * 78)
     print("🚀 FLOW ULTRA STUDIO v2.0 (MULTI-USER · MULTI-GENRE · SQLITE + FASTAPI)")
     print(f"🌐 Truy cập hệ thống tại: http://{args.host}:{args.port}")
-    print("👤 Tài khoản mặc định  : admin / admin123 | editor1 / 123456 | creator2 / 123456")
+    print("👤 Tài khoản quản trị  : `admin` (mật khẩu: biến VF_ADMIN_PASSWORD hoặc file .initial_admin_password cạnh flow_studio.db)")
     print("=" * 78)
 
     uvicorn.run("flow_studio_app.server:app", host=args.host, port=args.port, log_level="info")

@@ -30,3 +30,6 @@ short-video-kit/
 
 # Cấu hình cục bộ của agent
 .claude/settings.local.json
+
+# Mật khẩu admin sinh ngẫu nhiên lần đầu (nằm cạnh flow_studio.db)
+.initial_admin_password

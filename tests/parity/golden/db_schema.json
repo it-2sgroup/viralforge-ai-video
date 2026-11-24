@@ -37,7 +37,7 @@
     "quick_creations": 0,
     "scenes": 9,
     "sessions": 0,
-    "users": 3
+    "users": 1
   },
   "seed_project_titles": [
     "🔥 [CLONE MẪU TIKTOK 37.5s · 1.55x] SAIZA MAX-KLEEN ULTRA (@loanbinhthuan1 - 9 Cảnh Keyframe + Ảnh Sản Phẩm)"
@@ -46,14 +46,6 @@
     [
       "admin",
       "admin"
-    ],
-    [
-      "creator2",
-      "member"
-    ],
-    [
-      "editor1",
-      "member"
     ]
   ]
 }

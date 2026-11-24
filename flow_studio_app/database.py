@@ -166,18 +166,22 @@ def init_db() -> None:
     user_count = cur.execute("SELECT COUNT(*) FROM users").fetchone()[0]
     now = time.time()
     if user_count == 0:
-        default_users = [
-            ("admin", "Quản Trị Viên (Admin)", "admin", "admin123"),
-            ("editor1", "Biên Tập Viên Video #1", "member", "123456"),
-            ("creator2", "Sáng Tạo Nội Dung #2", "member", "123456"),
-        ]
-        for uname, dname, role, pwd in default_users:
-            ph, salt = hash_password(pwd)
-            cur.execute(
-                "INSERT INTO users (username, display_name, role, password_hash, salt, created_at) VALUES (?, ?, ?, ?, ?, ?)",
-                (uname, dname, role, ph, salt, now),
-            )
+        # No built-in default passwords: take it from VF_ADMIN_PASSWORD, otherwise generate one and store it in a
+        # file next to the DB (never printed).
+        admin_pwd = (os.environ.get("VF_ADMIN_PASSWORD") or "").strip()
+        generated = not admin_pwd
+        if generated:
+            admin_pwd = secrets.token_urlsafe(12)
+        ph, salt = hash_password(admin_pwd)
+        cur.execute(
+            "INSERT INTO users (username, display_name, role, password_hash, salt, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+            ("admin", "Quản Trị Viên (Admin)", "admin", ph, salt, now),
+        )
         conn.commit()
+        if generated:
+            pwd_file = DB_PATH.parent / ".initial_admin_password"
+            pwd_file.write_text(admin_pwd + "\n", encoding="utf-8")
+            print(f"[studio] Đã tạo tài khoản `admin`. Mật khẩu ban đầu nằm trong file: {pwd_file} (hãy đổi/xoá sau khi đăng nhập).")
 
     # Seed default Google Flow account from flow_cookies.txt if flow_accounts is empty
     acc_count = cur.execute("SELECT COUNT(*) FROM flow_accounts").fetchone()[0]

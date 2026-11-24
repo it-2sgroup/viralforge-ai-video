@@ -683,17 +683,17 @@
   <div id="loginModal" class="modal-backdrop">
     <div class="modal" style="max-width:440px;">
       <h3>👤 Đăng Nhập / Chuyển Đổi Tài Khoản User</h3>
-      <p style="font-size:12px; color:var(--muted);">Tài khoản mặc định: <code>admin / admin123</code>, <code>editor1 / 123456</code>, <code>creator2 / 123456</code></p>
+      <p style="font-size:12px; color:var(--muted);">Nhập tài khoản do quản trị viên cấp. Mật khẩu `admin` ban đầu nằm trong biến <code>VF_ADMIN_PASSWORD</code> hoặc file <code>.initial_admin_password</code> cạnh <code>flow_studio.db</code>.</p>
       <div class="field-col">
         <label>Tên đăng nhập (Username):</label>
-        <input type="text" id="loginUsername" value="admin" />
+        <input type="text" id="loginUsername" value="" autocomplete="username" />
       </div>
       <div class="field-col">
         <label>Mật khẩu (Password):</label>
-        <input type="password" id="loginPassword" value="admin123" />
+        <input type="password" id="loginPassword" value="" autocomplete="current-password" />
       </div>
       <div style="display:flex; justify-content:space-between; align-items:center; margin-top:6px;">
-        <button class="btn-outline btn-sm" onclick="quickLogin('editor1', '123456')">Chuyển nhanh sang Editor1</button>
+        <span></span>
         <div style="display:flex; gap:8px;">
           <button class="btn-outline" onclick="closeModal('loginModal')">Đóng</button>
           <button class="btn-primary" onclick="submitLogin()">Đăng Nhập</button>
@@ -716,7 +716,7 @@
       </div>
       <div class="field-col">
         <label>Mật khẩu:</label>
-        <input type="password" id="nuPassword" value="123456" />
+        <input type="password" id="nuPassword" value="" autocomplete="new-password" />
       </div>
       <div class="field-col">
         <label>Phân quyền (Role):</label>
@@ -798,15 +798,11 @@
     }
 
     async function bootstrapApp() {
-      // Auto-login as admin if no token stored yet so first open works seamlessly
+      // No auto-login: without a valid token the user must sign in first.
       let me = await apiCall("/api/auth/me");
       if (me.unauthorized || !me.ok) {
-        const loginRes = await apiCall("/api/auth/login", "POST", { username: "admin", password: "admin123" });
-        if (loginRes.ok) {
-          authToken = loginRes.token;
-          localStorage.setItem("flow_studio_token", authToken);
-          me = await apiCall("/api/auth/me");
-        }
+        openModal("loginModal");
+        return;
       }
       if (me && me.ok) {
         currentUser = me.user;
@@ -1321,9 +1317,7 @@
           <td><strong>${escHtml(u.display_name)}</strong></td>
           <td><span class="scene-badge">${u.role.toUpperCase()}</span></td>
           <td>${u.project_count} dự án</td>
-          <td>
-            <button class="btn-outline btn-sm" onclick="quickSwitchUser('${escAttr(u.username)}')">🔄 Đăng nhập User này</button>
-          </td>
+          <td></td>
         `;
         tb.appendChild(tr);
       });
@@ -1355,12 +1349,9 @@
         localStorage.setItem("flow_studio_token", authToken);
         closeModal("loginModal");
         await bootstrapApp();
+      } else {
+        alert((res && res.detail) || "Đăng nhập thất bại. Kiểm tra lại tên đăng nhập và mật khẩu.");
       }
-    }
-
-    async function quickSwitchUser(username) {
-      const pwd = username === "admin" ? "admin123" : "123456";
-      await quickLogin(username, pwd);
     }
 
     async function pollUserJob() {

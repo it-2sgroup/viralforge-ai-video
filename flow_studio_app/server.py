@@ -214,21 +214,21 @@ def api_login(req: LoginReq):
     }
 
 
-@app.post("/api/auth/register")
-def api_register(req: RegisterReq):
-    uname = req.username.strip().lower()
-    if len(uname) < 3 or len(req.password) < 4:
+def _create_user(username: str, display_name: str, password: str, role: str) -> dict:
+    uname = username.strip().lower()
+    if len(uname) < 3 or len(password) < 4:
         raise HTTPException(status_code=400, detail="Tên đăng nhập >= 3 ký tự và mật khẩu >= 4 ký tự.")
+    role = role if role in ("admin", "member") else "member"
     conn = get_db()
     exists = conn.execute("SELECT id FROM users WHERE username = ?", (uname,)).fetchone()
     if exists:
         conn.close()
         raise HTTPException(status_code=400, detail="Tên đăng nhập này đã tồn tại!")
-    ph, salt = hash_password(req.password)
+    ph, salt = hash_password(password)
     now = time.time()
     cur = conn.execute(
         "INSERT INTO users (username, display_name, role, password_hash, salt, created_at) VALUES (?, ?, ?, ?, ?, ?)",
-        (uname, req.display_name.strip() or uname, req.role if req.role in ("admin", "member") else "member", ph, salt, now),
+        (uname, display_name.strip() or uname, role, ph, salt, now),
     )
     uid = cur.lastrowid
     conn.commit()
@@ -237,8 +237,14 @@ def api_register(req: RegisterReq):
     return {
         "ok": True,
         "token": token,
-        "user": {"id": uid, "username": uname, "display_name": req.display_name or uname, "role": req.role},
+        "user": {"id": uid, "username": uname, "display_name": display_name.strip() or uname, "role": role},
     }
+
+
+@app.post("/api/auth/register")
+def api_register(req: RegisterReq):
+    # Public self-registration can only ever create a regular member, whatever role the client asks for.
+    return _create_user(req.username, req.display_name, req.password, "member")
 
 
 @app.get("/api/auth/me")
@@ -272,7 +278,9 @@ def api_list_users(user: dict = Depends(get_current_user)):
 
 @app.post("/api/users")
 def api_create_user(req: RegisterReq, user: dict = Depends(get_current_user)):
-    return api_register(req)
+    if user.get("role") != "admin":
+        raise HTTPException(status_code=403, detail="Chỉ Admin mới được tạo tài khoản mới.")
+    return _create_user(req.username, req.display_name, req.password, req.role)
 
 
 @app.delete("/api/users/{target_uid}")
