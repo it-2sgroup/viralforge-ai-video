@@ -593,21 +593,42 @@ def cmd_generate(args: argparse.Namespace) -> None:
         scene_ids = [s["id"] for s in scenes]
 
     account_id = getattr(args, "account_id", None)
+    parallel_window = int(getattr(args, "parallel_window", 5) or 5)
+    parallel_accounts = bool(getattr(args, "parallel_accounts", True))
     step = (args.step or "all").lower()
-    print(f"🚀 [STAGE 3] Bắt đầu tạo Media cho Dự án #{pid}: {proj['title']} (Chế độ: {step.upper()}, {len(scene_ids)} cảnh)")
+    print(
+        f"🚀 [STAGE 3] Bắt đầu tạo Media cho Dự án #{pid}: {proj['title']} "
+        f"(Chế độ: {step.upper()}, {len(scene_ids)} cảnh, Song song: {parallel_window} cảnh/đợt)"
+    )
 
     if step == "image":
-        run_project_scenes_worker(user_id=1, project_id=pid, scene_ids=scene_ids, gen_mode="image", use_first_frame=True, account_id=account_id)
+        run_project_scenes_worker(
+            user_id=1, project_id=pid, scene_ids=scene_ids, gen_mode="image",
+            use_first_frame=True, account_id=account_id,
+            parallel_window=parallel_window, parallel_accounts=parallel_accounts,
+        )
     elif step == "video":
-        run_project_scenes_worker(user_id=1, project_id=pid, scene_ids=scene_ids, gen_mode="video", use_first_frame=True, account_id=account_id)
+        run_project_scenes_worker(
+            user_id=1, project_id=pid, scene_ids=scene_ids, gen_mode="video",
+            use_first_frame=True, account_id=account_id,
+            parallel_window=parallel_window, parallel_accounts=parallel_accounts,
+        )
     elif step in ("image-and-video", "both"):
-        run_project_scenes_worker(user_id=1, project_id=pid, scene_ids=scene_ids, gen_mode="both", use_first_frame=True, account_id=account_id)
+        run_project_scenes_worker(
+            user_id=1, project_id=pid, scene_ids=scene_ids, gen_mode="both",
+            use_first_frame=True, account_id=account_id,
+            parallel_window=parallel_window, parallel_accounts=parallel_accounts,
+        )
     elif step == "voice":
         run_elevenlabs_voice_worker(user_id=1, project_id=pid)
     elif step == "all":
         # Sequential pipeline: 1. Image / Video on Google Flow -> 2. Expressive Voiceover on ElevenLabs v3
         gen_m = "both" if args.with_first_frame_images else "video"
-        run_project_scenes_worker(user_id=1, project_id=pid, scene_ids=scene_ids, gen_mode=gen_m, use_first_frame=True, account_id=account_id)
+        run_project_scenes_worker(
+            user_id=1, project_id=pid, scene_ids=scene_ids, gen_mode=gen_m,
+            use_first_frame=True, account_id=account_id,
+            parallel_window=parallel_window, parallel_accounts=parallel_accounts,
+        )
         run_elevenlabs_voice_worker(user_id=1, project_id=pid)
 
 
@@ -764,6 +785,7 @@ def main() -> None:
     p_gen.add_argument("--project-id", type=int, default=0, help="Project ID in flow_studio.db (0 = latest)")
     p_gen.add_argument("--step", choices=["image", "video", "both", "voice", "all"], default="all", help="Which generation step to run")
     p_gen.add_argument("--scenes", type=str, default="", help="Optional comma-separated scene orders (e.g. '1,2,3')")
+    p_gen.add_argument("--parallel-window", type=int, default=5, help="Max scenes submitted concurrently per parallel wave on Google Flow (default: 5, 1 = sequential)")
     p_gen.add_argument("--with-first-frame-images", action="store_true", help="When --step all, generate Nano Banana images before Veo videos")
 
     # 4. postprod

@@ -695,8 +695,9 @@ def cmd_gen(args: argparse.Namespace) -> int:
     step = step_map.get(args.step.lower(), "all")
 
     worker_errors: list[str] = []
+    parallel_window = max(1, int(getattr(args, "parallel_window", 5) or 5))
 
-    def _run(scene_orders: list[int] | None) -> bool:
+    def _run(scene_orders: list[int] | None, pw: int = parallel_window) -> bool:
         """Run one worker pass. False when the worker itself failed (expired login, busy/unknown account, dead
         browser...) -- a pass that skips already-existing scenes must not be reported as a success then."""
         tracker = get_user_tracker(tracker_key(1, None if step == "voice" else getattr(args, "account", None)))
@@ -708,6 +709,8 @@ def cmd_gen(args: argparse.Namespace) -> int:
                 scenes=",".join(str(n) for n in scene_orders) if scene_orders else args.scenes,
                 with_first_frame_images=False,
                 account_id=getattr(args, "account", None),
+                parallel_window=pw,
+                parallel_accounts=not getattr(args, "no_parallel_accounts", False),
             )
         )
         if tracker.status == "error":
@@ -717,24 +720,39 @@ def cmd_gen(args: argparse.Namespace) -> int:
 
     missing: list[int] = []
     batch_size = max(0, int(getattr(args, "batch_size", 0) or 0))
-    if step in ("image", "video") and batch_size > 0:
-        # Short browser sessions: a fresh Chrome per small batch keeps one stuck page from sinking the whole run.
+    usable_accounts = list_flow_account_ids() if (step in ("image", "video") and getattr(args, "account", None) is None) else []
+    multi_account_sharding = len(usable_accounts) > 1 and not getattr(args, "no_parallel_accounts", False)
+
+    if step in ("image", "video") and batch_size > 0 and not multi_account_sharding:
+        # Short browser sessions: each batch runs up to `parallel_window` scenes concurrently in one fresh Chrome session.
+        effective_batch = max(batch_size, parallel_window)
         orders = _selected_scene_orders(pid, args.scenes)
         healthy = True
-        for i in range(0, len(orders), batch_size):
-            healthy = _run(orders[i:i + batch_size])
+        for i in range(0, len(orders), effective_batch):
+            healthy = _run(orders[i:i + effective_batch], pw=parallel_window)
             _sync_storage_to_project_folder(slug, pid)
             if not healthy:
                 break  # expired login / busy account: the remaining batches would fail the same way
-        # Flow sometimes silently drops a render: retry each missing scene once on its own.
+        # Flow sometimes silently drops a render: retry any remaining missing scenes in a wave.
         if healthy:
-            for od in _missing_scene_orders(pid, orders, step):
-                if not _run([od]):
-                    break
+            still_missing = _missing_scene_orders(pid, orders, step)
+            if still_missing:
+                _run(still_missing, pw=min(parallel_window, len(still_missing)))
         _sync_storage_to_project_folder(slug, pid)
         missing = _missing_scene_orders(pid, orders, step)
+    elif step in ("image", "video") and multi_account_sharding:
+        # Multi-account sharding: split all target scenes across all idle Flow accounts concurrently!
+        orders = _selected_scene_orders(pid, args.scenes)
+        healthy = _run(orders, pw=parallel_window)
+        _sync_storage_to_project_folder(slug, pid)
+        if healthy:
+            still_missing = _missing_scene_orders(pid, orders, step)
+            if still_missing:
+                _run(still_missing, pw=min(parallel_window, len(still_missing)))
+                _sync_storage_to_project_folder(slug, pid)
+        missing = _missing_scene_orders(pid, orders, step)
     else:
-        _run(None)
+        _run(None, pw=parallel_window)
         _sync_storage_to_project_folder(slug, pid)
 
     ok = not missing and not worker_errors
@@ -892,7 +910,11 @@ def cmd_retry(args: argparse.Namespace) -> int:
     conn.commit()
     conn.close()
 
-    print(f"🔄 [RETRY PIPELINE] Đang tạo lại Cảnh {wanted_orders} của Dự án #{pid} (`{slug}`) với ảnh tham chiếu chuẩn...")
+    parallel_window = max(1, int(getattr(args, "parallel_window", 5) or 5))
+    print(
+        f"🔄 [RETRY PIPELINE] Đang tạo lại Cảnh {wanted_orders} của Dự án #{pid} (`{slug}`) "
+        f"với ảnh tham chiếu chuẩn (Song song: {parallel_window} cảnh/đợt)..."
+    )
     run_project_scenes_worker(
         user_id=1,
         project_id=pid,
@@ -901,6 +923,7 @@ def cmd_retry(args: argparse.Namespace) -> int:
         use_first_frame=False,  # Force attaching the real product reference image (`ref_image_relpath`)!
         force_regenerate=True,
         account_id=getattr(args, "account", None),
+        parallel_window=parallel_window,
     )
 
     # Re-mux existing fitted ElevenLabs v3 voiceover into the newly regenerated scene clip(s) and re-assemble master video
@@ -1124,6 +1147,8 @@ def main() -> None:
     p_gen.add_argument("--step", choices=["images", "image", "videos", "video", "voice", "both", "all"], default="all")
     p_gen.add_argument("--scenes", type=str, default="")
     p_gen.add_argument("--batch-size", type=int, default=5, help="Số cảnh mỗi phiên trình duyệt khi tạo ảnh/video (0 = một phiên duy nhất)")
+    p_gen.add_argument("--parallel-window", type=int, default=5, help="Số cảnh gửi tạo song song cùng lúc trên Google Flow trong 1 đợt (mặc định: 5, đặt 1 nếu muốn tuần tự)")
+    p_gen.add_argument("--no-parallel-accounts", action="store_true", help="Tắt tự động chia cảnh của 1 dự án qua nhiều tài khoản Flow song song")
     p_gen.add_argument("--account", type=int, default=None, help="Render with this Flow account (own Chrome profile); default: default account")
     p_gen.add_argument("--json", action="store_true")
 
@@ -1139,6 +1164,7 @@ def main() -> None:
     p_rt.add_argument("--video-prompt", type=str, default="", help="Optional updated video prompt")
     p_rt.add_argument("--image-prompt", type=str, default="", help="Optional updated image prompt")
     p_rt.add_argument("--speed", type=float, default=1.55)
+    p_rt.add_argument("--parallel-window", type=int, default=5, help="Số cảnh retry gửi song song cùng lúc trên Google Flow (mặc định: 5)")
     p_rt.add_argument("--account", type=int, default=None, help="Render with this Flow account (default: default account)")
     p_rt.add_argument("--json", action="store_true")
 

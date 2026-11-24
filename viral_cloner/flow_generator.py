@@ -321,46 +321,121 @@ class GoogleFlowAPIClient:
         return False
 
 
-def _extract_all_video_urls_on_page(page) -> List[dict]:
-    """Activate each video card ('play_circle') in the gallery one by one and collect its direct /asb/ stream URL."""
+def _count_rendering_cards_on_page(page) -> int:
+    """Count how many gallery cards on Google Flow are currently rendering (showing % progress or spinner)."""
+    try:
+        return int(
+            page.evaluate(
+                """() => {
+                    let count = 0;
+                    const spinners = document.querySelectorAll(
+                        'mat-progress-spinner, mat-spinner, [role="progressbar"], .loading-spinner'
+                    );
+                    spinners.forEach(el => {
+                        const r = el.getBoundingClientRect();
+                        if (r.width > 0 && r.height > 0) count++;
+                    });
+                    const pctEls = Array.from(document.querySelectorAll('span, div, p')).filter(el => {
+                        if (el.children.length > 0) return false;
+                        const t = (el.innerText || '').trim();
+                        return /^\\d{1,2}%$/.test(t);
+                    });
+                    return Math.max(count, pctEls.length);
+                }"""
+            )
+            or 0
+        )
+    except Exception:
+        return 0
+
+
+def _extract_all_video_urls_on_page(page, max_cards: int = 15) -> List[dict]:
+    """Activate each video card ('play_circle') in the gallery one by one from newest (index 0) to oldest
+    and collect its direct /asb/ stream URL along with its deterministic `card_index` and `prompt_text`."""
+    try:
+        page.evaluate("window.scrollTo(0, 0)")
+    except Exception:
+        pass
+
     cards = page.locator("button.footer-left")
     count = cards.count()
-    seen_srcs = set()
+    seen_srcs: set = set()
     found: List[dict] = []
 
-    # First collect any already-mounted <video> tags
-    initial_srcs = page.evaluate("""() =>
-        Array.from(document.querySelectorAll('video'))
-             .map(v => v.src || v.currentSrc || '')
-             .filter(s => s && s.startsWith('http'))
-    """)
-    for s in initial_srcs:
-        if s not in seen_srcs:
-            seen_srcs.add(s)
-            found.append({"src": s, "title": "mounted"})
+    def _snapshot_mounted_videos() -> List[dict]:
+        try:
+            return page.evaluate(
+                """() => {
+                    return Array.from(document.querySelectorAll('video')).map(v => {
+                        const src = v.src || v.currentSrc || '';
+                        const card = v.closest('mat-card, [class*="card"], [class*="item"], [class*="result"], [class*="asset"]')
+                                     || (v.parentElement && v.parentElement.parentElement && v.parentElement.parentElement.parentElement);
+                        const promptText = card ? (card.innerText || '').replace(/\\s+/g, ' ').trim() : '';
+                        return { src, prompt_text: promptText };
+                    }).filter(x => x.src && x.src.startsWith('http'));
+                }"""
+            )
+        except Exception:
+            return []
 
-    # Now click each video card ('play_circle') from newest (index 0) to oldest and immediately read its mounted <video> src
-    for i in range(min(count, 15)):
+    # Click each video card ('play_circle') from newest (index 0) to oldest so `card_index` is strictly ordered
+    for i in range(min(count, max_cards)):
         btn = cards.nth(i)
         try:
             txt = (btn.inner_text(timeout=1500) or "").strip()
         except Exception:
             continue
-        if "play_circle" in txt:
-            try:
-                btn.click(force=True, timeout=2000)
-                page.wait_for_timeout(900)
-                srcs = page.evaluate("""() =>
-                    Array.from(document.querySelectorAll('video'))
-                         .map(v => v.src || v.currentSrc || '')
-                         .filter(s => s && s.startsWith('http'))
-                """)
-                for s in srcs:
-                    if s not in seen_srcs:
-                        seen_srcs.add(s)
-                        found.append({"src": s, "title": txt})
-            except Exception:
-                pass
+        if "play_circle" not in txt:
+            continue
+
+        card_prompt = txt
+        try:
+            card_prompt = btn.evaluate(
+                """(el) => {
+                    const card = el.closest('mat-card, [class*="card"], [class*="item"], [class*="result"], [class*="asset"]')
+                                 || (el.parentElement && el.parentElement.parentElement && el.parentElement.parentElement.parentElement);
+                    return card ? (card.innerText || '').replace(/\\s+/g, ' ').trim() : (el.innerText || '');
+                }"""
+            ) or txt
+        except Exception:
+            pass
+
+        try:
+            before_srcs = {x["src"] for x in _snapshot_mounted_videos()}
+            btn.click(force=True, timeout=2000)
+            page.wait_for_timeout(750)
+            after_list = _snapshot_mounted_videos()
+
+            # Prefer any newly mounted video from this click; otherwise take the mounted video inside the page
+            newly_mounted = [x for x in after_list if x["src"] not in before_srcs and x["src"] not in seen_srcs]
+            candidates = newly_mounted if newly_mounted else [x for x in after_list if x["src"] not in seen_srcs]
+            for item in candidates:
+                s = item["src"]
+                seen_srcs.add(s)
+                found.append(
+                    {
+                        "src": s,
+                        "title": txt,
+                        "card_index": i,
+                        "prompt_text": item.get("prompt_text") or card_prompt,
+                    }
+                )
+        except Exception:
+            pass
+
+    # Fallback: include any already-mounted <video> tags that were not associated above
+    for idx, item in enumerate(_snapshot_mounted_videos()):
+        s = item["src"]
+        if s not in seen_srcs:
+            seen_srcs.add(s)
+            found.append(
+                {
+                    "src": s,
+                    "title": "mounted",
+                    "card_index": count + idx,
+                    "prompt_text": item.get("prompt_text") or "",
+                }
+            )
 
     return found
 
@@ -421,23 +496,25 @@ def _attach_reference_image_if_present(page, image_path: Optional[Path]) -> bool
     try:
         # 1. Open '+' modal and check if file is already uploaded under 'Tệp tải lên'
         add_btn.first.click()
-        page.wait_for_timeout(1200)
+        page.wait_for_timeout(800)
         overlay = page.locator(".cdk-overlay-container")
 
         up_tab = overlay.get_by_text("Tệp tải lên", exact=True)
         if up_tab.count() > 0 and up_tab.first.is_visible():
             up_tab.first.click()
-            page.wait_for_timeout(1000)
-            existing_item = overlay.get_by_text(image_path.name, exact=False)
-            if existing_item.count() > 0 and existing_item.first.is_visible():
-                existing_item.first.click()
-                page.wait_for_timeout(700)
-                insert_btn = overlay.get_by_text("Thêm vào câu lệnh", exact=False)
-                if insert_btn.count() > 0 and insert_btn.first.is_visible():
-                    insert_btn.first.click()
-                    page.wait_for_timeout(1000)
-                    print(f"      📎 Đã chọn và đính kèm `{image_path.name}` từ Tệp tải lên vào câu lệnh!")
-                    return True
+            # Wait up to 1.4s for the uploaded asset list to populate
+            for _ in range(4):
+                page.wait_for_timeout(350)
+                existing_item = overlay.get_by_text(image_path.name, exact=False)
+                if existing_item.count() > 0 and existing_item.first.is_visible():
+                    existing_item.first.click()
+                    page.wait_for_timeout(450)
+                    insert_btn = overlay.get_by_text("Thêm vào câu lệnh", exact=False)
+                    if insert_btn.count() > 0 and insert_btn.first.is_visible():
+                        insert_btn.first.click()
+                        page.wait_for_timeout(600)
+                        print(f"      📎 Đã chọn và đính kèm `{image_path.name}` từ Tệp tải lên vào câu lệnh!")
+                        return True
 
         # 2. Not uploaded yet -> click 'Tải nội dung ...' to upload it
         upload_btn = overlay.get_by_text("Tải nội dung", exact=False)

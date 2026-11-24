@@ -12,18 +12,21 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime
 from pathlib import Path
-from typing import Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from .database import MEDIA_STORAGE_DIR, PROJECT_ROOT, get_db
 from viral_cloner.flow_generator import (
     FLOW_BASE_URL,
     parse_cookies_any_format,
     _attach_reference_image_if_present,
+    _count_rendering_cards_on_page,
     _extract_all_video_urls_on_page,
 )
 
@@ -758,6 +761,363 @@ def _extract_all_image_urls(page) -> List[str]:
     return list(dict.fromkeys(imgs))
 
 
+# ------------------------------------------------------------------------------
+# Parallel "Fire-and-Collect" Queueing Engine & Deterministic Scene Matching
+# ------------------------------------------------------------------------------
+DEFAULT_PARALLEL_WINDOW = int(os.environ.get("FLOW_PARALLEL_WINDOW", "5") or "5")
+
+
+def _unique_prompt_signature(prompt: str) -> str:
+    """Strip the shared `[CONSISTENCY LOCK: ...]` prefix so only the scene-unique action text remains."""
+    raw = (prompt or "").split("--ar")[0].strip()
+    stripped = re.sub(r"^\s*\[CONSISTENCY\s+LOCK:[^\]]*\]\s*", "", raw, flags=re.IGNORECASE).strip()
+    norm = re.sub(r"\s+", " ", stripped or raw).strip().lower()
+    return norm
+
+
+def _prompt_match_score(candidate_text: str, scene_prompt: str) -> float:
+    """Return a similarity score in [0.0, 1.0] between a DOM card / payload text and a scene's unique prompt."""
+    sig = _unique_prompt_signature(scene_prompt)
+    cand = re.sub(r"\s+", " ", (candidate_text or "")).strip().lower()
+    if not sig or not cand or len(cand) < 12:
+        return 0.0
+    if sig in cand:
+        return 1.0
+    # Check distinctive head / middle / tail 36-char slices (handles UI ellipsis truncation)
+    head = sig[:42]
+    mid = sig[len(sig) // 3 : len(sig) // 3 + 42] if len(sig) > 60 else sig
+    tail = sig[-42:] if len(sig) > 42 else sig
+    slice_hits = sum(1 for sl in (head, mid, tail) if len(sl) >= 18 and sl in cand)
+    if slice_hits >= 2:
+        return 0.90
+    if slice_hits == 1:
+        return 0.75
+
+    # Token Jaccard / coverage on distinctive words (>= 4 chars)
+    stop = {"with", "from", "into", "that", "this", "same", "shot", "video", "commercial", "vertical", "floor", "white"}
+    sig_tokens = {w for w in re.findall(r"[a-z0-9_à-ỹ]{4,}", sig) if w not in stop}
+    if not sig_tokens:
+        return 0.0
+    cand_tokens = set(re.findall(r"[a-z0-9_à-ỹ]{4,}", cand))
+    overlap = len(sig_tokens & cand_tokens) / float(len(sig_tokens))
+    return overlap if overlap >= 0.45 else 0.0
+
+
+class FlowNetworkSniffer:
+    """Playwright network response interceptor (`page.on('response', sniffer.on_response)`) that captures
+    Google Flow async generation `operation` IDs at submission time and maps completed `fifeUrl` video/image
+    streams back to the exact `scene_id` even when 5 scenes render concurrently out of order."""
+
+    def __init__(self) -> None:
+        self.current_submitting_sc_id: Optional[int] = None
+        self.last_submit_ack_ts: float = 0.0
+        self.scene_prompts: Dict[int, str] = {}
+        self.op_to_scene_id: Dict[str, int] = {}
+        self.completed_video_urls: Dict[int, str] = {}
+        self.failed_scenes: Dict[int, str] = {}
+
+    def register_scene(self, sc_id: int, prompt: str) -> None:
+        self.scene_prompts[int(sc_id)] = prompt or ""
+        self.current_submitting_sc_id = int(sc_id)
+
+    def _match_scene_by_text(self, text: str) -> Optional[int]:
+        if not text:
+            return None
+        best_sid: Optional[int] = None
+        best_score = 0.0
+        for sid, pr in self.scene_prompts.items():
+            sc = _prompt_match_score(text, pr)
+            if sc > best_score:
+                best_score = sc
+                best_sid = sid
+        return best_sid if best_score >= 0.55 else None
+
+    @staticmethod
+    def _extract_video_url_from_op(op_entry: dict) -> str:
+        if not isinstance(op_entry, dict):
+            return ""
+        meta_vid = ((op_entry.get("operation") or {}).get("metadata") or {}).get("video") or {}
+        direct_vid = op_entry.get("video") or {}
+        for cand in (
+            meta_vid.get("fifeUrl"),
+            meta_vid.get("uri"),
+            meta_vid.get("videoUrl"),
+            direct_vid.get("fifeUrl"),
+            direct_vid.get("uri"),
+            direct_vid.get("videoUrl"),
+            op_entry.get("fifeUrl"),
+        ):
+            if isinstance(cand, str) and cand.startswith("http"):
+                return cand
+        return ""
+
+    def ingest_payload(self, data: Any, request_post_data: str = "", url: str = "") -> None:
+        """Process a parsed JSON response dictionary from Google Flow / AISandbox."""
+        if not isinstance(data, dict):
+            return
+        ops = data.get("operations")
+        if not isinstance(ops, list) or not ops:
+            return
+
+        req_sc_id = self._match_scene_by_text(request_post_data) or self.current_submitting_sc_id
+        is_submit_url = any(k in (url or "") for k in ("GenerateVideo", "GenerateImage", "batchAsyncGenerate"))
+
+        for op_entry in ops:
+            if not isinstance(op_entry, dict):
+                continue
+            op_name = str(((op_entry.get("operation") or {}).get("name") or op_entry.get("name") or "")).strip()
+            embedded_prompt = str(((op_entry.get("textInput") or {}).get("prompt") or "")).strip()
+            entry_sc_id = self._match_scene_by_text(embedded_prompt) if embedded_prompt else None
+
+            if op_name and op_name not in self.op_to_scene_id:
+                mapped_sid = entry_sc_id or req_sc_id
+                if mapped_sid is not None:
+                    self.op_to_scene_id[op_name] = int(mapped_sid)
+                    if is_submit_url or not op_entry.get("status"):
+                        self.last_submit_ack_ts = time.time()
+
+            target_sid = self.op_to_scene_id.get(op_name) or entry_sc_id
+            status = str(op_entry.get("status") or "")
+            vid_url = self._extract_video_url_from_op(op_entry)
+            if vid_url and target_sid is not None:
+                self.completed_video_urls[int(target_sid)] = vid_url
+            elif any(err in status for err in ("FAILED", "FILTERED", "BLOCKED", "ERROR")) and target_sid is not None:
+                self.failed_scenes[int(target_sid)] = status
+
+    def on_response(self, response) -> None:
+        try:
+            if response.status != 200:
+                return
+            url = response.url or ""
+            if not any(d in url for d in ("googleapis.com", "flow.google.com", "labs.google")):
+                return
+            ctype = (response.headers.get("content-type") or "").lower()
+            if "json" not in ctype and "video:" not in url:
+                return
+            post_data = ""
+            try:
+                post_data = response.request.post_data or ""
+            except Exception:
+                pass
+            data = response.json()
+            self.ingest_payload(data, request_post_data=post_data, url=url)
+        except Exception:
+            pass
+
+
+def match_completed_cards_to_scenes(
+    pending_scenes: List[dict],
+    unclaimed_cards: List[dict],
+    sniffer: Optional[FlowNetworkSniffer] = None,
+    all_wave_settled: bool = False,
+) -> Dict[int, str]:
+    """Deterministically match newly completed video URLs to their exact `scene_id` across a parallel wave:
+      1. Tier 1: Network Sniffer (`operationId -> scene_id`) from Google Flow RPC responses.
+      2. Tier 2: DOM Card Unique Prompt Signature match (stripping `[CONSISTENCY LOCK: ...]`).
+      3. Tier 3: Gallery Card Index reverse-submission mapping once the wave settles (`card_index` 0 is newest/last submitted)."""
+    matched: Dict[int, str] = {}
+    used_urls: set = set()
+
+    # Tier 1: Exact Network Operation ID match
+    if sniffer is not None:
+        for sc in pending_scenes:
+            sid = int(sc["id"])
+            u = sniffer.completed_video_urls.get(sid)
+            if u and u not in used_urls:
+                matched[sid] = u
+                used_urls.add(u)
+
+    # Tier 2: Unique Prompt Signature match on DOM cards
+    for sc in pending_scenes:
+        sid = int(sc["id"])
+        if sid in matched:
+            continue
+        pr = sc.get("video_prompt") or sc.get("description_vi") or ""
+        best_url = ""
+        best_score = 0.0
+        for card in unclaimed_cards:
+            u = card.get("src") or ""
+            if not u or u in used_urls:
+                continue
+            score = _prompt_match_score(card.get("prompt_text") or card.get("title") or "", pr)
+            if score > best_score:
+                best_score = score
+                best_url = u
+        if best_url and best_score >= 0.45:
+            matched[sid] = best_url
+            used_urls.add(best_url)
+
+    # Tier 3: Deterministic Gallery Card Index mapping once all cards in the wave have settled
+    rem_scenes = [sc for sc in pending_scenes if int(sc["id"]) not in matched]
+    rem_cards = [c for c in unclaimed_cards if (c.get("src") or "") and c["src"] not in used_urls]
+    if rem_scenes and rem_cards and all_wave_settled:
+        n_take = min(len(rem_scenes), len(rem_cards))
+        # Take the top `n_take` newest cards in the gallery (lowest `card_index` = topmost/newest)
+        top_new_cards = sorted(rem_cards, key=lambda c: int(c.get("card_index", 0)))[:n_take]
+        # Reverse to chronological submission order (oldest of wave first -> newest of wave last)
+        chronological_cards = list(reversed(top_new_cards))
+        for sc, card in zip(rem_scenes[:n_take], chronological_cards):
+            sid = int(sc["id"])
+            matched[sid] = card["src"]
+            used_urls.add(card["src"])
+
+    return matched
+
+
+def shard_scenes_across_accounts(scene_ids: List[int], account_ids: List[int]) -> Dict[int, List[int]]:
+    """Split a single project's `scene_ids` into contiguous chunks across multiple usable Google Flow accounts
+    so all accounts render different parts of the same project simultaneously."""
+    clean_scenes = [int(s) for s in scene_ids]
+    clean_accs = [int(a) for a in account_ids]
+    if not clean_scenes or not clean_accs:
+        return {}
+    n_workers = min(len(clean_accs), len(clean_scenes))
+    chosen_accs = clean_accs[:n_workers]
+    base, rem = divmod(len(clean_scenes), n_workers)
+    shards: Dict[int, List[int]] = {}
+    cursor = 0
+    for idx, acc_id in enumerate(chosen_accs):
+        size = base + (1 if idx < rem else 0)
+        shards[acc_id] = clean_scenes[cursor : cursor + size]
+        cursor += size
+    return {k: v for k, v in shards.items() if v}
+
+
+def _clear_composer_attachment_chip(page) -> None:
+    try:
+        clear_btns = page.locator('button:has-text("close"), button[aria-label*="Xoá"], button[aria-label*="Xóa"]')
+        if clear_btns.count() > 0 and clear_btns.first.is_visible():
+            clear_btns.first.click(timeout=1200)
+            page.wait_for_timeout(300)
+    except Exception:
+        pass
+
+
+def _submit_scene_to_flow_composer(
+    page,
+    sc: dict,
+    media_type: str,
+    attach_img: Optional[Path],
+    sniffer: FlowNetworkSniffer,
+    tracker: UserJobTracker,
+) -> None:
+    """Attach the reference image (if any), fill the prompt into Google Flow's composer, and click 'Bắt đầu tạo'
+    without waiting for the full render to finish (Rapid-Fire submission for parallel rendering)."""
+    sc_id = int(sc["id"])
+    sc_order = int(sc["scene_order"])
+
+    if page.locator(".cdk-overlay-backdrop").count() > 0:
+        page.keyboard.press("Escape")
+        page.wait_for_timeout(350)
+
+    _clear_composer_attachment_chip(page)
+
+    if attach_img and attach_img.exists():
+        tracker.log(f"📎 [Cảnh #{sc_order:02d}] Đang đính kèm `{attach_img.name}`...")
+        att_ok = _attach_reference_image_if_present(page, attach_img)
+        if att_ok:
+            tracker.log(f"   ✅ Đã đính kèm `{attach_img.name}` vào Cảnh #{sc_order:02d}!")
+
+    if page.locator(".cdk-overlay-backdrop").count() > 0:
+        page.keyboard.press("Escape")
+        page.wait_for_timeout(300)
+
+    if media_type == "image":
+        prompt_txt = (sc["image_prompt"] or sc["description_vi"] or "").split("--ar")[0].strip()
+    else:
+        prompt_txt = (sc["video_prompt"] or sc["description_vi"] or "").strip()
+
+    sniffer.register_scene(sc_id, prompt_txt)
+    prev_ack = sniffer.last_submit_ack_ts
+
+    pbox = page.locator('div[contenteditable="true"]').first
+    pbox.click(force=True)
+    page.wait_for_timeout(150)
+    try:
+        page.keyboard.press("Control+A")
+        page.keyboard.press("Backspace")
+    except Exception:
+        pass
+    pbox.fill(prompt_txt)
+    page.keyboard.type(" ")
+    page.wait_for_timeout(350)
+
+    sbtn = page.locator('button[aria-label="Bắt đầu tạo"]').first
+    if sbtn.count() > 0:
+        sbtn.click()
+    else:
+        page.keyboard.press("Enter")
+
+    tracker.log(f"🚀 [Cảnh #{sc_order:02d}] Đã bắn lệnh lên hàng đợi GPU Google Flow (Chế độ Song Song)!")
+
+    # Wait briefly (~2.0-3.5s) until Google Flow accepts the request into its queue before submitting the next scene
+    t_sub = time.time()
+    while time.time() - t_sub < 3.5:
+        page.wait_for_timeout(450)
+        if sniffer.last_submit_ack_ts > prev_ack and time.time() - t_sub >= 1.6:
+            break
+    page.wait_for_timeout(400)
+
+
+def _save_completed_scene_video(
+    context,
+    proj_dir: Path,
+    sc: dict,
+    video_url: str,
+    force_regenerate: bool,
+    total_scenes_in_run: int,
+    tracker: UserJobTracker,
+) -> bool:
+    """Download a completed Veo video stream URL, extract its 0.2s first-frame, update SQLite DB & silent backup."""
+    sc_id = int(sc["id"])
+    sc_order = int(sc["scene_order"])
+    try:
+        dl = context.request.get(video_url, timeout=60000)
+        if not dl.ok or len(dl.body()) <= 10000:
+            return False
+        body = dl.body()
+        out_mp4 = proj_dir / f"scene_{sc_id}_clip.mp4"
+        out_mp4.write_bytes(body)
+        rel_mp4 = out_mp4.relative_to(PROJECT_ROOT).as_posix()
+
+        ff_save_rel = sc.get("first_frame_relpath") or ""
+        if force_regenerate or total_scenes_in_run == 1 or not ff_save_rel or not (PROJECT_ROOT / ff_save_rel).exists():
+            out_ff = proj_dir / f"scene_{sc_id}_first_frame.jpg"
+            try:
+                subprocess.run(
+                    ["ffmpeg", "-y", "-ss", "0.2", "-i", str(out_mp4), "-frames:v", "1", "-q:v", "2", str(out_ff)],
+                    capture_output=True,
+                    check=True,
+                    timeout=15,
+                )
+                if out_ff.exists():
+                    ff_save_rel = out_ff.relative_to(PROJECT_ROOT).as_posix()
+            except Exception:
+                pass
+
+        silent_bak = proj_dir / "elevenlabs_voices" / f"scene_{sc_id}_raw_silent.mp4"
+        if silent_bak.exists():
+            try:
+                import shutil
+                shutil.copy2(out_mp4, silent_bak)
+            except Exception:
+                pass
+
+        c3 = get_db()
+        c3.execute(
+            "UPDATE scenes SET first_frame_relpath = ?, video_clip_relpath = ?, status = 'completed', updated_at = ? WHERE id = ?",
+            (ff_save_rel, rel_mp4, time.time(), sc_id),
+        )
+        c3.commit()
+        c3.close()
+        mb = len(body) / (1024 * 1024)
+        tracker.log(f"🎉 [Cảnh #{sc_order:02d}] Đã tải xong video song song `{out_mp4.name}` ({mb:.2f} MB)!")
+        return True
+    except Exception as exc:
+        tracker.log(f"⚠️ [Cảnh #{sc_order:02d}] Lỗi khi tải video: {exc}")
+        return False
+
+
 def run_project_scenes_worker(
     user_id: int,
     project_id: int,
@@ -766,42 +1126,103 @@ def run_project_scenes_worker(
     use_first_frame: bool = True,
     force_regenerate: bool = False,
     account_id: Optional[int] = None,
+    parallel_window: int = DEFAULT_PARALLEL_WINDOW,
+    parallel_accounts: bool = True,
+    _shared_tracker: Optional[UserJobTracker] = None,
 ) -> None:
     """Background worker to generate First-Frame images and/or AI Videos for dynamic project scenes.
-    `account_id` selects which Google Flow account (own Chrome profile + lock) renders; several accounts can
-    render different projects in parallel."""
+    - Uses Parallel 'Fire-and-Collect' Queueing (`parallel_window` scenes submitted concurrently per wave, default 5)
+      so Google Flow's GPU cluster renders 4-5 scenes simultaneously instead of waiting sequentially.
+    - If `account_id is None`, `parallel_accounts=True`, and multiple usable Google Flow accounts are idle,
+      automatically shards the project's scenes across all available accounts in parallel threads."""
     from playwright.sync_api import sync_playwright
 
-    tracker = get_user_tracker(tracker_key(user_id, account_id))
+    parallel_window = max(1, min(8, int(parallel_window or DEFAULT_PARALLEL_WINDOW)))
+    tracker = _shared_tracker or get_user_tracker(tracker_key(user_id, account_id))
+
+    # Multi-Account Scene Sharding: if multiple usable Flow accounts are configured and idle, split scenes across them
+    if account_id is None and parallel_accounts and _shared_tracker is None and len(scene_ids) > 1:
+        usable_accs = [aid for aid in list_flow_account_ids(only_usable=True) if not flow_browser_busy(str(aid))]
+        if len(usable_accs) > 1:
+            shards = shard_scenes_across_accounts(scene_ids, usable_accs)
+            if len(shards) > 1:
+                conn = get_db()
+                proj = conn.execute("SELECT * FROM projects WHERE id = ?", (project_id,)).fetchone()
+                conn.close()
+                if proj:
+                    ar = proj["aspect_ratio"] or "9:16"
+                    total_steps = len(scene_ids) * (2 if gen_mode == "both" else 1)
+                    tracker.start(
+                        f"Dự án [{proj['title'][:28]}] · Song Song {len(shards)} Tài Khoản × Lô {parallel_window} Cảnh ({len(scene_ids)} cảnh · {ar})",
+                        total_steps,
+                    )
+                    tracker.log(
+                        f"⚡ [ĐA LUỒNG ĐA TÀI KHOẢN] Chia {len(scene_ids)} cảnh cho {len(shards)} tài khoản Google Flow chạy đồng thời: "
+                        + ", ".join(f"TK #{aid} ({len(sids)} cảnh)" for aid, sids in shards.items())
+                    )
+                    with ThreadPoolExecutor(max_workers=len(shards)) as pool:
+                        futs = [
+                            pool.submit(
+                                run_project_scenes_worker,
+                                user_id,
+                                project_id,
+                                sub_sids,
+                                gen_mode,
+                                use_first_frame,
+                                force_regenerate,
+                                aid,
+                                parallel_window,
+                                False,
+                                tracker,
+                            )
+                            for aid, sub_sids in shards.items()
+                        ]
+                        for f in as_completed(futs):
+                            try:
+                                f.result()
+                            except Exception as exc:
+                                tracker.log(f"⚠️ Lỗi nhánh tài khoản song song: {exc}")
+                    assemble_project_video(project_id, tracker=tracker)
+                    tracker.finish(True, "✅ Hoàn tất render song song đa tài khoản trên Google Flow ULTRA!")
+                    return
+
     acc = get_active_flow_account_for_user(user_id, account_id)
     if account_id and not acc:
-        tracker.finish(False, f"❌ Không tìm thấy tài khoản Google Flow #{account_id}.")
+        if _shared_tracker is None:
+            tracker.finish(False, f"❌ Không tìm thấy tài khoản Google Flow #{account_id}.")
         return
     if not acc:
-        tracker.finish(False, "❌ Chưa có tài khoản Google Flow ULTRA nào được nạp Cookie!")
+        if _shared_tracker is None:
+            tracker.finish(False, "❌ Chưa có tài khoản Google Flow ULTRA nào được nạp Cookie!")
         return
 
     _, pw_cookies = parse_cookies_any_format(acc["cookies_raw"])
     if not pw_cookies:
-        tracker.finish(False, "❌ Cookie trong tài khoản Google Flow không hợp lệ hoặc bị trống.")
+        if _shared_tracker is None:
+            tracker.finish(False, "❌ Cookie trong tài khoản Google Flow không hợp lệ hoặc bị trống.")
         return
 
     conn = get_db()
     proj = conn.execute("SELECT * FROM projects WHERE id = ?", (project_id,)).fetchone()
     if not proj:
         conn.close()
-        tracker.finish(False, f"❌ Không tìm thấy dự án #{project_id}")
+        if _shared_tracker is None:
+            tracker.finish(False, f"❌ Không tìm thấy dự án #{project_id}")
         return
 
     placeholders = ",".join("?" for _ in scene_ids)
-    scenes = conn.execute(
-        f"SELECT * FROM scenes WHERE project_id = ? AND id IN ({placeholders}) ORDER BY scene_order ASC",
-        [project_id, *scene_ids],
-    ).fetchall()
+    scenes = [
+        dict(r)
+        for r in conn.execute(
+            f"SELECT * FROM scenes WHERE project_id = ? AND id IN ({placeholders}) ORDER BY scene_order ASC",
+            [project_id, *scene_ids],
+        ).fetchall()
+    ]
     conn.close()
 
     if not scenes:
-        tracker.finish(False, "⚠️ Không có cảnh nào được chọn.")
+        if _shared_tracker is None:
+            tracker.finish(False, "⚠️ Không có cảnh nào được chọn.")
         return
 
     aspect_ratio = proj["aspect_ratio"] or "9:16"
@@ -811,8 +1232,12 @@ def run_project_scenes_worker(
     proj_dir = MEDIA_STORAGE_DIR / f"proj_{project_id}"
     proj_dir.mkdir(parents=True, exist_ok=True)
 
-    total_steps = len(scenes) * (2 if gen_mode == "both" else 1)
-    tracker.start(f"Dự án [{proj['title'][:32]}] · Tạo {gen_mode.upper()} ({len(scenes)} cảnh · Tỉ lệ {aspect_ratio})", total_steps)
+    if _shared_tracker is None:
+        total_steps = len(scenes) * (2 if gen_mode == "both" else 1)
+        tracker.start(
+            f"Dự án [{proj['title'][:28]}] · Tạo {gen_mode.upper()} Song Song (Lô {parallel_window} cảnh · {len(scenes)} cảnh · {aspect_ratio})",
+            total_steps,
+        )
 
     browser_lock = _acquire_browser_or_finish(tracker, f"render-project-{project_id}", key=account_key(acc))
     if browser_lock is None:
@@ -830,6 +1255,9 @@ def run_project_scenes_worker(
                     profile_dir=profile_dir_for(acc),
                 )
 
+                sniffer = FlowNetworkSniffer()
+                page.on("response", sniffer.on_response)
+
                 flow_url = flow_url_for(acc)
                 tracker.log(f"🌐 Đang kết nối tài khoản [{acc['label']}] (Persistent Chrome Profile)...")
                 page.goto(flow_url, wait_until="domcontentloaded", timeout=60000)
@@ -838,7 +1266,8 @@ def run_project_scenes_worker(
                 if "/about" in page.url or "accounts.google.com" in page.url:
                     tracker.log("⚠️ Phiên Cookie Google Flow chưa đăng nhập hoặc đã hết hạn. Vui lòng chạy `python vf.py flow-login` hoặc mở Tab [🔑 3. Tài Khoản Google Flow] để đăng nhập/dán Cookie mới!")
                     context.close()
-                    tracker.finish(False, "❌ Cookie hết hạn — Hãy chạy `python vf.py flow-login` hoặc dán Cookie mới.")
+                    if _shared_tracker is None:
+                        tracker.finish(False, "❌ Cookie hết hạn — Hãy chạy `python vf.py flow-login` hoặc dán Cookie mới.")
                     return
 
                 # If on Google Flow dashboard without a specific /project/ URL, automatically open the first project or create a new one
@@ -860,67 +1289,56 @@ def run_project_scenes_worker(
 
                 # Auto-persist rotated cookies back to DB and flow_cookies.txt so session stays alive
                 persist_rotated_cookies(context, acc["id"])
-
                 tracker.log(f"✅ Đã mở Google Flow ULTRA: {page.title()}")
 
-                # STEP 1: IMAGE GENERATION (Nano Banana 2.1 - 0 credits) WITH REFERENCE IMAGE
+                # STEP 1: PARALLEL IMAGE GENERATION (Nano Banana 2.1 - 0 credits) WITH REFERENCE IMAGE
                 if gen_mode in ("image", "both"):
                     locked_img_model = _configure_flow_settings_dynamic(
                         page, media_type="image", aspect_ratio=aspect_ratio, fixed_model_name="Nano Banana"
                     ) or "Nano Banana 2.1"
-                    tracker.log(f"🔒 [KHÓA MODEL HÌNH ẢNH CỐ ĐỊNH QUA TỪNG CẢNH]: {locked_img_model} · Tỉ lệ {aspect_ratio} · x1 (0 tín dụng)")
+                    tracker.log(f"🔒 [KHÓA MODEL HÌNH ẢNH CỐ ĐỊNH]: {locked_img_model} · Chế độ Bắn Song Song {parallel_window} cảnh/lô · {aspect_ratio} · x1")
                     known_imgs = set(_extract_all_image_urls(page))
 
+                    todo_img_scenes: List[dict] = []
                     for sc in scenes:
-                        sc_id = sc["id"]
-                        sc_order = sc["scene_order"]
-                        if len(scenes) > 1 and sc["first_frame_relpath"] and (PROJECT_ROOT / sc["first_frame_relpath"]).exists():
-                            tracker.log(f"⏭️ [Cảnh #{sc_order:02d}] Đã có sẵn ảnh First-Frame, chuyển sang cảnh tiếp theo.")
+                        if len(scenes) > 1 and not force_regenerate and sc.get("first_frame_relpath") and (PROJECT_ROOT / sc["first_frame_relpath"]).exists():
+                            tracker.log(f"⏭️ [Cảnh #{sc['scene_order']:02d}] Đã có sẵn ảnh First-Frame, bỏ qua.")
                             tracker.completed_steps += 1
-                            continue
-
-                        img_prompt = (sc["image_prompt"] or sc["description_vi"]).split("--ar")[0].strip()
-
-                        if page.locator(".cdk-overlay-backdrop").count() > 0:
-                            page.keyboard.press("Escape")
-                            page.wait_for_timeout(500)
-
-                        # Determine reference image to attach alongside the Image Prompt
-                        ref_rel = sc["ref_image_relpath"] or ""
-                        ref_file = (PROJECT_ROOT / ref_rel) if ref_rel and (PROJECT_ROOT / ref_rel).exists() else default_ref_path
-                        if ref_file and ref_file.exists():
-                            tracker.log(f"📎 [Cảnh #{sc_order:02d}] Đang gửi kèm Hình Ảnh Tham Chiếu `{ref_file.name}` + Image Prompt...")
-                            attached_ok = _attach_reference_image_if_present(page, ref_file)
-                            if attached_ok:
-                                tracker.log(f"   ✅ Đã đính kèm `{ref_file.name}` vào ô câu lệnh!")
-
-                        if page.locator(".cdk-overlay-backdrop").count() > 0:
-                            page.keyboard.press("Escape")
-                            page.wait_for_timeout(400)
-
-                        tracker.log(f"🖼️ [Cảnh #{sc_order:02d}] Đang gửi Image Prompt lên Nano Banana 2.1 (0 tín dụng)...")
-                        pbox = page.locator('div[contenteditable="true"]').first
-                        pbox.click(force=True)
-                        page.wait_for_timeout(200)
-                        pbox.fill(img_prompt)
-                        page.keyboard.type(" ")
-                        page.wait_for_timeout(500)
-
-                        sbtn = page.locator('button[aria-label="Bắt đầu tạo"]').first
-                        if sbtn.count() > 0:
-                            sbtn.click()
                         else:
-                            page.keyboard.press("Enter")
+                            todo_img_scenes.append(sc)
 
+                    total_img_waves = (len(todo_img_scenes) + parallel_window - 1) // parallel_window
+                    for w_idx in range(0, len(todo_img_scenes), parallel_window):
+                        wave = todo_img_scenes[w_idx : w_idx + parallel_window]
+                        wave_num = (w_idx // parallel_window) + 1
+                        wave_lbl = ", ".join(f"#{s['scene_order']:02d}" for s in wave)
+                        tracker.log(f"⚡ [Lô Ảnh Song Song {wave_num}/{total_img_waves}] Đang bắn liên hoàn {len(wave)} cảnh ({wave_lbl})...")
+
+                        for sc in wave:
+                            ref_rel = sc.get("ref_image_relpath") or ""
+                            ref_file = (PROJECT_ROOT / ref_rel) if ref_rel and (PROJECT_ROOT / ref_rel).exists() else default_ref_path
+                            _submit_scene_to_flow_composer(page, sc, "image", ref_file, sniffer, tracker)
+
+                        pending_imgs = list(wave)
                         t0 = time.time()
-                        saved = False
-                        while time.time() - t0 < 120:
-                            page.wait_for_timeout(5000)
+                        timeout_img = 120 + 15 * len(wave)
+                        while pending_imgs and time.time() - t0 < timeout_img:
+                            page.wait_for_timeout(4500)
                             cur_imgs = _extract_all_image_urls(page)
                             new_imgs = [u for u in cur_imgs if u not in known_imgs]
-                            if new_imgs:
-                                known_imgs.update(new_imgs)
-                                resp = context.request.get(new_imgs[0], timeout=45000)
+                            if not new_imgs:
+                                continue
+                            # Wait until all images in wave finish or no active spinners remain so top-to-bottom order is stable
+                            rendering_cnt = _count_rendering_cards_on_page(page)
+                            if len(new_imgs) < len(pending_imgs) and rendering_cnt > 0 and time.time() - t0 < timeout_img - 15:
+                                continue
+                            n_take = min(len(pending_imgs), len(new_imgs))
+                            # Newest images are at the top of the gallery (index 0), so reverse top `n_take` to match submission order
+                            ordered_urls = list(reversed(new_imgs[:n_take]))
+                            for sc, img_url in zip(list(pending_imgs[:n_take]), ordered_urls):
+                                known_imgs.add(img_url)
+                                sc_id, sc_order = int(sc["id"]), int(sc["scene_order"])
+                                resp = context.request.get(img_url, timeout=45000)
                                 if resp.ok and len(resp.body()) > 4000:
                                     out_img = proj_dir / f"scene_{sc_id}_first_frame.jpg"
                                     out_img.write_bytes(resp.body())
@@ -932,155 +1350,148 @@ def run_project_scenes_worker(
                                     )
                                     c2.commit()
                                     c2.close()
-                                    tracker.log(f"🎉 [Cảnh #{sc_order:02d}] Đã lưu ảnh First-Frame ({len(resp.body()) // 1024} KB)!")
-                                    saved = True
-                                    break
-                        if not saved:
-                            tracker.log(f"⚠️ [Cảnh #{sc_order:02d}] Hết thời gian chờ tạo ảnh.")
-                        tracker.completed_steps += 1
+                                    tracker.log(f"🎉 [Cảnh #{sc_order:02d}] Đã lưu ảnh First-Frame song song ({len(resp.body()) // 1024} KB)!")
+                                    pending_imgs.remove(sc)
+                                    tracker.completed_steps += 1
+                        for sc in pending_imgs:
+                            tracker.log(f"⚠️ [Cảnh #{sc['scene_order']:02d}] Hết thời gian chờ tạo ảnh.")
+                            tracker.completed_steps += 1
+                        persist_rotated_cookies(context, acc["id"])
 
-                # STEP 2: VIDEO GENERATION (Veo 720p) WITH REFERENCE IMAGE / FIRST-FRAME ATTACHMENT
+                # STEP 2: PARALLEL VIDEO GENERATION (Veo 720p - Fire-and-Collect) WITH REFERENCE IMAGE
                 if gen_mode in ("video", "both"):
-                    # Use 'Thành phần' (Ingredients mode) so we can attach Reference Images / First-Frames directly with the prompt!
                     locked_vid_model = _configure_flow_settings_dynamic(
                         page, media_type="video", aspect_ratio=aspect_ratio, use_frames_mode=False, fixed_model_name="Omni 1.2 Flash"
                     ) or "Omni 1.2 Flash (Veo 720p)"
-                    tracker.log(f"🔒 [KHÓA MODEL VIDEO CỐ ĐỊNH QUA TỪNG CẢNH]: {locked_vid_model} · Thành phần Tham Chiếu · Tỉ lệ {aspect_ratio} · 720p · x1")
-                    existing_vids = _extract_all_video_urls_on_page(page)
+                    tracker.log(
+                        f"🔒 [KHÓA MODEL VIDEO CỐ ĐỊNH]: {locked_vid_model} · Chế độ Bắn Song Song {parallel_window} cảnh/lô · Thành phần Tham Chiếu · {aspect_ratio} · 720p · x1"
+                    )
+                    existing_vids = _extract_all_video_urls_on_page(page, max_cards=max(15, parallel_window * 3))
                     known_vids = {v["src"] for v in existing_vids if v.get("src")}
 
+                    todo_vid_scenes: List[dict] = []
                     for sc in scenes:
-                        sc_id = sc["id"]
-                        sc_order = sc["scene_order"]
+                        sc_id = int(sc["id"])
+                        sc_order = int(sc["scene_order"])
                         c_sc = get_db()
-                        fresh_sc = c_sc.execute("SELECT * FROM scenes WHERE id = ?", (sc_id,)).fetchone()
+                        fresh_row = c_sc.execute("SELECT * FROM scenes WHERE id = ?", (sc_id,)).fetchone()
                         c_sc.close()
+                        fresh_sc = dict(fresh_row) if fresh_row else dict(sc)
 
-                        if len(scenes) > 1 and not force_regenerate and fresh_sc["video_clip_relpath"] and (PROJECT_ROOT / fresh_sc["video_clip_relpath"]).exists():
+                        if len(scenes) > 1 and not force_regenerate and fresh_sc.get("video_clip_relpath") and (PROJECT_ROOT / fresh_sc["video_clip_relpath"]).exists():
                             tracker.log(f"⏭️ [Cảnh #{sc_order:02d}] Đã có sẵn video `{fresh_sc['video_clip_relpath']}`, bỏ qua.")
                             tracker.completed_steps += 1
-                            continue
-
-                        if page.locator(".cdk-overlay-backdrop").count() > 0:
-                            page.keyboard.press("Escape")
-                            page.wait_for_timeout(500)
-
-                        # Determine image to attach with the Video Prompt:
-                        # Priority: 1. Scene Reference Product Image (exact real packaging!) -> 2. Scene First-Frame Image -> 3. Project Reference Asset
-                        ff_rel = fresh_sc["first_frame_relpath"] or ""
-                        ref_rel = fresh_sc["ref_image_relpath"] or ""
-                        attach_img = None
-                        if ref_rel and (PROJECT_ROOT / ref_rel).exists():
-                            attach_img = PROJECT_ROOT / ref_rel
-                        elif use_first_frame and ff_rel and (PROJECT_ROOT / ff_rel).exists():
-                            attach_img = PROJECT_ROOT / ff_rel
-                        elif default_ref_path and default_ref_path.exists():
-                            attach_img = default_ref_path
-
-                        if attach_img and attach_img.exists():
-                            # Clear any leftover attachment chip in the composer box before attaching new image
-                            try:
-                                clear_btns = page.locator('button:has-text("close"), button[aria-label*="Xoá"], button[aria-label*="Xóa"]')
-                                if clear_btns.count() > 0 and clear_btns.first.is_visible():
-                                    clear_btns.first.click(timeout=1500)
-                                    page.wait_for_timeout(400)
-                            except Exception:
-                                pass
-
-                            tracker.log(f"📎 [Cảnh #{sc_order:02d}] Đang đính kèm Hình Ảnh Tham Chiếu `{attach_img.name}` kèm theo Video Prompt...")
-                            att_ok = _attach_reference_image_if_present(page, attach_img)
-                            if att_ok:
-                                tracker.log(f"   ✅ Đã đính kèm hình ảnh `{attach_img.name}` vào câu lệnh Video!")
-
-                        if page.locator(".cdk-overlay-backdrop").count() > 0:
-                            page.keyboard.press("Escape")
-                            page.wait_for_timeout(400)
-
-                        vid_prompt = (fresh_sc["video_prompt"] or fresh_sc["description_vi"]).strip()
-                        tracker.log(f"🎬 [Cảnh #{sc_order:02d}] Đang gửi Video Prompt + Ảnh Tham Chiếu lên Google Flow Veo...")
-
-                        pbox = page.locator('div[contenteditable="true"]').first
-                        pbox.click(force=True)
-                        page.wait_for_timeout(200)
-                        pbox.fill(vid_prompt)
-                        page.keyboard.type(" ")
-                        page.wait_for_timeout(500)
-
-                        sbtn = page.locator('button[aria-label="Bắt đầu tạo"]').first
-                        if sbtn.count() > 0:
-                            sbtn.click()
                         else:
-                            page.keyboard.press("Enter")
+                            todo_vid_scenes.append(fresh_sc)
 
+                    total_waves = (len(todo_vid_scenes) + parallel_window - 1) // parallel_window
+                    for w_idx in range(0, len(todo_vid_scenes), parallel_window):
+                        wave = todo_vid_scenes[w_idx : w_idx + parallel_window]
+                        wave_num = (w_idx // parallel_window) + 1
+                        wave_lbl = ", ".join(f"#{s['scene_order']:02d}" for s in wave)
+                        tracker.log(
+                            f"⚡ [Lô Video Song Song {wave_num}/{total_waves}] Đang bắn liên hoàn {len(wave)} cảnh ({wave_lbl}) lên cụm GPU Google Flow Veo..."
+                        )
+
+                        # PHASE 1: Rapid-Fire Submit all scenes in the parallel wave (~3-4s per scene)
+                        for sc in wave:
+                            ff_rel = sc.get("first_frame_relpath") or ""
+                            ref_rel = sc.get("ref_image_relpath") or ""
+                            attach_img = None
+                            if ref_rel and (PROJECT_ROOT / ref_rel).exists():
+                                attach_img = PROJECT_ROOT / ref_rel
+                            elif use_first_frame and ff_rel and (PROJECT_ROOT / ff_rel).exists():
+                                attach_img = PROJECT_ROOT / ff_rel
+                            elif default_ref_path and default_ref_path.exists():
+                                attach_img = default_ref_path
+
+                            _submit_scene_to_flow_composer(page, sc, "video", attach_img, sniffer, tracker)
+
+                        # PHASE 2: Concurrent Poll & Collect all scenes in the wave as they render in parallel
+                        pending_map: Dict[int, dict] = {int(sc["id"]): sc for sc in wave}
                         t0 = time.time()
-                        saved_v = False
-                        while time.time() - t0 < 240:
-                            page.wait_for_timeout(8000)
-                            # Fail fast instead of silently burning 240s per scene when the browser is gone
-                            # (e.g. another process hijacked the profile) or the Google session was logged out.
+                        wave_timeout = 240 + 25 * max(0, len(wave) - 1)
+                        idle_render_streaks = 0
+
+                        while pending_map and time.time() - t0 < wave_timeout:
+                            page.wait_for_timeout(6000)
                             if page.is_closed():
-                                raise RuntimeError(f"Trình duyệt Google Flow đã bị đóng giữa chừng khi đang render Cảnh #{sc_order:02d}.")
+                                raise RuntimeError("Trình duyệt Google Flow đã bị đóng giữa chừng khi đang render song song.")
                             if "/about" in page.url or "accounts.google.com" in page.url:
-                                raise RuntimeError(f"Phiên Google Flow bị đăng xuất khi đang render Cảnh #{sc_order:02d}.")
-                            cur_vids = _extract_all_video_urls_on_page(page)
-                            new_vids = [v["src"] for v in cur_vids if v.get("src") and v["src"] not in known_vids]
+                                raise RuntimeError("Phiên Google Flow bị đăng xuất khi đang render song song.")
+
+                            # Remove any scene that Google Flow explicitly reported as FAILED/FILTERED in network RPC
+                            for fail_sid, fail_reason in list(sniffer.failed_scenes.items()):
+                                if fail_sid in pending_map:
+                                    f_sc = pending_map.pop(fail_sid)
+                                    tracker.log(f"⚠️ [Cảnh #{f_sc['scene_order']:02d}] Google Flow báo lỗi render ({fail_reason}).")
+                                    tracker.completed_steps += 1
+
+                            if not pending_map:
+                                break
+
+                            rendering_cnt = _count_rendering_cards_on_page(page)
+                            if rendering_cnt == 0 and time.time() - t0 > 18:
+                                idle_render_streaks += 1
+                            else:
+                                idle_render_streaks = 0
+
+                            cur_cards = _extract_all_video_urls_on_page(page, max_cards=max(15, len(wave) * 3))
+                            unclaimed_cards = [c for c in cur_cards if c.get("src") and c["src"] not in known_vids]
+
+                            all_settled = (
+                                len(unclaimed_cards) >= len(pending_map)
+                                or len(pending_map) == 1
+                                or idle_render_streaks >= 2
+                                or (time.time() - t0 >= wave_timeout - 15)
+                            )
+
+                            pending_list = [sc for sc in wave if int(sc["id"]) in pending_map]
+                            matched_urls = match_completed_cards_to_scenes(
+                                pending_scenes=pending_list,
+                                unclaimed_cards=unclaimed_cards,
+                                sniffer=sniffer,
+                                all_wave_settled=all_settled,
+                            )
+
                             elapsed = int(time.time() - t0)
-                            tracker.log(f"   ⏳ Đang đợi Veo render Cảnh #{sc_order:02d}... ({elapsed}s)")
-                            if new_vids:
-                                known_vids.update(new_vids)
-                                dl = context.request.get(new_vids[0], timeout=60000)
-                                if dl.ok and len(dl.body()) > 10000:
-                                    out_mp4 = proj_dir / f"scene_{sc_id}_clip.mp4"
-                                    out_mp4.write_bytes(dl.body())
-                                    rel_mp4 = out_mp4.relative_to(PROJECT_ROOT).as_posix()
+                            rem_lbl = ", ".join(f"#{s['scene_order']:02d}" for s in pending_list)
+                            tracker.log(
+                                f"   ⏳ [Lô {wave_num}/{total_waves}] Đang render song song {len(pending_map)} cảnh ({rem_lbl})... "
+                                f"({elapsed}s · Đang xoay: {rendering_cnt} thẻ · Mới xong: {len(unclaimed_cards)} clip)"
+                            )
 
-                                    # Extract frame at 0.2s from the newly generated AI video (always overwrite on retry/force_regenerate)
-                                    ff_save_rel = fresh_sc["first_frame_relpath"] or ""
-                                    if force_regenerate or len(scenes) == 1 or not ff_save_rel or not (PROJECT_ROOT / ff_save_rel).exists():
-                                        out_ff = proj_dir / f"scene_{sc_id}_first_frame.jpg"
-                                        try:
-                                            subprocess.run(
-                                                ["ffmpeg", "-y", "-ss", "0.2", "-i", str(out_mp4), "-frames:v", "1", "-q:v", "2", str(out_ff)],
-                                                capture_output=True, check=True, timeout=15,
-                                            )
-                                            if out_ff.exists():
-                                                ff_save_rel = out_ff.relative_to(PROJECT_ROOT).as_posix()
-                                        except Exception:
-                                            pass
+                            saved_any_in_tick = False
+                            for sid, v_url in matched_urls.items():
+                                sc_obj = pending_map.get(sid)
+                                if not sc_obj:
+                                    continue
+                                known_vids.add(v_url)
+                                if _save_completed_scene_video(context, proj_dir, sc_obj, v_url, force_regenerate, len(scenes), tracker):
+                                    pending_map.pop(sid, None)
+                                    tracker.completed_steps += 1
+                                    saved_any_in_tick = True
 
-                                    # Also clear cached silent backup in elevenlabs_voices so re-muxing uses the new video clip!
-                                    silent_bak = proj_dir / "elevenlabs_voices" / f"scene_{sc_id}_raw_silent.mp4"
-                                    if silent_bak.exists():
-                                        try:
-                                            import shutil
-                                            shutil.copy2(out_mp4, silent_bak)
-                                        except Exception:
-                                            pass
+                            if saved_any_in_tick:
+                                assemble_project_video(project_id)
 
-                                    c3 = get_db()
-                                    c3.execute(
-                                        "UPDATE scenes SET first_frame_relpath = ?, video_clip_relpath = ?, status = 'completed', updated_at = ? WHERE id = ?",
-                                        (ff_save_rel, rel_mp4, time.time(), sc_id),
-                                    )
-                                    c3.commit()
-                                    c3.close()
-                                    mb = len(dl.body()) / (1024 * 1024)
-                                    tracker.log(f"🎉 [Cảnh #{sc_order:02d}] Đã tải xong video `{out_mp4.name}` ({mb:.2f} MB)!")
-                                    assemble_project_video(project_id)
-                                    saved_v = True
-                                    break
-                        if not saved_v:
-                            tracker.log(f"⚠️ [Cảnh #{sc_order:02d}] Hết thời gian chờ render video.")
-                        tracker.completed_steps += 1
+                        for sid, leftover_sc in list(pending_map.items()):
+                            tracker.log(f"⚠️ [Cảnh #{leftover_sc['scene_order']:02d}] Hết thời gian chờ render video trong lô song song.")
+                            tracker.completed_steps += 1
+
                         persist_rotated_cookies(context, acc["id"])
 
                 persist_rotated_cookies(context, acc["id"])
                 context.close()
 
-            assemble_project_video(project_id, tracker=tracker)
-            tracker.finish(True, "✅ Hoàn tất toàn bộ tác vụ trên Google Flow ULTRA!")
+            if _shared_tracker is None:
+                assemble_project_video(project_id, tracker=tracker)
+                tracker.finish(True, "✅ Hoàn tất toàn bộ tác vụ song song trên Google Flow ULTRA!")
         except Exception as e:
-            tracker.finish(False, f"❌ Lỗi thực thi Google Flow: {e}")
+            if _shared_tracker is None:
+                tracker.finish(False, f"❌ Lỗi thực thi Google Flow: {e}")
+            else:
+                tracker.log(f"❌ Lỗi trên tài khoản #{acc.get('id')}: {e}")
 
 
 def run_quick_playground_worker(user_id: int, creation_id: int) -> None:
