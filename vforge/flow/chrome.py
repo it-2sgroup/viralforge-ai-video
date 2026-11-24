@@ -275,6 +275,8 @@ def _run_interactive_login_window(
         if browser and browser.contexts:
             context = browser.contexts[0]
             redirected_to_signin = False
+            # Wait 6 seconds initially so Google Flow's SPA finishes checking auth & redirecting expired sessions to `/about`
+            time.sleep(6.0)
             t0 = time.time()
 
             while time.time() - t0 < wait_login_sec:
@@ -291,32 +293,46 @@ def _run_interactive_login_window(
                     cur_url = ""
 
                 # If expired session dumped user onto marketing `/about` page, jump straight to Google Sign-In once!
-                if not redirected_to_signin and "flow.google.com/about" in cur_url:
+                if not redirected_to_signin and "/about" in cur_url:
                     redirected_to_signin = True
                     try:
                         page.goto(signin_url, wait_until="domcontentloaded", timeout=30000)
+                        time.sleep(2.0)
                         cur_url = page.url or ""
                     except Exception:
                         pass
+                    continue
 
                 if (
                     ("flow.google.com" in cur_url or "labs.google/fx" in cur_url)
                     and "/about" not in cur_url
                     and "accounts.google.com" not in cur_url
                 ):
-                    page.wait_for_timeout(4000)
-                    alive = True
+                    # Wait 5.5s and RE-VERIFY URL so a transient pre-redirect URL never triggers a false positive!
+                    time.sleep(5.5)
+                    if proc.poll() is not None:
+                        break
                     try:
-                        title = page.title()
+                        cur_url = page.url or ""
                     except Exception:
-                        pass
-                    saved_count = persist_rotated_cookies(context, acc_id)
-                    try:
-                        cks = context.cookies()
-                        has_psidts = any("PSIDTS" in (c.get("name") or "") for c in cks)
-                    except Exception:
-                        pass
-                    break
+                        cur_url = ""
+                    if (
+                        ("flow.google.com" in cur_url or "labs.google/fx" in cur_url)
+                        and "/about" not in cur_url
+                        and "accounts.google.com" not in cur_url
+                    ):
+                        alive = True
+                        try:
+                            title = page.title()
+                        except Exception:
+                            pass
+                        saved_count = persist_rotated_cookies(context, acc_id)
+                        try:
+                            cks = context.cookies()
+                            has_psidts = any("PSIDTS" in (c.get("name") or "") for c in cks)
+                        except Exception:
+                            pass
+                        break
 
                 time.sleep(1.5)
 
