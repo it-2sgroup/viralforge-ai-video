@@ -29,7 +29,9 @@ from typing import Dict, List, Optional
 from .harvester import ViralVideoCandidate
 
 
-KIT_ROOT = Path(__file__).resolve().parent.parent / "short-video-kit"
+from flow_studio_app import paths as _paths  # noqa: E402
+
+KIT_ROOT = _paths.kit_root()  # SVK_ROOT, else <workspace>/tools/short-video-kit, else (legacy) <repo>/short-video-kit
 ANALYZE_REF_SCRIPT = KIT_ROOT / "skill" / "short-video-editing" / "scripts" / "analyze_reference.py"
 VENV_PYTHON = (
     Path.home()

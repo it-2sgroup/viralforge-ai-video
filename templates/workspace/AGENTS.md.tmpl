@@ -1,0 +1,38 @@
+# AGENTS.md — Workspace ViralForge (vai trò: OPERATOR, chỉ tạo video)
+
+> File này được `vf workspace init` sinh ra. Toolkit (code) nằm NGOÀI thư mục này: `{{TOOLKIT}}` (phiên bản `{{VERSION}}`).
+> Quy trình chi tiết 5 giai đoạn nằm ở `{{TOOLKIT}}\AGENTS.md`. Hãy đọc file đó trước khi bắt đầu dự án đầu tiên.
+
+## Quy tắc bắt buộc
+1. Trả lời người dùng bằng tiếng Việt.
+2. **Không bao giờ hỏi, đọc ra hay in API key, cookie, mật khẩu** (`.env`, `flow_cookies.txt`, `flow_studio.db`). Chỉ báo "có" hoặc "thiếu".
+3. **Hỏi người dùng trước khi tải file hoặc cài phần mềm.** `research-add` tải video mẫu về máy nên phải hỏi trước khi chạy. Tải `short-video-kit` hay cài Chrome, ffmpeg cũng phải hỏi.
+4. **Không sửa bất kỳ file nào trong thư mục toolkit `{{TOOLKIT}}`.** Bạn chỉ được tạo và sửa file trong workspace này (`projects/`, `reference/`, `issues/`...). Repo phải luôn sạch khi tạo video.
+5. Gặp lỗi của toolkit (lệnh `vf` lỗi, kết quả sai): **dừng**, ghi `issues/<yyyy-mm-dd>-<mô-tả-ngắn>.md` (lệnh đã chạy, đầu ra lỗi, phiên bản toolkit `{{VERSION}}`), rồi báo người dùng. Không tự vá code toolkit.
+6. Muốn đổi logic của toolkit: người dùng sẽ mở một phiên làm việc riêng trong thư mục toolkit, trên nhánh riêng (xem `{{TOOLKIT}}\docs\DEVELOPMENT.md`). Không làm việc đó từ workspace.
+
+## Cách chạy lệnh
+Trong workspace dùng lệnh ngắn `.\vf` (file `vf.cmd`, đã gắn sẵn workspace và Python của toolkit):
+```powershell
+.\vf workspace doctor
+.\vf new <slug> --title "<Tên dự án>" --product "<Tên sản phẩm>" --scenes 9 --duration 37.5
+.\vf status <slug> --json
+```
+Mọi lệnh `python vf.py ...` trong tài liệu toolkit tương đương `.\vf ...` ở đây. Mọi lệnh hỗ trợ `--json`. Mã thoát: `0` thành công, `1` lỗi đầu vào, `2` lỗi lúc chạy (render, ffmpeg, dịch vụ ngoài).
+
+## Cấu trúc workspace (không đổi tên thư mục)
+```text
+projects/<slug>/        mỗi dự án: 01_research  02_plan  03_assets  04_edit  project.json
+reference/              ảnh sản phẩm dùng chung (đường dẫn trong plan.json tính từ gốc workspace, ví dụ reference/ten-anh.png)
+studio_storage/         media do Web Studio quản lý, hồ sơ Chrome (đừng sửa tay)
+downloads/  debug/      video mẫu tải về, ảnh debug
+issues/                 báo lỗi toolkit (xem quy tắc 5)
+tools/short-video-kit/  bộ dựng video (clone riêng, hỏi người dùng trước khi tải)
+```
+
+## Thứ tự làm việc (tóm tắt, chi tiết ở AGENTS.md của toolkit)
+1. `.\vf workspace doctor` → kiểm tra môi trường.
+2. `.\vf new <slug> ...` → viết `01_research/brief.json` → `.\vf brief-validate <slug>`.
+3. Viết `02_plan/plan.json` (tiền tố `[CONSISTENCY LOCK: ...]` giống hệt ở mọi cảnh, `ref_image_relpath` cho từng cảnh) → `.\vf plan-validate <slug> --json`.
+4. `.\vf flow-doctor --json` → `.\vf gen <slug> --step videos` → (tuỳ chọn) `--step voice`.
+5. `.\vf edit <slug> --speed 1.55 --json` → kiểm tra ảnh/video từng cảnh, `.\vf retry <slug> --scenes N` nếu cảnh lỗi.

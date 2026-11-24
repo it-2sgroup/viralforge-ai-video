@@ -28,6 +28,8 @@ from typing import Dict, List, Optional, Tuple
 
 import requests
 
+from flow_studio_app import paths as _paths
+
 
 FLOW_BASE_URL = "https://flow.google.com/u/0/project/YOUR_PROJECT_ID"
 FLOW_ROOT_URL = "https://flow.google.com"
@@ -480,7 +482,7 @@ def _configure_flow_video_settings(page, use_frames_mode: bool = True) -> None:
         x1_btn.first.click()
         page.wait_for_timeout(400)
 
-    page.screenshot(path="debug/work_saiza_max_kleen_30s/flow_configured_9_16_x1.png")
+    page.screenshot(path=_paths.debug_path("flow_configured_9_16_x1.png"))
     page.keyboard.press("Escape")
     page.wait_for_timeout(800)
 
@@ -586,7 +588,7 @@ def test_attach_flow_image() -> None:
         _configure_flow_video_settings(page, use_frames_mode=False)
         ok = _attach_reference_image_if_present(page, img_p)
         print("Test attach result:", ok)
-        page.screenshot(path="debug/studio_storage/debug_attach_fixed.png")
+        page.screenshot(path=_paths.debug_path("debug_attach_fixed.png"))
         b.close()
 
 
@@ -735,7 +737,7 @@ def inspect_flow_ui(cookie_path: Path) -> dict:
             if vid_tab.count() > 0:
                 vid_tab.first.click()
                 page.wait_for_timeout(1200)
-            page.screenshot(path="debug/work_saiza_max_kleen_30s/flow_video_settings.png")
+            page.screenshot(path=_paths.debug_path("flow_video_settings.png"))
             out["video_settings_menu"] = page.evaluate("""() =>
                 Array.from(document.querySelectorAll('.cdk-overlay-container button, .cdk-overlay-container [role=menuitem], .cdk-overlay-container [role=option], .cdk-overlay-container [role=tab], .cdk-overlay-container mat-button-toggle')).map(el => ({
                     tag: el.tagName,
@@ -751,7 +753,7 @@ def inspect_flow_ui(cookie_path: Path) -> dict:
         if card_btn.count() > 0:
             card_btn.click(force=True)
             page.wait_for_timeout(2000)
-            page.screenshot(path="debug/work_saiza_max_kleen_30s/flow_card_opened.png")
+            page.screenshot(path=_paths.debug_path("flow_card_opened.png"))
             out["opened_card"] = page.evaluate("""() => ({
                 videos: Array.from(document.querySelectorAll('video')).map(v => v.src || v.currentSrc || ''),
                 buttons: Array.from(document.querySelectorAll('button')).map(b => ({

@@ -11,10 +11,13 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 
-PROJECT_ROOT = Path(__file__).resolve().parent.parent
+from . import paths
+
+# Root of all runtime DATA: the workspace (outside the repo) or, in legacy mode, the repo itself. Nothing is created
+# at import time; init_db() creates the folders it needs.
+PROJECT_ROOT = paths.data_root()
 DB_PATH = PROJECT_ROOT / "flow_studio.db"
 MEDIA_STORAGE_DIR = PROJECT_ROOT / "studio_storage"
-MEDIA_STORAGE_DIR.mkdir(parents=True, exist_ok=True)
 
 
 def load_dotenv_file() -> Dict[str, str]:
@@ -60,6 +63,9 @@ def verify_password(password: str, password_hash: str, salt: str) -> bool:
 
 def init_db() -> None:
     """Create tables and seed default multi-user accounts + existing projects."""
+    paths.require_workspace()
+    MEDIA_STORAGE_DIR.mkdir(parents=True, exist_ok=True)
+    DB_PATH.parent.mkdir(parents=True, exist_ok=True)
     conn = get_db()
     cur = conn.cursor()
 

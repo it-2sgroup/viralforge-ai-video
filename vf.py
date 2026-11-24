@@ -38,6 +38,10 @@ Commands (All non-interactive, support `--json`, clear exit codes):
 """
 from __future__ import annotations
 
+import sys
+
+sys.dont_write_bytecode = True  # until vf_boot has pointed the bytecode cache at the workspace
+
 import argparse
 import json
 import os
@@ -45,19 +49,23 @@ import re
 import shutil
 import sqlite3
 import subprocess
-import sys
 import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-PROJECT_ROOT = Path(__file__).resolve().parent
-sys.path.insert(0, str(PROJECT_ROOT))
+TOOLKIT_ROOT = Path(__file__).resolve().parent  # the code (this repository); data lives in the workspace
+sys.path.insert(0, str(TOOLKIT_ROOT))
+
+import vf_boot  # noqa: E402
+
+vf_boot.configure(sys.argv)  # honours --workspace / VF_WORKSPACE, keeps bytecode out of the repo
 
 from flow_studio_app.console import ensure_utf8_streams  # noqa: E402
 
 ensure_utf8_streams()
 
-from flow_studio_app.database import get_db, init_db, load_dotenv_file
+from flow_studio_app import paths as vf_paths  # noqa: E402
+from flow_studio_app.database import PROJECT_ROOT, get_db, init_db, load_dotenv_file  # noqa: E402
 from flow_studio_app.batch_runner import run_batch
 from flow_studio_app.flow_worker import (
     CHROME_PROFILE_DIR,
@@ -76,8 +84,7 @@ from viral_cloner.deconstructor import KIT_ROOT, deconstruct_single_video, get_p
 from viral_cloner.flow_generator import parse_cookies_any_format
 from viral_cloner.harvester import collect_videos_from_inputs
 
-PROJECTS_DIR = PROJECT_ROOT / "projects"
-PROJECTS_DIR.mkdir(parents=True, exist_ok=True)
+PROJECTS_DIR = PROJECT_ROOT / "projects"  # created on demand by `new`
 
 VEO_FORBIDDEN_WORDS = {"stroke": "pass", "strokes": "passes"}
 
@@ -116,10 +123,62 @@ def normalize_slug(raw: str) -> str:
 
 
 def get_project_dir(slug: str) -> Path:
+    try:
+        vf_paths.require_workspace()
+    except vf_paths.WorkspaceError as exc:
+        raise InputError(str(exc)) from exc
     s = (slug or "").strip()
     if not s or ".." in s or any(ch in s for ch in "/\\:"):
         raise InputError(f"Tên dự án không hợp lệ: `{slug}` (chỉ dùng chữ, số, '-' và '_').")
     return PROJECTS_DIR / s
+
+
+def toolkit_guard(args: argparse.Namespace, command: str) -> Optional[int]:
+    """Operating commands refuse to run while tracked toolkit files are modified (an agent must not change logic while
+    making videos). `--allow-dirty` or VF_DEV=1 lifts it for developers."""
+    if getattr(args, "allow_dirty", False) or vf_paths.dev_mode():
+        return None
+    state = vf_paths.toolkit_state()
+    if state["clean"] is False:
+        emit_output(
+            {
+                "ok": False,
+                "command": command,
+                "summary": "Toolkit (repo) đang có file bị sửa nên lệnh vận hành bị chặn để tránh đổi logic khi tạo video. "
+                           "Hoàn tác thay đổi, hoặc (cho dev) dùng --allow-dirty / VF_DEV=1.",
+                "dirty_files": state["dirty_files"][:10],
+            },
+            as_json=getattr(args, "json", False),
+        )
+        return EXIT_INPUT
+    return None
+
+
+def cmd_workspace(args: argparse.Namespace) -> int:
+    from flow_studio_app import workspace as ws
+
+    as_json = getattr(args, "json", False)
+    if args.ws_cmd == "init":
+        info = ws.init_workspace(args.path, set_default=args.set_default)
+        emit_output({"ok": True, "command": "workspace init", "summary": f"Đã khởi tạo workspace tại `{info['workspace']}`", **info}, as_json=as_json)
+        return EXIT_OK
+    if args.ws_cmd == "doctor":
+        info = ws.doctor()
+        code = info.pop("exit_code")
+        emit_output({"command": "workspace doctor", "summary": "Workspace hợp lệ." if info["ok"] else "Workspace có vấn đề cần xử lý.", **info}, as_json=as_json)
+        return code
+    if args.ws_cmd == "migrate":
+        dest = args.to or str(vf_paths.data_root())
+        info = ws.migrate(args.src, dest, dry_run=args.dry_run, merge=args.merge,
+                          include_chrome_profile=args.include_chrome_profile, sha256=args.sha256)
+        ok = bool(info.get("ok"))
+        verb = "(dry-run) sẽ sao chép" if args.dry_run else "đã sao chép"
+        emit_output(
+            {"command": "workspace migrate", "summary": f"Migrate {verb} {info['totals']['files']} file ({info['totals']['bytes'] // (1024 * 1024)} MB) sang `{info['dest']}`.", **info},
+            as_json=as_json,
+        )
+        return EXIT_OK if ok else EXIT_INPUT
+    return EXIT_INPUT
 
 
 # ==============================================================================
@@ -708,6 +767,9 @@ def _sync_storage_to_project_folder(slug: str, pid: int) -> None:
 
 
 def cmd_gen(args: argparse.Namespace) -> int:
+    blocked = toolkit_guard(args, "gen")
+    if blocked is not None:
+        return blocked
     load_dotenv_file()
     init_db()
     slug = args.slug.strip().lower()
@@ -825,6 +887,9 @@ def _missing_scene_orders(pid: int, orders: list[int], step: str) -> list[int]:
 
 
 def cmd_edit(args: argparse.Namespace) -> int:
+    blocked = toolkit_guard(args, "edit")
+    if blocked is not None:
+        return blocked
     load_dotenv_file()
     init_db()
     slug = args.slug.strip().lower()
@@ -867,6 +932,9 @@ def cmd_retry(args: argparse.Namespace) -> int:
     wiping the old cached clip/first-frame/silent-backup, regenerating on Google Flow
     with force_regenerate=True, re-muxing the existing fitted ElevenLabs v3 voiceover,
     and re-assembling the 1.55x master video."""
+    blocked = toolkit_guard(args, "retry")
+    if blocked is not None:
+        return blocked
     load_dotenv_file()
     init_db()
     slug = args.slug.strip().lower()
@@ -1108,6 +1176,9 @@ def _last_json(text: str) -> dict:
 
 
 def cmd_batch(args: argparse.Namespace) -> int:
+    blocked = toolkit_guard(args, "batch")
+    if blocked is not None:
+        return blocked
     load_dotenv_file()
     init_db()
     slugs = [s.strip().lower() for s in args.slugs if s.strip()]
@@ -1132,12 +1203,14 @@ def cmd_batch(args: argparse.Namespace) -> int:
         return 0
 
     env = {**os.environ, "PYTHONIOENCODING": "utf-8"}
+    if vf_paths.get_resolution().mode == "workspace":
+        env[vf_paths.ENV_WORKSPACE] = str(PROJECT_ROOT)  # children must use the same workspace
 
     def runner(slug: str, acc_id: int) -> dict:
         t0 = time.time()
         print(f"▶️  [batch] `{slug}` bắt đầu trên tài khoản #{acc_id}", flush=True)
         gen = subprocess.run(
-            [sys.executable, str(PROJECT_ROOT / "vf.py"), "gen", slug, "--step", args.step, "--account", str(acc_id),
+            [sys.executable, str(TOOLKIT_ROOT / "vf.py"), "gen", slug, "--step", args.step, "--account", str(acc_id),
              "--batch-size", str(args.batch_size), "--json"],
             capture_output=True, text=True, encoding="utf-8", errors="replace", cwd=str(PROJECT_ROOT), env=env,
         )
@@ -1145,7 +1218,7 @@ def cmd_batch(args: argparse.Namespace) -> int:
         res: dict = {"ok": gen.returncode == 0, "summary": info.get("summary", ""), "missing_scenes": info.get("missing_scenes", [])}
         if res["ok"] and args.step == "videos" and not args.no_edit:
             ed = subprocess.run(
-                [sys.executable, str(PROJECT_ROOT / "vf.py"), "edit", slug, "--speed", str(args.speed), "--json"],
+                [sys.executable, str(TOOLKIT_ROOT / "vf.py"), "edit", slug, "--speed", str(args.speed), "--json"],
                 capture_output=True, text=True, encoding="utf-8", errors="replace", cwd=str(PROJECT_ROOT), env=env,
             )
             res["ok"] = ed.returncode == 0
@@ -1172,6 +1245,7 @@ def cmd_batch(args: argparse.Namespace) -> int:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="vf — Unified Agent-Driven CLI for ViralForge AI Video")
+    parser.add_argument("--workspace", type=str, default=None, help="Workspace folder (outside the repo) that holds all data; default: $VF_WORKSPACE, or a workspace.json found upwards from the current folder")
     sub = parser.add_subparsers(dest="cmd", required=True)
 
     p_new = sub.add_parser("new", help="Create a new standardized project folder under projects/<slug>/")
@@ -1227,11 +1301,13 @@ def main() -> None:
     p_gen.add_argument("--parallel-window", type=int, default=5, help="Số cảnh gửi tạo song song cùng lúc trên Google Flow trong 1 đợt (mặc định: 5, đặt 1 nếu muốn tuần tự)")
     p_gen.add_argument("--no-parallel-accounts", action="store_true", help="Tắt tự động chia cảnh của 1 dự án qua nhiều tài khoản Flow song song")
     p_gen.add_argument("--account", type=int, default=None, help="Render with this Flow account (own Chrome profile); default: default account")
+    p_gen.add_argument("--allow-dirty", action="store_true", help="Developers only: run even if tracked toolkit files are modified")
     p_gen.add_argument("--json", action="store_true")
 
     p_ed = sub.add_parser("edit", help="Assemble 1.55x voiced master video & export short-video-kit project")
     p_ed.add_argument("slug", type=str)
     p_ed.add_argument("--speed", type=float, default=1.55)
+    p_ed.add_argument("--allow-dirty", action="store_true", help="Developers only: run even if tracked toolkit files are modified")
     p_ed.add_argument("--json", action="store_true")
 
     p_rt = sub.add_parser("retry", help="Force-regenerate specific scene(s) with updated product reference image & prompt, then re-mux voice & master video")
@@ -1243,6 +1319,7 @@ def main() -> None:
     p_rt.add_argument("--speed", type=float, default=1.55)
     p_rt.add_argument("--parallel-window", type=int, default=5, help="Số cảnh retry gửi song song cùng lúc trên Google Flow (mặc định: 5)")
     p_rt.add_argument("--account", type=int, default=None, help="Render with this Flow account (default: default account)")
+    p_rt.add_argument("--allow-dirty", action="store_true", help="Developers only: run even if tracked toolkit files are modified")
     p_rt.add_argument("--json", action="store_true")
 
     p_fa = sub.add_parser("flow-accounts", help="List / add Google Flow accounts (each gets its own persistent Chrome profile)")
@@ -1260,18 +1337,36 @@ def main() -> None:
     p_ba.add_argument("--no-edit", action="store_true", help="Skip `vf.py edit` (master video) after rendering")
     p_ba.add_argument("--speed", type=float, default=1.55)
     p_ba.add_argument("--dry-run", action="store_true", help="Only print which accounts/projects would run")
+    p_ba.add_argument("--allow-dirty", action="store_true", help="Developers only: run even if tracked toolkit files are modified")
     p_ba.add_argument("--json", action="store_true")
+
+    p_ws = sub.add_parser("workspace", help="Create / inspect / migrate the workspace folder that holds all data (outside the repo)")
+    ws_sub = p_ws.add_subparsers(dest="ws_cmd", required=True)
+    w_init = ws_sub.add_parser("init", help="Create a workspace folder with AGENTS.md, .env, vf.cmd, ...")
+    w_init.add_argument("path", type=str)
+    w_init.add_argument("--set-default", action="store_true", help="Also remember it in ~/.viralforge/workspace")
+    w_init.add_argument("--json", action="store_true")
+    w_doc = ws_sub.add_parser("doctor", help="Check workspace, toolkit cleanliness, ffmpeg, Chrome, .env (never prints secret values)")
+    w_doc.add_argument("--json", action="store_true")
+    w_mig = ws_sub.add_parser("migrate", help="COPY data of an old in-repo layout into the workspace (source is never modified)")
+    w_mig.add_argument("--from", dest="src", type=str, required=True, help="Old repo folder that still holds projects/, flow_studio.db, ...")
+    w_mig.add_argument("--to", type=str, default=None, help="Destination workspace (default: the active workspace)")
+    w_mig.add_argument("--dry-run", action="store_true")
+    w_mig.add_argument("--merge", action="store_true", help="Only add files that do not exist yet in the destination")
+    w_mig.add_argument("--include-chrome-profile", action="store_true", help="Also copy studio_storage/chrome_flow_profile* (logins may not survive a copy)")
+    w_mig.add_argument("--sha256", action="store_true", help="Verify every copied tree with SHA-256 (slower)")
+    w_mig.add_argument("--json", action="store_true")
 
     args = parser.parse_args()
     handlers = {
         "new": cmd_new, "status": cmd_status, "flow-doctor": cmd_flow_doctor, "flow-login": cmd_flow_login,
         "flow-rotate": cmd_flow_rotate, "research-add": cmd_research_add, "brief-validate": cmd_brief_validate,
         "plan-validate": cmd_plan_validate, "gen": cmd_gen, "edit": cmd_edit, "retry": cmd_retry,
-        "flow-accounts": cmd_flow_accounts, "batch": cmd_batch,
+        "flow-accounts": cmd_flow_accounts, "batch": cmd_batch, "workspace": cmd_workspace,
     }
     try:
         code = handlers[args.cmd](args)
-    except InputError as exc:
+    except (InputError, vf_paths.WorkspaceError) as exc:
         emit_output({"ok": False, "command": args.cmd, "summary": str(exc)}, as_json=getattr(args, "json", False))
         code = EXIT_INPUT
     sys.exit(code)

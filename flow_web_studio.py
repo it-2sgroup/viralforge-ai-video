@@ -2,10 +2,23 @@
 """Launcher for FLOW ULTRA STUDIO v2.0 (FastAPI + SQLite Multi-User AI Video Platform)."""
 from __future__ import annotations
 
+import sys
+
+sys.dont_write_bytecode = True  # until vf_boot has pointed the bytecode cache at the workspace
+
 import argparse
-import uvicorn
-from flow_studio_app.console import ensure_utf8_streams
-from flow_studio_app.database import init_db
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import vf_boot  # noqa: E402
+
+vf_boot.configure(sys.argv)  # honours --workspace / VF_WORKSPACE
+
+import uvicorn  # noqa: E402
+
+from flow_studio_app.console import ensure_utf8_streams  # noqa: E402
+from flow_studio_app.database import init_db  # noqa: E402
 
 ensure_utf8_streams()
 
@@ -14,6 +27,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="Khởi chạy FLOW ULTRA STUDIO v2.0 (FastAPI + SQLite Multi-User).")
     parser.add_argument("--host", type=str, default="127.0.0.1", help="Host address (default: 127.0.0.1)")
     parser.add_argument("--port", type=int, default=8765, help="Port number (default: 8765)")
+    parser.add_argument("--workspace", type=str, default=None, help="Workspace folder holding all data (default: $VF_WORKSPACE or workspace.json found upwards)")
     args = parser.parse_args()
 
     init_db()
