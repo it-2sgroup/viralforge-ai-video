@@ -242,6 +242,7 @@
     "exit": 0,
     "json": {
       "brief_json": "<ROOT>/projects/fixture-demo/01_research/brief.json",
+      "campaign": null,
       "command": "new",
       "next_step": "Chạy `python vf.py research-add fixture-demo --urls <link_tiktok>` hoặc biên tập `projects/fixture-demo/01_research/brief.json`",
       "ok": true,
@@ -253,6 +254,7 @@
     "exit": 0,
     "json": {
       "brief_json": "<ROOT>/projects/bad-brief/01_research/brief.json",
+      "campaign": null,
       "command": "new",
       "next_step": "Chạy `python vf.py research-add bad-brief --urls <link_tiktok>` hoặc biên tập `projects/bad-brief/01_research/brief.json`",
       "ok": true,
@@ -264,6 +266,7 @@
     "exit": 0,
     "json": {
       "brief_json": "<ROOT>/projects/bad-plan/01_research/brief.json",
+      "campaign": null,
       "command": "new",
       "next_step": "Chạy `python vf.py research-add bad-plan --urls <link_tiktok>` hoặc biên tập `projects/bad-plan/01_research/brief.json`",
       "ok": true,
@@ -382,6 +385,7 @@
   "status_after_new": {
     "exit": 0,
     "json": {
+      "campaign": null,
       "command": "status",
       "next_action": "Viết `projects/fixture-demo/02_plan/plan.json` từ `brief.json` & keyframes, sau đó chạy `python vf.py plan-validate fixture-demo --sync-db`",
       "ok": true,
@@ -410,6 +414,11 @@
   "status_after_plan": {
     "exit": 0,
     "json": {
+      "campaign": {
+        "id": 1,
+        "slug": "fixture-demo",
+        "title": "Fixture Demo"
+      },
       "command": "status",
       "next_action": "Kiểm tra cookie (`python vf.py flow-doctor`), sau đó chạy `python vf.py gen fixture-demo --step videos`",
       "ok": true,

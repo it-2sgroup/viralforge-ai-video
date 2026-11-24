@@ -10,6 +10,7 @@ import time
 from pathlib import Path
 
 from vforge.cli import common as C
+from vforge.core import campaigns as campaign_helpers
 
 
 VEO_UNSAFE_WORD_MAP = {
@@ -78,9 +79,10 @@ def export_project_to_plan_json(project_id: int, out_json_path: Path) -> dict:
     return plan
 
 
-def import_plan_json_to_db(plan_json_path: Path) -> int:
-    """Import or update a project and all its scenes in flow_studio.db from a project_plan.json file
-    authored or edited by an AI Agent (Claude / Antigravity)."""
+def import_plan_json_to_db(plan_json_path: Path, campaign_id: int = 0) -> int:
+    """Import or update a project (= one final video) and all its scenes in flow_studio.db from a project_plan.json
+    file authored or edited by an AI Agent (Claude / Antigravity). `campaign_id` > 0 puts the video in that campaign
+    (default: a new one-video campaign is made automatically by the DB)."""
     data = json.loads(plan_json_path.read_text(encoding="utf-8"))
     now = time.time()
     conn = C.get_db()
@@ -109,15 +111,19 @@ def import_plan_json_to_db(plan_json_path: Path) -> int:
                WHERE id = ?""",
             (title, genre, ar, total_dur, spd, topic, ref_url, bible_json, refs_json, now, pid),
         )
+        if campaign_id > 0:
+            campaign_helpers.link_project(conn, pid, campaign_id)
     else:
         cur.execute(
             """INSERT INTO projects
-               (user_id, title, video_genre, aspect_ratio, target_duration, topic_or_product,
+               (user_id, campaign_id, title, video_genre, aspect_ratio, target_duration, topic_or_product,
                 style_bible_json, reference_assets_json, merged_video_relpath, speed_multiplier, ref_video_url, created_at, updated_at)
-               VALUES (1, ?, ?, ?, ?, ?, ?, ?, '', ?, ?, ?, ?)""",
-            (title, genre, ar, total_dur, topic, bible_json, refs_json, spd, ref_url, now, now),
+               VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, '', ?, ?, ?, ?)""",
+            (campaign_id if campaign_id > 0 else None, title, genre, ar, total_dur, topic, bible_json, refs_json, spd, ref_url, now, now),
         )
         pid = cur.lastrowid
+        if campaign_id > 0:
+            conn.execute("UPDATE campaigns SET updated_at = ? WHERE id = ?", (now, campaign_id))
 
     # Sync scenes
     default_refs = data.get("reference_assets") or []
@@ -192,6 +198,7 @@ def import_plan_json_to_db(plan_json_path: Path) -> int:
                 ),
             )
 
+    campaign_helpers.backfill_slugs(conn)  # a one-video campaign made by the DB trigger gets its slug now
     conn.commit()
     conn.close()
     return pid

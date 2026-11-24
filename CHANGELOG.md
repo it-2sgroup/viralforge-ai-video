@@ -4,6 +4,17 @@
 **Hợp đồng công khai** của toolkit gồm: tên lệnh và cờ CLI, endpoint và model của Web Studio, `schemas/*.json`, `layout_version` của workspace.
 Đổi hợp đồng bắt buộc tăng `VERSION`, thêm mục ở đây, rồi chạy `python tests/contract/update_fingerprint.py`.
 
+## [1.2.0] - 2026-11-24
+
+Đợt 2: lệnh `vf` biết về chiến dịch. Mỗi `projects/<slug>/` vẫn là MỘT video final; chiến dịch gom nhiều video và hiện ở tầng đầu của Web Studio.
+
+### Thay đổi hợp đồng
+- **Mới:** `vf campaign new|list|show|add` (chiến dịch lưu trong DB, gọi bằng slug hoặc id); `vf new --campaign <chiến dịch>`; `vf batch --campaign <chiến dịch> [--include-done]` (`batch` không còn bắt buộc nêu slug nếu có `--campaign`; video tạo từ Web Studio không có thư mục cục bộ được liệt kê ở `skipped_web_only_video_ids`).
+- **Mới:** `project.json` có khóa tuỳ chọn `campaign` (slug); liên kết được ghi vào DB ở lần `plan-validate` đồng bộ đầu tiên. `vf status` trả thêm `campaign`.
+- **Mới:** cột `campaigns.slug`; chiến dịch tạo tự động (video không chỉ định chiến dịch) và chiến dịch cũ được gán slug từ tên. Chuyển video sang chiến dịch khác tự xoá chiến dịch tự động bị trống (không ghi chú, cùng tên với video).
+- **Mới:** các phản hồi `/api/campaigns*` có thêm `slug`.
+- **Tương thích:** lệnh và cờ cũ không đổi; video tạo bằng `vf` trước đây đã có chiến dịch 1 video từ 1.1.0.
+
 ## [1.1.0] - 2026-11-24
 
 Web Studio có thêm tầng **chiến dịch** phía trên video: chiến dịch → video final → pipeline của từng video.

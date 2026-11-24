@@ -116,13 +116,17 @@ def cmd_plan_validate(args: argparse.Namespace) -> int:
         from vforge.cli.commands.plan_io import import_plan_json_to_db
         manifest_path = pdir / "project.json"
         existing_pid = 0
+        campaign_id = 0
         if manifest_path.exists():
             m = C.read_json(manifest_path)
             existing_pid = int(m.get("db_project_id") or 0)
+            campaign_id = C.manifest_campaign_id(m)
+            if m.get("campaign") and not campaign_id:
+                warnings.append(f"Chiến dịch `{m['campaign']}` trong project.json không tồn tại; video được tạo trong một chiến dịch riêng. Tạo bằng `vf campaign new` rồi `vf campaign add`.")
         if existing_pid > 0 and not int(data.get("project_id") or 0):
             data["project_id"] = existing_pid
             plan_path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
-        db_pid = import_plan_json_to_db(plan_path)
+        db_pid = import_plan_json_to_db(plan_path, campaign_id)
         if int(data.get("project_id") or 0) != db_pid:
             data["project_id"] = db_pid
             plan_path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")

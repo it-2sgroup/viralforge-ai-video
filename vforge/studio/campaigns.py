@@ -143,6 +143,7 @@ def _campaign_row_to_dict(row) -> dict:
         "id": row["id"],
         "user_id": row["user_id"],
         "title": row["title"],
+        "slug": row["slug"],
         "topic_or_product": row["topic_or_product"],
         "notes": row["notes"],
         "author_name": row["author_name"],

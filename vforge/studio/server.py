@@ -38,6 +38,7 @@ from vforge.flow.worker import (
     run_quick_playground_worker,
     start_cookie_keepalive_daemon,
 )
+from vforge.core import campaigns as campaign_helpers
 from vforge.studio import campaigns as campaign_store
 from vforge.studio.genre_templates import VIDEO_GENRES, build_default_style_bible, build_dynamic_scenes
 from vforge.flow.common import parse_cookies_any_format
@@ -774,6 +775,7 @@ def api_create_project(req: CreateProjectReq, user: dict = Depends(get_current_u
         )
     if req.campaign_id is not None:
         cur.execute("UPDATE campaigns SET updated_at = ? WHERE id = ?", (now, req.campaign_id))
+    campaign_helpers.backfill_slugs(conn)  # the automatic one-video campaign (campaign_id=None) gets its slug now
     conn.commit()
     conn.close()
     return {"ok": True, "project_id": proj_id}
@@ -872,17 +874,19 @@ def api_update_project(project_id: int, req: UpdateProjectReq, user: dict = Depe
     spd = float(req.speed_multiplier) if req.speed_multiplier is not None else float(p_dict.get("speed_multiplier") or 1.55)
     topic = req.topic_or_product.strip() if req.topic_or_product is not None else proj["topic_or_product"]
     bible_str = json.dumps(req.style_bible, ensure_ascii=False) if req.style_bible is not None else proj["style_bible_json"]
-    campaign_id = proj["campaign_id"]
-    if req.campaign_id is not None and req.campaign_id != campaign_id:  # move the video to another campaign
+    move_to = None
+    if req.campaign_id is not None and req.campaign_id != proj["campaign_id"]:  # move the video to another campaign
         conn.close()
         _require_campaign_write(req.campaign_id, user)
         conn = get_db()
-        campaign_id = req.campaign_id
+        move_to = req.campaign_id
 
     conn.execute(
-        "UPDATE projects SET title = ?, aspect_ratio = ?, speed_multiplier = ?, topic_or_product = ?, style_bible_json = ?, campaign_id = ?, updated_at = ? WHERE id = ?",
-        (title, ar, spd, topic, bible_str, campaign_id, time.time(), project_id),
+        "UPDATE projects SET title = ?, aspect_ratio = ?, speed_multiplier = ?, topic_or_product = ?, style_bible_json = ?, updated_at = ? WHERE id = ?",
+        (title, ar, spd, topic, bible_str, time.time(), project_id),
     )
+    if move_to is not None:
+        campaign_helpers.link_project(conn, project_id, move_to)  # also drops the emptied automatic campaign it left
     conn.commit()
     conn.close()
     return {"ok": True}
@@ -928,15 +932,11 @@ def api_create_campaign(req: CreateCampaignReq, user: dict = Depends(get_current
     title = req.title.strip() or req.topic_or_product.strip()
     if not title:
         raise HTTPException(status_code=400, detail="Vui lòng nhập tên chiến dịch.")
-    now = time.time()
     conn = get_db()
     try:
-        cur = conn.execute(
-            "INSERT INTO campaigns (user_id, title, topic_or_product, notes, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)",
-            (user["id"], title, req.topic_or_product.strip(), req.notes.strip(), now, now),
-        )
+        cid = campaign_helpers.create(conn, user["id"], title, req.topic_or_product.strip(), req.notes.strip())
         conn.commit()
-        return {"ok": True, "campaign_id": cur.lastrowid}
+        return {"ok": True, "campaign_id": cid}
     finally:
         conn.close()
 

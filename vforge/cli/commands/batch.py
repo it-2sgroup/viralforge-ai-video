@@ -30,6 +30,19 @@ def cmd_batch(args: argparse.Namespace) -> int:
     C.load_dotenv_file()
     C.init_db()
     slugs = [s.strip().lower() for s in args.slugs if s.strip()]
+    skipped_web_only: list = []
+    if getattr(args, "campaign", ""):
+        from vforge.cli.commands.campaign import _require_campaign, campaign_video_slugs
+
+        conn = C.get_db()
+        try:
+            row = _require_campaign(conn, args.campaign)
+            camp_slugs, skipped_web_only = campaign_video_slugs(conn, row["id"], include_done=bool(args.include_done))
+        finally:
+            conn.close()
+        slugs += [s for s in camp_slugs if s not in slugs]
+    if not slugs:
+        raise C.InputError("Không có video nào để chạy: nêu tên dự án, hoặc dùng `--campaign <chiến dịch>` (video đã xong bị bỏ qua, thêm `--include-done` để chạy lại).")
     missing_plans = [s for s in slugs if not (C.get_project_dir(s) / "02_plan" / "plan.json").exists()]
     if missing_plans:
         C.emit_output({"ok": False, "command": "batch", "summary": f"Thiếu `02_plan/plan.json` cho: {missing_plans}"}, as_json=args.json)
@@ -47,7 +60,7 @@ def cmd_batch(args: argparse.Namespace) -> int:
 
     if args.dry_run:
         plan = {str(a): slugs[i::len(accounts)] for i, a in enumerate(accounts)}
-        C.emit_output({"ok": True, "command": "batch", "summary": f"{len(slugs)} dự án trên {len(accounts)} tài khoản (dry-run).", "initial_assignment": plan}, as_json=args.json)
+        C.emit_output({"ok": True, "command": "batch", "summary": f"{len(slugs)} dự án trên {len(accounts)} tài khoản (dry-run).", "initial_assignment": plan, "skipped_web_only_video_ids": skipped_web_only}, as_json=args.json)
         return 0
 
     env = {**os.environ, "PYTHONIOENCODING": "utf-8"}
@@ -85,6 +98,7 @@ def cmd_batch(args: argparse.Namespace) -> int:
             "command": "batch",
             "summary": f"Xong {len(done)}/{len(slugs)} dự án trên {len(accounts)} tài khoản trong {int(time.time() - t_all)}s." + (f" Lỗi: {failed}" if failed else ""),
             "results": results,
+            "skipped_web_only_video_ids": skipped_web_only,
         },
         as_json=args.json,
     )

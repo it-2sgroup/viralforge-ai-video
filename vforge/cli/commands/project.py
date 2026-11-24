@@ -7,6 +7,7 @@ import os
 import time
 
 from vforge.cli import common as C
+from vforge.core import campaigns as campaign_helpers
 
 
 def cmd_new(args: argparse.Namespace) -> int:
@@ -16,6 +17,17 @@ def cmd_new(args: argparse.Namespace) -> int:
     if not slug:
         raise C.InputError(f"Tên dự án không hợp lệ: `{args.slug}` (chỉ dùng chữ, số, '-' và '_').")
     pdir = C.get_project_dir(slug)
+
+    campaign_slug = ""
+    if (getattr(args, "campaign", "") or "").strip():  # validate before creating anything on disk
+        conn = C.get_db()
+        try:
+            row = campaign_helpers.resolve(conn, args.campaign)
+        finally:
+            conn.close()
+        if not row:
+            raise C.InputError(f"Không tìm thấy chiến dịch `{args.campaign}`. Xem `vf campaign list`, hoặc tạo bằng `vf campaign new <slug> --title \"...\"`.")
+        campaign_slug = row["slug"]
 
     for sub in [
         "01_research/refs/keyframes",
@@ -47,6 +59,8 @@ def cmd_new(args: argparse.Namespace) -> int:
         },
         "db_project_id": 0,
     }
+    if campaign_slug:
+        manifest["campaign"] = campaign_slug  # linked in the DB by the next `plan-validate`
     if not manifest_path.exists():
         manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
 
@@ -88,8 +102,9 @@ def cmd_new(args: argparse.Namespace) -> int:
         {
             "ok": True,
             "command": "new",
-            "summary": f"Đã khởi tạo khung dự án chuẩn Agent tại `projects/{slug}/`",
+            "summary": f"Đã khởi tạo khung dự án chuẩn Agent tại `projects/{slug}/`" + (f" (video của chiến dịch `{campaign_slug}`)" if campaign_slug else ""),
             "project_dir": str(pdir),
+            "campaign": campaign_slug or None,
             "brief_json": str(brief_path),
             "next_step": f"Chạy `python vf.py research-add {slug} --urls <link_tiktok>` hoặc biên tập `projects/{slug}/01_research/brief.json`",
         },
@@ -147,11 +162,29 @@ def cmd_status(args: argparse.Namespace) -> int:
     else:
         next_action = f"Dự án đã hoàn tất 100%! File xuất: `{master_mp4}`"
 
+    campaign = None
+    conn = C.get_db()
+    try:
+        db_pid = int(manifest.get("db_project_id") or 0)
+        row = None
+        if db_pid > 0:
+            row = conn.execute(
+                "SELECT c.id, c.slug, c.title FROM projects p JOIN campaigns c ON c.id = p.campaign_id WHERE p.id = ?", (db_pid,)
+            ).fetchone()
+        if row is None and manifest.get("campaign"):
+            found = campaign_helpers.resolve(conn, manifest["campaign"])
+            row = found and {"id": found["id"], "slug": found["slug"], "title": found["title"]}
+        if row is not None:
+            campaign = {"id": row["id"], "slug": row["slug"], "title": row["title"]}
+    finally:
+        conn.close()
+
     C.emit_output(
         {
             "ok": True,
             "command": "status",
             "summary": f"Trạng thái dự án `{slug}` (DB ID: {manifest.get('db_project_id', 0)})",
+            "campaign": campaign,
             "stages": stages,
             "next_action": next_action,
         },

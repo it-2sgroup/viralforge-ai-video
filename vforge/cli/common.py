@@ -12,7 +12,7 @@ import sys
 from pathlib import Path
 from typing import Optional
 
-from vforge.core import paths as vf_paths
+from vforge.core import campaigns as campaign_helpers, paths as vf_paths
 from vforge.core.database import MEDIA_STORAGE_DIR, PROJECT_ROOT, get_db, init_db, load_dotenv_file
 from vforge.flow.batch import run_batch
 from vforge.flow.worker import (
@@ -98,17 +98,32 @@ def emit_output(payload: dict, as_json: bool = False) -> None:
                 print(f"  - {k}: {v}")
 
 
+def manifest_campaign_id(manifest: dict) -> int:
+    """DB id of the campaign named in `project.json` (`"campaign": "<slug or id>"`), or 0 when none / not found."""
+    ref = str((manifest or {}).get("campaign") or "").strip()
+    if not ref:
+        return 0
+    conn = get_db()
+    try:
+        row = campaign_helpers.resolve(conn, ref)
+    finally:
+        conn.close()
+    return int(row["id"]) if row else 0
+
+
 def _ensure_synced_db_project(slug: str) -> int:
     pdir = get_project_dir(slug)
     manifest_path = pdir / "project.json"
     plan_path = pdir / "02_plan" / "plan.json"
     pid = 0
+    campaign_id = 0
     if manifest_path.exists():
         m = read_json(manifest_path)
         pid = int(m.get("db_project_id") or 0)
+        campaign_id = manifest_campaign_id(m)
     if pid == 0 and plan_path.exists():
         from vforge.cli.commands.plan_io import import_plan_json_to_db
-        pid = import_plan_json_to_db(plan_path)
+        pid = import_plan_json_to_db(plan_path, campaign_id)
         if manifest_path.exists():
             m = read_json(manifest_path)
             m["db_project_id"] = pid

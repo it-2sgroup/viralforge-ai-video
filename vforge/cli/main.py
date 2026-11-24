@@ -24,7 +24,8 @@ Folder structure per project (`projects/<slug>/`):
       project.json          # Compiled short-video-kit Remotion project
 
 Commands (All non-interactive, support `--json`, clear exit codes):
-  python vf.py new <slug> [--title "..."] [--product "..."]
+  python vf.py campaign new|list|show|add ...      # a campaign groups the final videos made for one product / ad push
+  python vf.py new <slug> [--title "..."] [--product "..."] [--campaign <campaign>]
   python vf.py status <slug> [--json]
   python vf.py flow-doctor [--json]
   python vf.py research-add <slug> --urls <url1> <url2> [--scenes 9] [--json]
@@ -41,6 +42,7 @@ import sys
 
 from vforge.cli import common as C
 from vforge.cli.commands.batch import cmd_batch
+from vforge.cli.commands.campaign import cmd_campaign
 from vforge.cli.commands.edit import cmd_edit
 from vforge.cli.commands.flow_accounts import cmd_flow_accounts
 from vforge.cli.commands.flow_auth import cmd_flow_doctor, cmd_flow_login, cmd_flow_rotate
@@ -64,7 +66,26 @@ def main() -> None:
     p_new.add_argument("--product", type=str, default="")
     p_new.add_argument("--scenes", type=int, default=9)
     p_new.add_argument("--duration", type=float, default=37.5)
+    p_new.add_argument("--campaign", type=str, default="", help="Campaign (slug or id) this final video belongs to; see `campaign new` / `campaign list`")
     p_new.add_argument("--json", action="store_true")
+
+    p_cp = sub.add_parser("campaign", help="Group the final videos (projects/<slug>/) of one product / ad push into a campaign")
+    cp_sub = p_cp.add_subparsers(dest="cp_cmd", required=True)
+    c_new = cp_sub.add_parser("new", help="Create a campaign")
+    c_new.add_argument("slug", type=str)
+    c_new.add_argument("--title", type=str, default="")
+    c_new.add_argument("--product", type=str, default="")
+    c_new.add_argument("--notes", type=str, default="")
+    c_new.add_argument("--json", action="store_true")
+    c_list = cp_sub.add_parser("list", help="List campaigns with their video counts")
+    c_list.add_argument("--json", action="store_true")
+    c_show = cp_sub.add_parser("show", help="Every video of a campaign with its pipeline progress (images / videos / voice / master)")
+    c_show.add_argument("ref", type=str, help="Campaign slug or id")
+    c_show.add_argument("--json", action="store_true")
+    c_add = cp_sub.add_parser("add", help="Put existing video projects into a campaign")
+    c_add.add_argument("ref", type=str, help="Campaign slug or id")
+    c_add.add_argument("slugs", nargs="+", help="Video project slugs (projects/<slug>/)")
+    c_add.add_argument("--json", action="store_true")
 
     p_st = sub.add_parser("status", help="Inspect current stage, asset counts, and next action for projects/<slug>/")
     p_st.add_argument("slug", type=str)
@@ -140,7 +161,9 @@ def main() -> None:
     p_fa.add_argument("--json", action="store_true")
 
     p_ba = sub.add_parser("batch", help="Render many projects in parallel across several Flow accounts (one project per account at a time)")
-    p_ba.add_argument("slugs", nargs="+", help="Project slugs (each needs a validated 02_plan/plan.json)")
+    p_ba.add_argument("slugs", nargs="*", help="Project slugs (each needs a validated 02_plan/plan.json)")
+    p_ba.add_argument("--campaign", type=str, default="", help="Also render every video of this campaign (slug or id) that has a local project folder; finished videos are skipped unless --include-done")
+    p_ba.add_argument("--include-done", action="store_true", help="With --campaign: also re-render videos that already have a master")
     p_ba.add_argument("--accounts", type=str, default="", help="Comma-separated Flow account ids (default: every usable account)")
     p_ba.add_argument("--step", choices=["images", "videos"], default="videos")
     p_ba.add_argument("--batch-size", type=int, default=5)
@@ -176,7 +199,7 @@ def main() -> None:
     add_legacy_subparsers(sub)  # research-niche, analyze-url, plan, generate, postprod
     args = parser.parse_args()
     handlers = {
-        "new": cmd_new, "status": cmd_status, "flow-doctor": cmd_flow_doctor, "flow-login": cmd_flow_login,
+        "new": cmd_new, "campaign": cmd_campaign, "status": cmd_status, "flow-doctor": cmd_flow_doctor, "flow-login": cmd_flow_login,
         "flow-rotate": cmd_flow_rotate, "research-add": cmd_research_add, "brief-validate": cmd_brief_validate,
         "plan-validate": cmd_plan_validate, "gen": cmd_gen, "edit": cmd_edit, "retry": cmd_retry,
         "flow-accounts": cmd_flow_accounts, "batch": cmd_batch, "workspace": cmd_workspace, "flow-cleanup": cmd_flow_cleanup,

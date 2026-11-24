@@ -9,7 +9,7 @@ import time
 from typing import Dict, Optional
 
 
-from vforge.core import paths
+from vforge.core import campaigns as campaign_helpers, paths
 
 # Root of all runtime DATA: the workspace (outside the repo) or, in legacy mode, the repo itself. Nothing is created
 # at import time; init_db() creates the folders it needs.
@@ -88,6 +88,7 @@ def _migrate_campaigns(conn: sqlite3.Connection) -> None:
     CREATE INDEX IF NOT EXISTS idx_projects_campaign ON projects(campaign_id);
     """)
     conn.commit()
+    campaign_helpers.backfill_slugs(conn)  # rows made by the trigger / older versions have no slug yet
 
 
 def init_db() -> None:
@@ -137,6 +138,7 @@ def init_db() -> None:
         title TEXT NOT NULL,
         topic_or_product TEXT NOT NULL DEFAULT '',
         notes TEXT NOT NULL DEFAULT '',
+        slug TEXT NOT NULL DEFAULT '',
         created_at REAL NOT NULL,
         updated_at REAL NOT NULL,
         FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
@@ -203,6 +205,8 @@ def init_db() -> None:
         "ALTER TABLE flow_accounts ADD COLUMN profile_dir TEXT NOT NULL DEFAULT '';",
         # v2.3: campaign -> video hierarchy. A `projects` row is ONE final video; `campaign_id` groups the videos of a campaign.
         "ALTER TABLE projects ADD COLUMN campaign_id INTEGER REFERENCES campaigns(id) ON DELETE CASCADE;",
+        # v2.4: human handle of a campaign for the `vf campaign ...` commands
+        "ALTER TABLE campaigns ADD COLUMN slug TEXT NOT NULL DEFAULT '';",
     ]:
         try:
             cur.execute(alter_sql)

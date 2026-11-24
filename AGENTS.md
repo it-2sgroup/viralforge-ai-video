@@ -56,6 +56,16 @@ Mọi dự án nằm trong `<workspace>/projects/<slug>/` và đồng bộ hai c
 ```
 Schema của `brief.json` và `plan.json`: `schemas/*.json`. Dự án mẫu hoàn chỉnh: `examples/demo-product/`.
 
+**Chiến dịch → video → pipeline.** Mỗi thư mục `projects/<slug>/` là **MỘT video final** (có kịch bản, cảnh, ảnh, clip, giọng và `merged_master.mp4` riêng). Nhiều video cho cùng một sản phẩm hoặc đợt quảng cáo được gom vào một **chiến dịch**; Web Studio hiện chiến dịch ở tầng đầu tiên, bấm vào để thấy từng video cùng pipeline Ảnh → Video → Giọng → Ghép. Chiến dịch lưu trong DB, không có thư mục riêng:
+```powershell
+vf campaign new <campaign> --title "<Tên chiến dịch>" --product "<Sản phẩm>"   # tạo chiến dịch
+vf new <video-slug> --title "<Tên video>" --campaign <campaign>                  # tạo video trong chiến dịch
+vf campaign add <campaign> <video-slug> [<video-slug> ...]                       # đưa video có sẵn vào chiến dịch
+vf campaign list                                                                 # mọi chiến dịch
+vf campaign show <campaign> --json                                               # từng video + tiến độ từng chặng
+```
+`<campaign>` là slug hoặc id. Video tạo không chỉ định chiến dịch sẽ có một chiến dịch riêng gồm 1 video. Liên kết được ghi vào DB ở lần `plan-validate` đầu tiên (hoặc ngay khi `campaign add` cho video đã đồng bộ).
+
 ---
 
 ## 🔄 2. Luồng 5 Giai Đoạn Do AI Agent Điều Khiển
@@ -127,6 +137,7 @@ vf plan-validate <slug> --json
    vf flow-login --account 2                    # đăng nhập 1 lần trong Chrome riêng của tài khoản 2
    vf flow-doctor --all --json                  # kiểm tra mọi tài khoản
    vf batch <slug1> <slug2> <slug3> --json      # chia dự án cho các tài khoản, gen videos + edit
+   vf batch --campaign <campaign> --json        # chạy mọi video chưa xong của một chiến dịch (thêm --include-done để chạy lại cả video đã xong)
    vf gen <slug> --step videos --account 2      # hoặc chỉ định tài khoản cho từng lệnh (cũng có ở retry)
    ```
    `batch` chạy mỗi dự án trong tiến trình `vf gen` riêng; dự án lỗi được thử lại một lần trên tài khoản khác, tài khoản lỗi 2 lần liên tiếp bị loại khỏi lượt chạy.
