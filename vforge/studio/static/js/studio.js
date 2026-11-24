@@ -1,0 +1,841 @@
+/**
+ * FLOW ULTRA STUDIO v2.0 — Main Application Controller (ES Module, Zero-Build).
+ * Connects UI events, modals, multi-account controls, and live parallel scene reconciliation.
+ */
+
+import { apiCall, escAttr, escHtml, getAuthToken, setAuthToken, showToast } from "./api.js";
+import { parseRenderingSceneOrders, reconcileQuickGallery, reconcileScenesGrid } from "./dom.js";
+
+const state = {
+  currentUser: null,
+  genresList: [],
+  projectsList: [],
+  flowAccounts: [],
+  currentProject: null,
+  projectScope: "all",
+  sceneFilter: "all",
+  lastJobStatus: "idle",
+  lastCompletedSteps: 0,
+  renderingOrders: new Set(),
+  pollTimer: null,
+};
+
+/* ---------- Modal & View Navigation ---------- */
+
+export function openModal(id) {
+  const el = document.getElementById(id);
+  if (el) el.classList.add("open");
+}
+
+export function closeModal(id) {
+  const el = document.getElementById(id);
+  if (el) el.classList.remove("open");
+}
+
+export function switchView(viewId, btn) {
+  document.querySelectorAll(".view-section").forEach((s) => s.classList.remove("active"));
+  const section = document.getElementById(viewId);
+  if (section) section.classList.add("active");
+
+  document.querySelectorAll(".nav-tab").forEach((b) => b.classList.remove("active"));
+  if (btn) {
+    btn.classList.add("active");
+  } else {
+    const matchBtn = document.querySelector(`.nav-tab[data-view="${viewId}"]`);
+    if (matchBtn) matchBtn.classList.add("active");
+  }
+
+  if (viewId === "quickView") loadQuickGallery();
+  if (viewId === "flowAccountsView") loadFlowAccounts();
+  if (viewId === "usersView") loadUsersList();
+}
+
+function selectedRenderAccountId() {
+  const sel = document.getElementById("renderAccountSelect");
+  if (!sel || !sel.value) return null;
+  const parsed = parseInt(sel.value, 10);
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+/* ---------- Bootstrap & Auth ---------- */
+
+async function bootstrapApp() {
+  // No auto-login: without a valid session token the user signs in explicitly.
+  const me = await apiCall("/api/auth/me", "GET", null, { silentError: true });
+  if (me.unauthorized || !me.ok) {
+    openModal("loginModal");
+    return;
+  }
+
+  state.currentUser = me.user;
+  document.getElementById("currentUserName").textContent = state.currentUser.display_name;
+  document.getElementById("currentUserRole").textContent = state.currentUser.role.toUpperCase();
+
+  const fb = document.getElementById("flowAccountBadge");
+  if (me.flow_account && me.flow_account.cookie_count > 0) {
+    fb.className = "pill-flow";
+    fb.textContent = `🟢 ${me.flow_account.label} (${me.flow_account.cookie_count} cookies)`;
+  } else {
+    fb.className = "pill-flow warn";
+    fb.textContent = "⚠️ Chưa nạp Cookie Flow";
+  }
+
+  const gRes = await apiCall("/api/genres", "GET", null, { silentError: true });
+  state.genresList = gRes.genres || [];
+  populateGenresSelect();
+
+  await Promise.all([
+    loadFlowAccounts(),
+    loadProjectsList(state.currentProject ? state.currentProject.id : null),
+    loadQuickGallery(),
+    loadUsersList(),
+  ]);
+
+  if (!state.pollTimer) {
+    state.pollTimer = window.setInterval(pollUserJob, 2200);
+  }
+}
+
+async function submitLogin(ev) {
+  if (ev) ev.preventDefault();
+  const username = document.getElementById("loginUsername").value.trim();
+  const password = document.getElementById("loginPassword").value;
+  if (!username || !password) {
+    showToast("Vui lòng nhập đầy đủ tên đăng nhập và mật khẩu.", "warning");
+    return;
+  }
+  const res = await apiCall("/api/auth/login", "POST", { username, password });
+  if (res.ok) {
+    setAuthToken(res.token);
+    document.getElementById("loginPassword").value = "";
+    closeModal("loginModal");
+    showToast(`Xin chào ${res.user.display_name}!`, "success");
+    await bootstrapApp();
+  }
+}
+
+async function logoutSession() {
+  await apiCall("/api/auth/logout", "POST", {}, { silentError: true });
+  setAuthToken("");
+  state.currentUser = null;
+  showToast("Đã đăng xuất phiên làm việc.", "info");
+  openModal("loginModal");
+}
+
+async function submitChangePassword(ev) {
+  if (ev) ev.preventDefault();
+  const oldPassword = document.getElementById("cpOldPassword").value;
+  const newPassword = document.getElementById("cpNewPassword").value;
+  if (newPassword.length < 8) {
+    showToast("Mật khẩu mới phải có ít nhất 8 ký tự.", "warning");
+    return;
+  }
+  const res = await apiCall("/api/auth/change-password", "POST", {
+    old_password: oldPassword,
+    new_password: newPassword,
+  });
+  if (res.ok) {
+    document.getElementById("cpOldPassword").value = "";
+    document.getElementById("cpNewPassword").value = "";
+    closeModal("changePasswordModal");
+    showToast("Đã đổi mật khẩu thành công!", "success");
+  }
+}
+
+/* ---------- Genres & Projects ---------- */
+
+function populateGenresSelect() {
+  const sel = document.getElementById("npGenre");
+  if (!sel) return;
+  sel.innerHTML = "";
+  state.genresList.forEach((g) => {
+    const opt = document.createElement("option");
+    opt.value = g.id;
+    opt.textContent = g.name;
+    sel.appendChild(opt);
+  });
+  onGenreChange();
+}
+
+function onGenreChange() {
+  const gid = document.getElementById("npGenre").value;
+  const g = state.genresList.find((x) => x.id === gid);
+  if (g) {
+    document.getElementById("npSceneCount").value = g.default_scenes;
+    document.getElementById("npDuration").value = g.default_duration;
+    document.getElementById("npRatio").value = g.default_ratio;
+    document.getElementById("genreDescNote").textContent = `💡 ${g.description}`;
+  }
+}
+
+async function loadProjectsList(selectId = null) {
+  const res = await apiCall(`/api/projects?scope=${encodeURIComponent(state.projectScope)}`);
+  state.projectsList = res.projects || [];
+  const sel = document.getElementById("projectSelect");
+  const prevId = selectId || (sel.value ? Number(sel.value) : null);
+  sel.innerHTML = "";
+
+  state.projectsList.forEach((p) => {
+    const opt = document.createElement("option");
+    opt.value = p.id;
+    opt.textContent = `[#${p.id} · ${p.aspect_ratio}] ${p.title} (${p.scene_count} cảnh · ${p.target_duration}s · Video: ${p.done_clips}/${p.scene_count})`;
+    if (prevId && p.id === prevId) opt.selected = true;
+    sel.appendChild(opt);
+  });
+
+  if (state.projectsList.length > 0) {
+    await loadSelectedProject();
+  } else {
+    state.currentProject = null;
+    document.getElementById("scenesContainer").innerHTML =
+      `<div class="empty-state">Chưa có dự án nào. Bấm <strong>➕ Tạo Dự Án Mới</strong> hoặc tạo từ AI Agent (<code>.\\vf new ...</code>).</div>`;
+  }
+}
+
+async function loadSelectedProject() {
+  const pid = document.getElementById("projectSelect").value;
+  if (!pid) return;
+  const res = await apiCall(`/api/projects/${pid}`);
+  if (res.ok && res.project) {
+    const switchedProject = !state.currentProject || state.currentProject.id !== res.project.id;
+    state.currentProject = res.project;
+    if (switchedProject) {
+      document.getElementById("scenesContainer").innerHTML = "";
+    }
+    renderCurrentProject();
+  }
+}
+
+function renderCurrentProject() {
+  const p = state.currentProject;
+  if (!p) return;
+
+  const doneCount = (p.scenes || []).filter((s) => Boolean(s.video_clip_url)).length;
+  document.getElementById("metaGenre").textContent = p.video_genre;
+  document.getElementById("metaRatio").textContent = p.aspect_ratio;
+  document.getElementById("metaSceneCount").textContent = `${doneCount}/${p.scenes.length} cảnh xong`;
+  document.getElementById("metaDuration").textContent = `${p.target_duration}s`;
+  document.getElementById("metaAuthor").textContent = p.author_name || "Admin";
+
+  const speedSel = document.getElementById("speedMultiplierInput");
+  if (speedSel && p.speed_multiplier && document.activeElement !== speedSel) {
+    const spdStr = String(p.speed_multiplier);
+    if ([...speedSel.options].some((o) => o.value === spdStr)) {
+      speedSel.value = spdStr;
+    }
+  }
+
+  // Master video preview (update src ONLY when changed so active playback never resets!)
+  const mv = document.getElementById("masterVideoPlayer");
+  const me = document.getElementById("masterVideoEmpty");
+  if (p.merged_video_url) {
+    if (mv.dataset.src !== p.merged_video_url) {
+      mv.src = p.merged_video_url;
+      mv.dataset.src = p.merged_video_url;
+    }
+    mv.style.display = "block";
+    me.style.display = "none";
+  } else {
+    mv.removeAttribute("src");
+    mv.dataset.src = "";
+    mv.style.display = "none";
+    me.style.display = "block";
+  }
+
+  // Reference product images
+  const abox = document.getElementById("projectAssetsBox");
+  const assetsSig = JSON.stringify(p.reference_assets || []);
+  if (abox.dataset.sig !== assetsSig) {
+    abox.dataset.sig = assetsSig;
+    abox.innerHTML = "";
+    (p.reference_assets || []).forEach((url) => {
+      const img = document.createElement("img");
+      img.src = url;
+      img.className = "asset-thumb";
+      img.title = url.split("/").pop();
+      abox.appendChild(img);
+    });
+  }
+
+  reconcileScenesGrid(
+    document.getElementById("scenesContainer"),
+    p,
+    state.renderingOrders,
+    state.sceneFilter,
+  );
+}
+
+/* ---------- Scene CRUD & Parallel Generation ---------- */
+
+async function saveScene(scId, { reload = true, toast = true } = {}) {
+  const refEl = document.getElementById(`sc_ref_${scId}`);
+  const ostEl = document.getElementById(`sc_ost_${scId}`);
+  const res = await apiCall(`/api/scenes/${scId}`, "PUT", {
+    phase_label: document.getElementById(`sc_phase_${scId}`).value,
+    duration_sec: parseFloat(document.getElementById(`sc_dur_${scId}`).value || "3"),
+    camera_move: document.getElementById(`sc_cam_${scId}`).value,
+    description_vi: document.getElementById(`sc_desc_${scId}`).value,
+    on_screen_text: ostEl ? ostEl.value : undefined,
+    voiceover_vi: document.getElementById(`sc_vo_${scId}`).value,
+    image_prompt: document.getElementById(`sc_imgp_${scId}`).value,
+    video_prompt: document.getElementById(`sc_vidp_${scId}`).value,
+    ref_image_relpath: refEl ? refEl.value : undefined,
+  });
+  if (res.ok) {
+    const card = document.getElementById(`scene-card-${scId}`);
+    if (card) card.classList.remove("dirty");
+    if (toast) showToast("Đã lưu cài đặt phân cảnh.", "success", 2000);
+    if (reload) await loadSelectedProject();
+  }
+}
+
+async function retrySingleScene(scId) {
+  if (!state.currentProject) return;
+  if (document.getElementById(`sc_imgp_${scId}`)) {
+    await saveScene(scId, { reload: false, toast: false });
+  }
+  const res = await apiCall(`/api/projects/${state.currentProject.id}/generate`, "POST", {
+    scene_ids: [scId],
+    gen_mode: "video",
+    use_first_frame: false,
+    force_regenerate: true,
+    account_id: selectedRenderAccountId(),
+  });
+  if (res.ok) {
+    showToast("Đã đưa cảnh vào hàng đợi Retry trên Google Flow!", "info");
+    pollUserJob();
+  }
+}
+
+async function generateScenes(sceneIds, mode) {
+  if (!state.currentProject || !sceneIds.length) return;
+  for (const id of sceneIds) {
+    const card = document.getElementById(`scene-card-${id}`);
+    if (card && card.classList.contains("dirty")) {
+      await saveScene(id, { reload: false, toast: false });
+    }
+  }
+  const useFF = document.getElementById("useFirstFrameToggle").checked;
+  const res = await apiCall(`/api/projects/${state.currentProject.id}/generate`, "POST", {
+    scene_ids: sceneIds,
+    gen_mode: mode,
+    use_first_frame: useFF,
+    account_id: selectedRenderAccountId(),
+  });
+  if (res.ok) {
+    showToast(`Đã bắn ${sceneIds.length} cảnh lên hàng đợi song song Google Flow!`, "info");
+    pollUserJob();
+  }
+}
+
+async function generateAllScenes(mode) {
+  if (!state.currentProject || !state.currentProject.scenes.length) return;
+  await generateScenes(state.currentProject.scenes.map((s) => s.id), mode);
+}
+
+async function assembleProjectMaster() {
+  if (!state.currentProject) return;
+  const spd = parseFloat(document.getElementById("speedMultiplierInput").value || "1.55");
+  showToast(`Đang ghép & tăng tốc ${spd}x...`, "info", 2200);
+  const res = await apiCall(`/api/projects/${state.currentProject.id}/assemble`, "POST", { speed_multiplier: spd });
+  if (res.ok) {
+    showToast("Đã ghép xong Video Master!", "success");
+    await loadSelectedProject();
+  }
+}
+
+async function generateElevenLabsVoice() {
+  if (!state.currentProject) return;
+  const res = await apiCall(`/api/projects/${state.currentProject.id}/elevenlabs-voice`, "POST", {});
+  if (res.ok) {
+    showToast("Đang tạo giọng đọc biểu cảm ElevenLabs v3 & khớp thời lượng...", "info");
+    pollUserJob();
+  }
+}
+
+async function uploadProjectAsset(input) {
+  if (!input.files || !input.files[0] || !state.currentProject) return;
+  const fd = new FormData();
+  fd.append("file", input.files[0]);
+  const res = await apiCall(`/api/projects/${state.currentProject.id}/upload-asset`, "POST", fd);
+  input.value = "";
+  if (res.ok) {
+    showToast("Đã tải lên ảnh sản phẩm tham chiếu!", "success");
+    await loadSelectedProject();
+  }
+}
+
+async function submitNewProject() {
+  const body = {
+    title: document.getElementById("npTitle").value,
+    video_genre: document.getElementById("npGenre").value,
+    aspect_ratio: document.getElementById("npRatio").value,
+    topic_or_product: document.getElementById("npTopic").value,
+    scene_count: parseInt(document.getElementById("npSceneCount").value || "5", 10),
+    target_duration: parseFloat(document.getElementById("npDuration").value || "20"),
+    custom_script: document.getElementById("npCustomScript").value,
+    viral_url: document.getElementById("npViralUrl").value,
+  };
+  closeModal("newProjectModal");
+  const res = await apiCall("/api/projects", "POST", body);
+  if (res.ok) {
+    showToast("Đã khởi tạo dự án mới!", "success");
+    await loadProjectsList(res.project_id);
+  }
+}
+
+async function deleteCurrentProject() {
+  if (!state.currentProject) return;
+  if (!confirm(`Xóa dự án "${state.currentProject.title}"? Thao tác này không thể hoàn tác.`)) return;
+  const res = await apiCall(`/api/projects/${state.currentProject.id}`, "DELETE");
+  if (res.ok) {
+    showToast("Đã xóa dự án.", "info");
+    await loadProjectsList();
+  }
+}
+
+async function submitAddScene() {
+  if (!state.currentProject) return;
+  const body = {
+    phase_label: document.getElementById("asPhase").value,
+    duration_sec: parseFloat(document.getElementById("asDuration").value || "3"),
+    camera_move: document.getElementById("asCamera").value,
+    description_vi: document.getElementById("asDesc").value,
+    on_screen_text: document.getElementById("asOst").value,
+    voiceover_vi: document.getElementById("asVo").value,
+    image_prompt: document.getElementById("asImgPrompt").value,
+    video_prompt: document.getElementById("asVidPrompt").value,
+  };
+  closeModal("addSceneModal");
+  const res = await apiCall(`/api/projects/${state.currentProject.id}/scenes`, "POST", body);
+  if (res.ok) {
+    showToast("Đã thêm cảnh mới vào cuối Timeline.", "success");
+    await loadSelectedProject();
+  }
+}
+
+function openStyleBibleModal() {
+  if (!state.currentProject) return;
+  const b = state.currentProject.style_bible || {};
+  document.getElementById("sbProduct").value = b.product_anchor || "";
+  document.getElementById("sbEnv").value = b.environment_anchor || "";
+  document.getElementById("sbChar").value = b.character_anchor || "";
+  document.getElementById("sbCam").value = b.camera_style || "";
+  openModal("styleBibleModal");
+}
+
+async function saveStyleBible() {
+  if (!state.currentProject) return;
+  const res = await apiCall(`/api/projects/${state.currentProject.id}`, "PUT", {
+    style_bible: {
+      product_anchor: document.getElementById("sbProduct").value,
+      environment_anchor: document.getElementById("sbEnv").value,
+      character_anchor: document.getElementById("sbChar").value,
+      camera_style: document.getElementById("sbCam").value,
+    },
+  });
+  if (res.ok) {
+    closeModal("styleBibleModal");
+    showToast("Đã lưu Hồ Sơ Đồng Nhất!", "success");
+    await loadSelectedProject();
+  }
+}
+
+/* ---------- Quick Playground ---------- */
+
+async function loadQuickGallery() {
+  const res = await apiCall("/api/quick", "GET", null, { silentError: true });
+  if (res.ok) {
+    reconcileQuickGallery(document.getElementById("quickGalleryGrid"), res.items || []);
+  }
+}
+
+async function submitQuickCreation() {
+  const input = document.getElementById("quickPromptInput");
+  const prompt = input.value.trim();
+  if (!prompt) {
+    showToast("Vui lòng nhập Prompt trước khi tạo.", "warning");
+    return;
+  }
+  const res = await apiCall("/api/quick", "POST", {
+    media_type: document.getElementById("quickMediaType").value,
+    aspect_ratio: document.getElementById("quickAspectRatio").value,
+    prompt,
+  });
+  if (res.ok) {
+    input.value = "";
+    showToast("Đã gửi lệnh tạo nhanh lên Google Flow!", "info");
+    await loadQuickGallery();
+  }
+}
+
+/* ---------- Flow Accounts Pool ---------- */
+
+function syncRenderAccountDropdown() {
+  const sel = document.getElementById("renderAccountSelect");
+  if (!sel) return;
+  const prev = sel.value;
+  sel.innerHTML = `<option value="">⚡ Tự động phân tải (${state.flowAccounts.length || 1} TK Flow)</option>`;
+  state.flowAccounts.forEach((a) => {
+    const opt = document.createElement("option");
+    opt.value = String(a.id);
+    opt.textContent = `TK #${a.id}: ${a.label} (${a.cookie_count} cookies)`;
+    sel.appendChild(opt);
+  });
+  if ([...sel.options].some((o) => o.value === prev)) sel.value = prev;
+}
+
+async function loadFlowAccounts() {
+  const res = await apiCall("/api/flow-accounts", "GET", null, { silentError: true });
+  state.flowAccounts = res.accounts || [];
+  syncRenderAccountDropdown();
+
+  const tb = document.getElementById("flowAccountsTableBody");
+  tb.innerHTML = "";
+  state.flowAccounts.forEach((a) => {
+    const tr = document.createElement("tr");
+    tr.dataset.accountId = String(a.id);
+    tr.dataset.accountLabel = a.label;
+    tr.dataset.accountUrl = a.project_url;
+    tr.innerHTML = `
+      <td>#${a.id}</td>
+      <td><strong>${escHtml(a.label)}</strong></td>
+      <td>${escHtml(a.owner_name)}</td>
+      <td style="font-family:Consolas,monospace; font-size:12px;">${escHtml((a.project_url || "").slice(0, 54))}</td>
+      <td><span class="pill-flow ${a.cookie_count > 0 ? "" : "warn"}">${a.cookie_count} cookies</span></td>
+      <td>${a.is_shared ? "🌐 Cả Team" : "🔒 Cá nhân"} · ${a.headless ? "Ngầm" : "Hiện Chrome"}</td>
+      <td style="display:flex; gap:6px; flex-wrap:wrap;">
+        <button type="button" class="btn-success btn-sm" data-action="login-flow-acc">🌐 Login Chrome</button>
+        <button type="button" class="btn-outline btn-sm" data-action="rotate-flow-acc">🔄 Xoay Cookie</button>
+        <button type="button" class="btn-outline btn-sm" data-action="edit-flow-acc">✏️ Sửa Cookie</button>
+      </td>
+    `;
+    tb.appendChild(tr);
+  });
+  await loadCookieRotationStatus();
+}
+
+async function loadCookieRotationStatus() {
+  const banner = document.getElementById("cookieRotationBanner");
+  if (!banner) return;
+  const r = await apiCall("/api/flow-accounts/rotation-status", "GET", null, { silentError: true });
+  if (r && r.ok && r.rotation) {
+    const rot = r.rotation;
+    const badge = rot.last_status === "alive"
+      ? "🟢 ĐANG SỐNG & TỰ XOAY VÒNG"
+      : rot.last_status === "expired"
+        ? "🟠 CẦN ĐĂNG NHẬP LẠI 1 LẦN"
+        : "🔵 ĐANG CHỜ CHU KỲ";
+    banner.innerHTML =
+      `🛡️ <strong>Persistent Chrome Profile + Auto Keep-Alive (${Math.round((rot.interval_sec || 1500) / 60)} phút/lần):</strong> ` +
+      `<span>${badge}</span> · ${escHtml(rot.last_message || "")}`;
+  }
+}
+
+async function triggerRotateFlowCookieNow(accountId = null) {
+  const banner = document.getElementById("cookieRotationBanner");
+  if (banner) banner.innerHTML = "⏳ Đang mở Hồ Sơ Chrome Cố Định ngầm để xoay vòng `__Secure-1PSIDTS` và làm mới Cookie...";
+  const qs = accountId ? `?account_id=${encodeURIComponent(accountId)}` : "";
+  const r = await apiCall(`/api/flow-accounts/rotate-now${qs}`, "POST", {});
+  if (r.ok) {
+    showToast("Đã xoay vòng & làm mới Cookie Google Flow!", "success");
+  }
+  await loadFlowAccounts();
+}
+
+async function triggerInteractiveFlowLogin(accountId = null) {
+  const qs = accountId ? `?account_id=${encodeURIComponent(accountId)}` : "";
+  const r = await apiCall(`/api/flow-accounts/interactive-login${qs}`, "POST", {});
+  if (r.ok) {
+    showToast("Đang mở cửa sổ Chrome Hồ Sơ Cố Định — hãy đăng nhập Google Flow!", "info");
+    const studioBtn = document.querySelector('.nav-tab[data-view="studioView"]');
+    if (studioBtn) switchView("studioView", studioBtn);
+  }
+}
+
+function openFlowAccountModal() {
+  // "Add" creates a NEW account with an empty id (never overwrites account #1).
+  document.getElementById("faId").value = "";
+  document.getElementById("faLabel").value = "";
+  document.getElementById("faUrl").value = "https://flow.google.com";
+  document.getElementById("faCookies").value = "";
+  openModal("flowAccountModal");
+}
+
+function editFlowAccount(id, label, url) {
+  document.getElementById("faId").value = String(id);
+  document.getElementById("faLabel").value = label || "";
+  document.getElementById("faUrl").value = url || "https://flow.google.com";
+  document.getElementById("faCookies").value = "";
+  openModal("flowAccountModal");
+}
+
+async function submitFlowAccount() {
+  const idVal = document.getElementById("faId").value;
+  const res = await apiCall("/api/flow-accounts", "POST", {
+    id: idVal ? parseInt(idVal, 10) : null,
+    label: document.getElementById("faLabel").value,
+    project_url: document.getElementById("faUrl").value,
+    cookies_raw: document.getElementById("faCookies").value,
+    is_shared: document.getElementById("faShared").value === "true",
+    headless: document.getElementById("faHeadless").value === "true",
+  });
+  if (res.ok) {
+    closeModal("flowAccountModal");
+    showToast("Đã lưu tài khoản Google Flow!", "success");
+    await bootstrapApp();
+  }
+}
+
+async function triggerCleanupFlowCloud() {
+  if (!confirm("Thao tác này sao lưu rồi XOÁ TOÀN BỘ ảnh, video, tệp tải lên và thùng rác trên Google Flow. KHÔNG THỂ HOÀN TÁC. Tiếp tục?")) return;
+  const res = await apiCall("/api/flow-accounts/cleanup-cloud", "POST", {});
+  if (res.ok) {
+    showToast("Đang sao lưu & dọn dẹp dữ liệu trên Google Flow Cloud...", "warning");
+    const studioBtn = document.querySelector('.nav-tab[data-view="studioView"]');
+    if (studioBtn) switchView("studioView", studioBtn);
+  }
+}
+
+/* ---------- Users Management ---------- */
+
+async function loadUsersList() {
+  const res = await apiCall("/api/users", "GET", null, { silentError: true });
+  const tb = document.getElementById("usersTableBody");
+  tb.innerHTML = "";
+  const isAdmin = state.currentUser && state.currentUser.role === "admin";
+
+  (res.users || []).forEach((u) => {
+    const canDelete = isAdmin && u.id !== 1;
+    const tr = document.createElement("tr");
+    tr.innerHTML = `
+      <td>#${u.id}</td>
+      <td><code>${escHtml(u.username)}</code></td>
+      <td><strong>${escHtml(u.display_name)}</strong></td>
+      <td><span class="scene-badge">${escHtml((u.role || "").toUpperCase())}</span></td>
+      <td>${u.project_count} dự án</td>
+      <td>${canDelete ? `<button type="button" class="btn-danger btn-sm" data-action="delete-user" data-user-id="${escAttr(u.id)}" data-username="${escAttr(u.username)}">🗑️ Xóa</button>` : ""}</td>
+    `;
+    tb.appendChild(tr);
+  });
+}
+
+async function submitAddUser() {
+  const res = await apiCall("/api/users", "POST", {
+    username: document.getElementById("nuUsername").value,
+    display_name: document.getElementById("nuDisplayName").value,
+    password: document.getElementById("nuPassword").value,
+    role: document.getElementById("nuRole").value,
+  });
+  if (res.ok) {
+    document.getElementById("nuUsername").value = "";
+    document.getElementById("nuDisplayName").value = "";
+    document.getElementById("nuPassword").value = "";
+    closeModal("addUserModal");
+    showToast("Đã tạo tài khoản thành viên mới!", "success");
+    await loadUsersList();
+  }
+}
+
+/* ---------- Live Parallel Polling ---------- */
+
+async function pollUserJob() {
+  if (!getAuthToken()) return;
+  const st = await apiCall("/api/job-status", "GET", null, { silentError: true });
+  if (!st || st.unauthorized || st.networkError) return;
+
+  const status = st.status || "idle";
+  const badge = document.getElementById("jobBadge");
+  badge.textContent = status.toUpperCase();
+  badge.className = `job-badge ${status}`;
+
+  const completed = Number(st.completed_steps || 0);
+  const total = Number(st.total_steps || 0);
+  const pct = total > 0 ? Math.min(100, Math.round((completed / total) * 100)) : 0;
+  document.getElementById("jobProgress").style.width = `${status === "running" ? Math.max(10, pct) : pct}%`;
+
+  const cbox = document.getElementById("consoleLogs");
+  if (Array.isArray(st.logs) && st.logs.length > 0) {
+    const sig = `${st.logs.length}:${st.logs[st.logs.length - 1]}`;
+    if (cbox.dataset.sig !== sig) {
+      cbox.dataset.sig = sig;
+      cbox.innerHTML = st.logs.map((l) => `<div>${escHtml(l)}</div>`).join("");
+      cbox.scrollTop = cbox.scrollHeight;
+    }
+  }
+
+  state.renderingOrders = parseRenderingSceneOrders(st);
+
+  // Incremental reactive refresh: as EACH scene in a 5-scene wave completes, patch just that card immediately!
+  const stepAdvanced = status === "running" && completed > state.lastCompletedSteps;
+  const justFinished = state.lastJobStatus === "running" && status !== "running";
+
+  state.lastJobStatus = status;
+  state.lastCompletedSteps = completed;
+
+  if (stepAdvanced || justFinished) {
+    await loadSelectedProject();
+    if (justFinished) {
+      await loadProjectsList(state.currentProject ? state.currentProject.id : null);
+      await loadQuickGallery();
+      showToast(
+        status === "error" ? "Tiến trình kết thúc có cảnh báo/lỗi. Xem nhật ký Flow." : "Hoàn tất tiến trình tạo Media!",
+        status === "error" ? "warning" : "success",
+      );
+    }
+  } else if (state.currentProject) {
+    reconcileScenesGrid(
+      document.getElementById("scenesContainer"),
+      state.currentProject,
+      state.renderingOrders,
+      state.sceneFilter,
+    );
+  }
+}
+
+/* ---------- Event Wiring (Clean Delegation, Zero Inline Globals) ---------- */
+
+function bindEvents() {
+  // Navbar tabs
+  document.querySelectorAll(".nav-tab[data-view]").forEach((btn) => {
+    btn.addEventListener("click", () => switchView(btn.dataset.view, btn));
+  });
+
+  // Modal close buttons & backdrop click
+  document.querySelectorAll("[data-close-modal]").forEach((btn) => {
+    btn.addEventListener("click", () => closeModal(btn.dataset.closeModal));
+  });
+  document.querySelectorAll(".modal-backdrop").forEach((bd) => {
+    bd.addEventListener("click", (ev) => {
+      if (ev.target === bd && bd.id !== "loginModal") closeModal(bd.id);
+    });
+  });
+
+  // Top-level action buttons
+  const actions = {
+    openLoginModal: () => openModal("loginModal"),
+    openChangePasswordModal: () => openModal("changePasswordModal"),
+    logoutSession,
+    openNewProjectModal: () => openModal("newProjectModal"),
+    deleteCurrentProject,
+    openAddSceneModal: () => openModal("addSceneModal"),
+    openStyleBibleModal,
+    genAllImages: () => generateAllScenes("image"),
+    genAllVideos: () => generateAllScenes("video"),
+    genAllBoth: () => generateAllScenes("both"),
+    assembleMaster: assembleProjectMaster,
+    genVoice: generateElevenLabsVoice,
+    submitNewProject,
+    submitAddScene,
+    saveStyleBible,
+    submitLogin,
+    submitChangePassword,
+    submitQuickCreation,
+    interactiveFlowLogin: () => triggerInteractiveFlowLogin(null),
+    rotateFlowCookieNow: () => triggerRotateFlowCookieNow(null),
+    cleanupFlowCloud: triggerCleanupFlowCloud,
+    openFlowAccountModal,
+    submitFlowAccount,
+    openAddUserModal: () => openModal("addUserModal"),
+    submitAddUser,
+  };
+
+  document.addEventListener("click", async (ev) => {
+    const trigger = ev.target.closest("[data-ui]");
+    if (trigger && actions[trigger.dataset.ui]) {
+      actions[trigger.dataset.ui](ev);
+      return;
+    }
+
+    // Scene filter pills
+    const filterBtn = ev.target.closest(".filter-pill[data-filter]");
+    if (filterBtn) {
+      document.querySelectorAll(".filter-pill").forEach((b) => b.classList.remove("active"));
+      filterBtn.classList.add("active");
+      state.sceneFilter = filterBtn.dataset.filter;
+      if (state.currentProject) renderCurrentProject();
+      return;
+    }
+
+    // Delegated actions inside Scene Cards
+    const scAction = ev.target.closest(".scene-card [data-action]");
+    if (scAction) {
+      const card = scAction.closest(".scene-card");
+      const scId = Number(card.dataset.sceneId);
+      const act = scAction.dataset.action;
+      if (act === "save-scene") await saveScene(scId);
+      else if (act === "retry-video") await retrySingleScene(scId);
+      else if (act === "gen-image") await generateScenes([scId], "image");
+      else if (act === "gen-both") await generateScenes([scId], "both");
+      else if (act === "move-up") {
+        await apiCall(`/api/scenes/${scId}/move`, "POST", { direction: "up" });
+        await loadSelectedProject();
+      } else if (act === "move-down") {
+        await apiCall(`/api/scenes/${scId}/move`, "POST", { direction: "down" });
+        await loadSelectedProject();
+      } else if (act === "duplicate") {
+        await apiCall(`/api/scenes/${scId}/duplicate`, "POST");
+        await loadSelectedProject();
+      } else if (act === "delete") {
+        if (!confirm("Xóa phân cảnh này khỏi dự án?")) return;
+        await apiCall(`/api/scenes/${scId}`, "DELETE");
+        await loadSelectedProject();
+      }
+      return;
+    }
+
+    // Delegated actions inside Flow Accounts table
+    const accBtn = ev.target.closest("#flowAccountsTableBody [data-action]");
+    if (accBtn) {
+      const tr = accBtn.closest("tr");
+      const accId = Number(tr.dataset.accountId);
+      if (accBtn.dataset.action === "login-flow-acc") await triggerInteractiveFlowLogin(accId);
+      else if (accBtn.dataset.action === "rotate-flow-acc") await triggerRotateFlowCookieNow(accId);
+      else if (accBtn.dataset.action === "edit-flow-acc") {
+        editFlowAccount(accId, tr.dataset.accountLabel, tr.dataset.accountUrl);
+      }
+      return;
+    }
+
+    // Delegated delete user button
+    const delUserBtn = ev.target.closest('[data-action="delete-user"]');
+    if (delUserBtn) {
+      const uid = Number(delUserBtn.dataset.userId);
+      const uname = delUserBtn.dataset.username;
+      if (!confirm(`Xóa tài khoản thành viên "${uname}"?`)) return;
+      const res = await apiCall(`/api/users/${uid}`, "DELETE");
+      if (res.ok) {
+        showToast(`Đã xóa tài khoản ${uname}.`, "info");
+        await loadUsersList();
+      }
+    }
+  });
+
+  // Select & File input change handlers
+  document.getElementById("projectSelect").addEventListener("change", loadSelectedProject);
+  document.getElementById("projectScopeSelect").addEventListener("change", (ev) => {
+    state.projectScope = ev.target.value;
+    loadProjectsList();
+  });
+  document.getElementById("npGenre").addEventListener("change", onGenreChange);
+  document.getElementById("assetUploadInput").addEventListener("change", (ev) => uploadProjectAsset(ev.target));
+  document.getElementById("scenesContainer").addEventListener("change", async (ev) => {
+    if (ev.target.matches('[data-action="change-ref"]')) {
+      const card = ev.target.closest(".scene-card");
+      if (card) await saveScene(Number(card.dataset.sceneId));
+    }
+  });
+
+  // Enter key on Login & Quick Prompt
+  document.getElementById("loginPassword").addEventListener("keydown", (ev) => {
+    if (ev.key === "Enter") submitLogin(ev);
+  });
+  document.getElementById("quickPromptInput").addEventListener("keydown", (ev) => {
+    if (ev.key === "Enter") submitQuickCreation();
+  });
+}
+
+window.addEventListener("DOMContentLoaded", () => {
+  bindEvents();
+  bootstrapApp();
+});

@@ -75,16 +75,24 @@ class SeedTests(unittest.TestCase):
 
 
 class NoDefaultPasswordsInSourceTests(unittest.TestCase):
+    UI_FILES = (
+        "vforge/studio/static/index.html",
+        "vforge/studio/static/styles.css",
+        "vforge/studio/static/js/api.js",
+        "vforge/studio/static/js/dom.js",
+        "vforge/studio/static/js/studio.js",
+    )
+
     def test_no_default_credentials_in_ui_or_launcher(self) -> None:
-        for rel in ("vforge/studio/templates/app.html", "flow_web_studio.py", "vforge/core/database.py"):
+        for rel in (*self.UI_FILES, "flow_web_studio.py", "vforge/core/database.py"):
             text = (REPO / rel).read_text(encoding="utf-8")
             self.assertNotIn("admin123", text, rel)
             self.assertNotIn("123456", text, rel)
 
     def test_ui_does_not_auto_login(self) -> None:
-        html = (REPO / "vforge/studio/templates/app.html").read_text(encoding="utf-8")
-        self.assertNotIn('{ username: "admin"', html)
-        self.assertNotIn("quickSwitchUser", html)
+        combined = "\n".join((REPO / rel).read_text(encoding="utf-8") for rel in self.UI_FILES)
+        self.assertNotIn('{ username: "admin"', combined)
+        self.assertNotIn("quickSwitchUser", combined)
 
 
 if __name__ == "__main__":

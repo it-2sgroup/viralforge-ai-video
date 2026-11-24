@@ -12,6 +12,7 @@ from typing import Dict, List, Optional
 
 from fastapi import Depends, FastAPI, File, Header, HTTPException, Request, Response, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from vforge.core.database import (
@@ -51,7 +52,9 @@ async def lifespan(_app: FastAPI):
 
 
 app = FastAPI(title="Google Flow ULTRA Multi-User AI Video Studio", version="2.0.0", lifespan=lifespan)
-TEMPLATE_PATH = Path(__file__).resolve().parent / "templates" / "app.html"
+STATIC_DIR = Path(__file__).resolve().parent / "static"
+TEMPLATE_PATH = STATIC_DIR / "index.html"
+app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
 
 SESSION_COOKIE = "vf_session"  # only sent to /media (the <img>/<video> tags cannot send an Authorization header)
 UPLOAD_MAX_BYTES = 25 * 1024 * 1024

@@ -27,7 +27,7 @@ downloads/  debug/  issues/  tools/short-video-kit/  SAVED_GOOGLE_FLOW_MEDIA/  .
 | `vforge/core` | `paths`, `workspace` (init/doctor/migrate), `database` (SQLite, người dùng, phiên), `console` (UTF-8 an toàn) | `database.PROJECT_ROOT/DB_PATH/MEDIA_STORAGE_DIR` lấy từ `paths` lúc import |
 | `vforge/flow` | `tracker` (log/tiến độ), `lock` (khoá liên tiến trình theo tài khoản), `accounts`, `chrome` (hồ sơ cố định, xoay cookie, daemon), `ui` (mọi selector Flow), `matching` (3 tầng định danh cảnh, chia cảnh theo tài khoản), `render` (worker cảnh và quick playground), `cloud_cleanup`, `batch` (lập lịch nhiều dự án), `common`, `cleanup_tool`, `worker` (facade) | tham chiếu chéo đi qua tên module (`flow_lock.flow_browser_busy(...)`), tra lúc chạy nên test patch được ở module định nghĩa |
 | `vforge/media` | `assemble` (tăng tốc, cắt, ghép), `voice` (ElevenLabs, khớp thời lượng) | mọi lệnh ffmpeg có timeout; lỗi từng cảnh được báo |
-| `vforge/studio` | `server` (FastAPI, 34 route), `genre_templates`, `app.html` | media cần phiên (cookie `vf_session` chỉ gửi tới `/media`); sửa dữ liệu cần là chủ hoặc admin |
+| `vforge/studio` | `server` (FastAPI, 34 route), `genre_templates`, `static/` (`index.html`, `styles.css`, `js/{api,dom,studio}.js`) | media cần phiên (cookie `vf_session` chỉ gửi tới `/media`); sửa dữ liệu cần là chủ hoặc admin |
 | `vforge/research` | `keywords` (ngách là JSON), `harvester` (tải/chấm điểm video), `deconstructor` (nhịp cắt, Whisper, OpenCV, cần short-video-kit), `tiktok` | |
 | `vforge/cli` | `common`, `commands/*`, `main`, `legacy` | `vf.py` và `viralforge.py` chỉ nạp boot rồi gọi `main()`/`legacy_main()` |
 

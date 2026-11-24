@@ -9,7 +9,7 @@ Bản phân tích cũ (viết ở commit `5d98ba9`) đã được thay bằng fi
 - Một bộ điều khiển Google Flow (`vforge/flow`), có khoá hồ sơ Chrome, đa tài khoản, render song song, `doctor`.
 - Test: khoá, đa tài khoản, song song, parity golden, workspace, Studio qua HTTP, hợp đồng.
 - Dữ liệu tách khỏi repo (workspace), repo luôn sạch khi vận hành; chuyển dữ liệu cũ bằng `workspace migrate`.
-- Web Studio có xác thực media, phân quyền chủ dự án/admin, chống dò mật khẩu.
+- Web Studio có xác thực media, phân quyền chủ dự án/admin, chống dò mật khẩu; giao diện tách gọn thành tệp tĩnh ES Modules (`vforge/studio/static/`) với cơ chế cập nhật từng thẻ cảnh không giật (Keyed DOM Reconciler).
 
 ## Còn lại (chưa làm, theo mức ưu tiên đề xuất)
 1. **Kiểm thử phần Playwright** của Google Flow bằng trang giả hoặc ghi/phát lại, để đổi giao diện Flow không phải phát hiện bằng render thật.
@@ -17,7 +17,7 @@ Bản phân tích cũ (viết ở commit `5d98ba9`) đã được thay bằng fi
 3. **Phương án dự phòng không dùng cookie** (Veo/Imagen qua API chính thức) cho độ ổn định lâu dài; cách hiện tại (cookie + Playwright) mong manh và có thể trái điều khoản của Google.
 4. **Mã hoá cookie lúc nghỉ** và quản lý khoá.
 5. Gộp hai cài đặt dọn cloud (`flow-cleanup` và `flow/cloud_cleanup.py`) sau khi có cách kiểm thử với Flow thật.
-6. Web Studio: tách `server.py` thành routers và `app.html` thành tệp tĩnh; dùng `PRAGMA user_version` cho migration; nếu không cần đa người dùng, thu về bảng theo dõi chỉ đọc.
+6. Web Studio: tách `vforge/studio/server.py` thành routers; dùng `PRAGMA user_version` cho migration; khi cần dựng timeline kéo-thả hoặc nhúng `@remotion/player` mới nâng cấp lên `React + Vite`.
 7. Gỡ hẳn `VF_ALLOW_LEGACY` khỏi mã khi sandbox test chuyển sang workspace thật.
 
 ## Rủi ro cần nhớ

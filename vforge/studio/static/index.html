@@ -1,0 +1,494 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>FLOW ULTRA STUDIO v2.0 — Hệ Thống Tạo Video AI Đa Người Dùng</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+
+  <!-- Top Navigation Bar -->
+  <nav class="navbar">
+    <div class="brand">
+      <span class="brand-logo">FLOW ULTRA STUDIO v2.0</span>
+      <div class="brand-title">Hệ Thống Tạo Video AI Song Song &amp; Đa Tài Khoản</div>
+    </div>
+
+    <div class="nav-tabs">
+      <button type="button" class="nav-tab active" data-view="studioView">🎬 1. Bàn Dựng Dự Án</button>
+      <button type="button" class="nav-tab" data-view="quickView">⚡ 2. Tạo Nhanh (Playground)</button>
+      <button type="button" class="nav-tab" data-view="flowAccountsView">🔑 3. Tài Khoản Google Flow</button>
+      <button type="button" class="nav-tab" data-view="usersView">👥 4. Quản Lý Team</button>
+    </div>
+
+    <div class="user-bar">
+      <span id="flowAccountBadge" class="pill-flow">🟢 Flow ULTRA</span>
+      <div class="pill-user">
+        <span>👤 <strong id="currentUserName">Chưa đăng nhập</strong> (<span id="currentUserRole">-</span>)</span>
+        <button type="button" class="btn-outline btn-sm" data-ui="openChangePasswordModal" title="Đổi mật khẩu">🔒 Mật khẩu</button>
+        <button type="button" class="btn-outline btn-sm" data-ui="openLoginModal">Đổi User</button>
+        <button type="button" class="btn-danger btn-sm" data-ui="logoutSession" title="Đăng xuất">Thoát</button>
+      </div>
+    </div>
+  </nav>
+
+  <!-- VIEW 1: DYNAMIC MULTI-GENRE VIDEO STUDIO -->
+  <section id="studioView" class="view-section active">
+    <div class="project-toolbar">
+      <div style="flex:1; min-width:300px;">
+        <div class="toolbar-row">
+          <select id="projectScopeSelect" title="Phạm vi hiển thị dự án">
+            <option value="all">🌐 Tất cả dự án</option>
+            <option value="mine">👤 Dự án của tôi</option>
+          </select>
+          <select id="projectSelect" style="min-width:340px; font-weight:600;"></select>
+          <button type="button" class="btn-success" data-ui="openNewProjectModal">➕ Tạo Dự Án Mới</button>
+          <button type="button" class="btn-danger btn-sm" data-ui="deleteCurrentProject">🗑️ Xóa</button>
+        </div>
+        <div class="proj-meta">
+          <span>Thể loại: <strong id="metaGenre">-</strong></span>
+          <span>Khung hình: <strong id="metaRatio">-</strong></span>
+          <span>Tiến độ: <strong id="metaSceneCount">-</strong></span>
+          <span>Thời lượng: <strong id="metaDuration">-</strong></span>
+          <span>Người tạo: <strong id="metaAuthor">-</strong></span>
+        </div>
+      </div>
+
+      <div class="toolbar-row">
+        <div class="filter-pills" role="group" aria-label="Bộ lọc phân cảnh">
+          <button type="button" class="filter-pill active" data-filter="all">Tất cả</button>
+          <button type="button" class="filter-pill" data-filter="pending">Chưa xong</button>
+          <button type="button" class="filter-pill" data-filter="rendering">Đang tạo</button>
+          <button type="button" class="filter-pill" data-filter="done">Đã xong</button>
+        </div>
+        <button type="button" class="btn-primary" data-ui="openAddSceneModal">➕ Thêm Cảnh</button>
+        <button type="button" class="btn-outline" data-ui="openStyleBibleModal">🎨 Hồ Sơ Đồng Nhất</button>
+      </div>
+    </div>
+
+    <div class="studio-layout">
+      <!-- Left Sidebar -->
+      <aside class="sidebar">
+        <div class="card">
+          <h3>⚡ Tự Động Hóa Song Song (Fire-and-Collect)</h3>
+          <div class="stack-sm">
+            <div class="field-col" style="margin-bottom:4px;">
+              <label for="renderAccountSelect">Tài khoản Google Flow thực thi:</label>
+              <select id="renderAccountSelect">
+                <option value="">⚡ Tự động phân tải (Đa TK Flow)</option>
+              </select>
+            </div>
+            <button type="button" class="btn-warning btn-block" data-ui="genAllImages">
+              🍌 1. Tạo Ảnh Tất Cả Cảnh (Nano Banana)
+            </button>
+            <button type="button" class="btn-primary btn-block" data-ui="genAllVideos">
+              🎬 2. Tạo Video Song Song Tất Cả Cảnh (Veo)
+            </button>
+            <button type="button" class="btn-success btn-block" data-ui="genAllBoth">
+              🚀 Chạy Khép Kín: Tạo Ảnh + Video Tất Cả Cảnh
+            </button>
+            <button type="button" class="btn-voice btn-block" data-ui="genVoice">
+              🎙️ 3. Tạo Giọng Đọc Biểu Cảm ElevenLabs v3 &amp; Ghép
+            </button>
+            <button type="button" class="btn-outline btn-block" data-ui="assembleMaster">
+              🎞️ Ghép &amp; Tăng Tốc Video Master
+            </button>
+          </div>
+
+          <div class="sidebar-option-row">
+            <label for="speedMultiplierInput">⚡ Tốc độ hậu kỳ:</label>
+            <select id="speedMultiplierInput" style="padding:4px 8px; font-weight:700; color:var(--accent);">
+              <option value="1.0">1.0x (Gốc)</option>
+              <option value="1.25">1.25x (Nhanh vừa)</option>
+              <option value="1.5">1.50x (Chuẩn TikTok)</option>
+              <option value="1.55" selected>1.55x (Khuyên dùng)</option>
+              <option value="1.6">1.60x (Nhịp nhanh)</option>
+              <option value="1.8">1.80x (Siêu tốc)</option>
+            </select>
+          </div>
+
+          <label style="display:flex; align-items:center; gap:7px; font-size:12px; color:var(--muted); margin-top:8px; cursor:pointer;">
+            <input type="checkbox" id="useFirstFrameToggle" checked />
+            Gửi kèm Ảnh Sản Phẩm / First-Frame cùng Prompt
+          </label>
+        </div>
+
+        <div class="card">
+          <h3>
+            <span>📟 Nhật Ký Điều Khiển Flow Live</span>
+            <span id="jobBadge" class="job-badge">IDLE</span>
+          </h3>
+          <div class="progress-wrap"><div id="jobProgress" class="progress-fill"></div></div>
+          <div id="consoleLogs" class="console-box">
+            <div>[Hệ thống] Sẵn sàng tạo hình ảnh &amp; video song song theo kịch bản động.</div>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3>📺 Video Tổng Hợp Đã Ghép (Master Preview)</h3>
+          <div class="media-preview" style="height:305px;">
+            <video id="masterVideoPlayer" controls loop style="display:none;"></video>
+            <div id="masterVideoEmpty" class="media-empty">
+              Chưa có bản ghép. Khi có từ 1 clip trở lên, bấm "Ghép &amp; Tăng Tốc Video Master" để xem.
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3>
+            <span>📦 Ảnh Mẫu Tham Chiếu (Sản Phẩm)</span>
+            <label class="btn-outline btn-sm" style="cursor:pointer;">
+              📤 Tải Ảnh Lên
+              <input type="file" id="assetUploadInput" accept="image/*" style="display:none;" />
+            </label>
+          </h3>
+          <div id="projectAssetsBox" class="assets-grid"></div>
+        </div>
+      </aside>
+
+      <!-- Dynamic Keyed Scenes Grid -->
+      <main>
+        <div id="scenesContainer" class="scenes-grid"></div>
+      </main>
+    </div>
+  </section>
+
+  <!-- VIEW 2: QUICK SINGLE-PROMPT PLAYGROUND -->
+  <section id="quickView" class="view-section">
+    <div class="card" style="margin-bottom:18px;">
+      <h3>⚡ Phòng Tạo Nhanh 1 Ảnh / 1 Video Đơn Lẻ (Không Cần Lập Kịch Bản Nhiều Cảnh)</h3>
+      <div class="quick-form-grid">
+        <div class="field-col">
+          <label for="quickMediaType">Loại Media:</label>
+          <select id="quickMediaType">
+            <option value="image">🍌 Hình Ảnh (Nano Banana)</option>
+            <option value="video">🎬 Video AI (Google Flow Veo)</option>
+          </select>
+        </div>
+        <div class="field-col">
+          <label for="quickAspectRatio">Tỉ lệ khung hình:</label>
+          <select id="quickAspectRatio">
+            <option value="9:16">9:16 (Dọc - TikTok/Reels)</option>
+            <option value="16:9">16:9 (Ngang - YouTube/TVC)</option>
+            <option value="1:1">1:1 (Vuông)</option>
+          </select>
+        </div>
+        <div class="field-col">
+          <label for="quickPromptInput">Nhập câu lệnh Prompt (Tiếng Anh hoặc Tiếng Việt):</label>
+          <input type="text" id="quickPromptInput" placeholder="VD: Cinematic macro shot of pouring hot espresso over ice cubes in morning sunlight..." />
+        </div>
+        <button type="button" class="btn-success" data-ui="submitQuickCreation">🚀 Bấm Tạo Ngay Trên Flow</button>
+      </div>
+    </div>
+
+    <div id="quickGalleryGrid" class="scenes-grid"></div>
+  </section>
+
+  <!-- VIEW 3: GOOGLE FLOW ACCOUNTS POOL -->
+  <section id="flowAccountsView" class="view-section">
+    <div class="card">
+      <h3>
+        <span>🔑 Quản Lý Pool Tài Khoản Google Flow ULTRA &amp; Xoay Vòng Cookie Tự Động</span>
+        <div class="toolbar-row">
+          <button type="button" class="btn-success" data-ui="interactiveFlowLogin">🌐 Mở Chrome Hồ Sơ Cố Định (TK Mặc Định)</button>
+          <button type="button" class="btn-outline" data-ui="rotateFlowCookieNow">🔄 Xoay Cookie Ngay</button>
+          <button type="button" class="btn-danger" data-ui="cleanupFlowCloud">🗑️ Sao Lưu &amp; Dọn Sạch Cloud Flow</button>
+          <button type="button" class="btn-primary" data-ui="openFlowAccountModal">➕ Thêm Tài Khoản Flow Mới</button>
+        </div>
+      </h3>
+      <div id="cookieRotationBanner" class="rotation-banner">
+        🛡️ <strong>Hệ thống Xoay Vòng Cookie Kép (Persistent Chrome Profile + Auto Keep-Alive 25 phút/lần):</strong> Đang kiểm tra trạng thái xoay vòng...
+      </div>
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>ID</th>
+              <th>Tên Gợi Nhớ</th>
+              <th>Người Sở Hữu</th>
+              <th>Link Project Google Flow</th>
+              <th>Cookie</th>
+              <th>Chế Độ</th>
+              <th>Thao Tác</th>
+            </tr>
+          </thead>
+          <tbody id="flowAccountsTableBody"></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <!-- VIEW 4: MULTI-USER MANAGEMENT -->
+  <section id="usersView" class="view-section">
+    <div class="card">
+      <h3>
+        <span>👥 Quản Lý Người Dùng &amp; Thành Viên Team</span>
+        <button type="button" class="btn-success" data-ui="openAddUserModal">➕ Tạo Tài Khoản Thành Viên</button>
+      </h3>
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>ID</th>
+              <th>Username</th>
+              <th>Tên Hiển Thị</th>
+              <th>Vai Trò (Role)</th>
+              <th>Dự Án Đã Tạo</th>
+              <th>Thao Tác</th>
+            </tr>
+          </thead>
+          <tbody id="usersTableBody"></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <!-- MODAL 1: CREATE NEW DYNAMIC PROJECT -->
+  <div id="newProjectModal" class="modal-backdrop">
+    <div class="modal">
+      <h3>✨ Tạo Dự Án Video Mới (Đa Thể Loại &amp; Co Giãn Số Cảnh Tự Do)</h3>
+      <div class="field-col">
+        <label for="npTitle">1. Tên dự án:</label>
+        <input type="text" id="npTitle" placeholder="VD: TVC Máy Pha Cà Phê Mini / Phim Ngắn / Review Sản Phẩm..." />
+      </div>
+      <div style="display:grid; grid-template-columns: 1fr 150px; gap:12px;">
+        <div class="field-col">
+          <label for="npGenre">2. Chọn Thể Loại / Định Dạng Video:</label>
+          <select id="npGenre"></select>
+        </div>
+        <div class="field-col">
+          <label for="npRatio">3. Khung hình:</label>
+          <select id="npRatio">
+            <option value="9:16">9:16 (Dọc - Reels/TikTok)</option>
+            <option value="16:9">16:9 (Ngang - YouTube/Phim)</option>
+            <option value="1:1">1:1 (Vuông)</option>
+            <option value="4:3">4:3</option>
+            <option value="3:4">3:4</option>
+          </select>
+        </div>
+      </div>
+      <div id="genreDescNote" style="font-size:12px; color:var(--accent); background:rgba(56,189,248,0.08); padding:8px 12px; border-radius:8px;"></div>
+
+      <div style="display:grid; grid-template-columns: 1fr 150px 150px; gap:12px;">
+        <div class="field-col">
+          <label for="npTopic">4. Chủ đề / Nhân vật / Sản phẩm chính:</label>
+          <input type="text" id="npTopic" placeholder="VD: Bình giữ nhiệt inox 304 / Máy xay sinh tố cầm tay..." />
+        </div>
+        <div class="field-col">
+          <label for="npSceneCount">5. Số cảnh:</label>
+          <input type="number" id="npSceneCount" min="1" max="30" value="5" />
+        </div>
+        <div class="field-col">
+          <label for="npDuration">6. Thời lượng (giây):</label>
+          <input type="number" id="npDuration" min="3" max="180" value="20" />
+        </div>
+      </div>
+
+      <div class="field-col">
+        <label for="npCustomScript">7. [Tuỳ chọn A] Nhập kịch bản tự do từng dòng (mỗi dòng tự tạo 1 cảnh):</label>
+        <textarea id="npCustomScript" style="height:95px;" placeholder="Cảnh 1: Toàn cảnh bàn làm việc buổi sáng nắng ấm&#10;Cảnh 2: Cận cảnh mở nắp sản phẩm&#10;Cảnh 3: Trải nghiệm thực tế..."></textarea>
+      </div>
+
+      <div class="field-col">
+        <label for="npViralUrl">8. [Tuỳ chọn B] Dán Link Video Viral (TikTok / Reels / Shorts) để tự tách Keyframes:</label>
+        <input type="text" id="npViralUrl" placeholder="https://www.tiktok.com/... hoặc https://www.facebook.com/share/r/..." />
+      </div>
+
+      <div class="modal-actions">
+        <button type="button" class="btn-outline" data-close-modal="newProjectModal">Hủy</button>
+        <button type="button" class="btn-success" data-ui="submitNewProject">🚀 Khởi Tạo Dự Án</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL 2: ADD SINGLE SCENE -->
+  <div id="addSceneModal" class="modal-backdrop">
+    <div class="modal">
+      <h3>➕ Thêm Cảnh Mới Vào Dự Án</h3>
+      <div class="field-row">
+        <div class="field-col">
+          <label for="asPhase">Nhãn phân đoạn (Phase):</label>
+          <input type="text" id="asPhase" value="SCENE" />
+        </div>
+        <div class="field-col">
+          <label for="asDuration">Độ dài (s):</label>
+          <input type="number" id="asDuration" step="0.5" value="3.0" />
+        </div>
+        <div class="field-col">
+          <label for="asCamera">Chuyển động Camera:</label>
+          <input type="text" id="asCamera" value="push 1.00>1.12" />
+        </div>
+      </div>
+      <div class="field-row-2">
+        <div class="field-col">
+          <label for="asDesc">Mô tả cảnh quay (Tiếng Việt):</label>
+          <input type="text" id="asDesc" placeholder="VD: Cận cảnh mở hộp sản phẩm dưới nắng sớm..." />
+        </div>
+        <div class="field-col">
+          <label for="asOst">Chữ nổi màn hình (On-Screen Text):</label>
+          <input type="text" id="asOst" placeholder="Tuỳ chọn..." />
+        </div>
+      </div>
+      <div class="field-col">
+        <label for="asVo">Lời thoại Voiceover (Tiếng Việt):</label>
+        <input type="text" id="asVo" placeholder="VD: [excitedly] Điểm ăn tiền nhất nằm ngay ở đây..." />
+      </div>
+      <div class="field-col">
+        <label for="asImgPrompt">Image Prompt (để trống sẽ tự sinh từ Style Bible):</label>
+        <textarea id="asImgPrompt"></textarea>
+      </div>
+      <div class="field-col">
+        <label for="asVidPrompt">Video Motion Prompt (để trống sẽ tự sinh):</label>
+        <textarea id="asVidPrompt"></textarea>
+      </div>
+      <div class="modal-actions">
+        <button type="button" class="btn-outline" data-close-modal="addSceneModal">Hủy</button>
+        <button type="button" class="btn-primary" data-ui="submitAddScene">➕ Thêm Cảnh Vào Cuối Timeline</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL 3: STYLE BIBLE -->
+  <div id="styleBibleModal" class="modal-backdrop">
+    <div class="modal">
+      <h3>🎨 Hồ Sơ Đồng Nhất Hình Ảnh (Visual Continuity Bible)</h3>
+      <p style="font-size:12px; color:var(--muted);">Các mô tả khóa cố định giúp mọi cảnh trong dự án giữ nguyên cùng một nhân vật, sản phẩm, bối cảnh và ánh sáng:</p>
+      <div class="field-col">
+        <label for="sbProduct">Sản phẩm / Chủ thể chính (Product / Subject Anchor):</label>
+        <textarea id="sbProduct"></textarea>
+      </div>
+      <div class="field-col">
+        <label for="sbEnv">Bối cảnh không gian (Environment Anchor):</label>
+        <textarea id="sbEnv"></textarea>
+      </div>
+      <div class="field-col">
+        <label for="sbChar">Nhân vật / Bàn tay (Character Anchor):</label>
+        <textarea id="sbChar"></textarea>
+      </div>
+      <div class="field-col">
+        <label for="sbCam">Phong cách ống kính &amp; Ánh sáng (Camera &amp; Lighting):</label>
+        <textarea id="sbCam"></textarea>
+      </div>
+      <div class="modal-actions">
+        <button type="button" class="btn-outline" data-close-modal="styleBibleModal">Đóng</button>
+        <button type="button" class="btn-primary" data-ui="saveStyleBible">💾 Lưu Hồ Sơ Đồng Nhất</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL 4: LOGIN / SWITCH USER -->
+  <div id="loginModal" class="modal-backdrop">
+    <div class="modal modal-sm">
+      <h3>👤 Đăng Nhập Hệ Thống</h3>
+      <p style="font-size:12px; color:var(--muted);">Nhập tài khoản của bạn. Mật khẩu <code>admin</code> lần đầu nằm trong biến <code>VF_ADMIN_PASSWORD</code> hoặc file <code>.initial_admin_password</code> trong Workspace.</p>
+      <div class="field-col">
+        <label for="loginUsername">Tên đăng nhập (Username):</label>
+        <input type="text" id="loginUsername" value="" autocomplete="username" />
+      </div>
+      <div class="field-col">
+        <label for="loginPassword">Mật khẩu (Password):</label>
+        <input type="password" id="loginPassword" value="" autocomplete="current-password" />
+      </div>
+      <div class="modal-actions">
+        <button type="button" class="btn-outline" data-close-modal="loginModal">Đóng</button>
+        <button type="button" class="btn-primary" data-ui="submitLogin">Đăng Nhập</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL 5: CHANGE PASSWORD -->
+  <div id="changePasswordModal" class="modal-backdrop">
+    <div class="modal modal-sm">
+      <h3>🔒 Đổi Mật Khẩu Cá Nhân</h3>
+      <div class="field-col">
+        <label for="cpOldPassword">Mật khẩu hiện tại:</label>
+        <input type="password" id="cpOldPassword" value="" autocomplete="current-password" />
+      </div>
+      <div class="field-col">
+        <label for="cpNewPassword">Mật khẩu mới (tối thiểu 8 ký tự):</label>
+        <input type="password" id="cpNewPassword" value="" autocomplete="new-password" />
+      </div>
+      <div class="modal-actions">
+        <button type="button" class="btn-outline" data-close-modal="changePasswordModal">Hủy</button>
+        <button type="button" class="btn-primary" data-ui="submitChangePassword">💾 Cập Nhật Mật Khẩu</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL 6: ADD USER -->
+  <div id="addUserModal" class="modal-backdrop">
+    <div class="modal modal-sm">
+      <h3>➕ Tạo Tài Khoản Thành Viên Mới</h3>
+      <div class="field-col">
+        <label for="nuUsername">Tên đăng nhập (Username):</label>
+        <input type="text" id="nuUsername" placeholder="VD: editor_minh" />
+      </div>
+      <div class="field-col">
+        <label for="nuDisplayName">Tên hiển thị:</label>
+        <input type="text" id="nuDisplayName" placeholder="VD: Minh (Video Editor)" />
+      </div>
+      <div class="field-col">
+        <label for="nuPassword">Mật khẩu khởi tạo:</label>
+        <input type="password" id="nuPassword" value="" autocomplete="new-password" />
+      </div>
+      <div class="field-col">
+        <label for="nuRole">Phân quyền (Role):</label>
+        <select id="nuRole">
+          <option value="member">Member (Tạo &amp; Quản lý dự án của mình)</option>
+          <option value="admin">Admin (Toàn quyền quản lý Team &amp; Hệ thống)</option>
+        </select>
+      </div>
+      <div class="modal-actions">
+        <button type="button" class="btn-outline" data-close-modal="addUserModal">Hủy</button>
+        <button type="button" class="btn-success" data-ui="submitAddUser">➕ Tạo User</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL 7: ADD / UPDATE GOOGLE FLOW ACCOUNT -->
+  <div id="flowAccountModal" class="modal-backdrop">
+    <div class="modal">
+      <h3>🔑 Thêm / Cập Nhật Tài Khoản Google Flow ULTRA</h3>
+      <input type="hidden" id="faId" value="" />
+      <div class="field-col">
+        <label for="faLabel">Tên gợi nhớ tài khoản:</label>
+        <input type="text" id="faLabel" value="" placeholder="VD: Google Flow ULTRA #2" />
+      </div>
+      <div class="field-col">
+        <label for="faUrl">Link Dự Án Google Flow:</label>
+        <input type="text" id="faUrl" value="https://flow.google.com" />
+      </div>
+      <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
+        <div class="field-col">
+          <label for="faShared">Quyền sử dụng:</label>
+          <select id="faShared">
+            <option value="true">Chia sẻ cho cả Team cùng tạo Video</option>
+            <option value="false">Chỉ mình tôi sử dụng</option>
+          </select>
+        </div>
+        <div class="field-col">
+          <label for="faHeadless">Chế độ trình duyệt tự động:</label>
+          <select id="faHeadless">
+            <option value="true">Chạy ngầm (Headless)</option>
+            <option value="false">Hiển thị cửa sổ Chrome</option>
+          </select>
+        </div>
+      </div>
+      <div class="field-col">
+        <label for="faCookies">Dán Cookie JSON (Cookie-Editor trên flow.google.com — hoặc để trống rồi bấm "Login Chrome"):</label>
+        <textarea id="faCookies" style="height:140px; font-family:Consolas,monospace;" placeholder="Để trống nếu muốn đăng nhập trực tiếp qua nút '🌐 Login Chrome', hoặc dán JSON Cookie vào đây..."></textarea>
+      </div>
+      <div class="modal-actions">
+        <button type="button" class="btn-outline" data-close-modal="flowAccountModal">Hủy</button>
+        <button type="button" class="btn-primary" data-ui="submitFlowAccount">💾 Lưu Tài Khoản Google Flow</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Non-blocking Toast Stack -->
+  <div id="toastStack" class="toast-stack" aria-live="polite"></div>
+
+  <script type="module" src="/static/js/studio.js"></script>
+</body>
+</html>

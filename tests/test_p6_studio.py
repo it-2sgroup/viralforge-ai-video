@@ -360,19 +360,36 @@ class HttpEndToEndTests(unittest.TestCase):
 
 class UiAndLifecycleTests(unittest.TestCase):
     def setUp(self) -> None:
-        self.html = (REPO / "vforge/studio/templates/app.html").read_text(encoding="utf-8")
+        self.html = (REPO / "vforge/studio/static/index.html").read_text(encoding="utf-8")
+        self.studio_js = (REPO / "vforge/studio/static/js/studio.js").read_text(encoding="utf-8")
+        self.dom_js = (REPO / "vforge/studio/static/js/dom.js").read_text(encoding="utf-8")
 
     def test_cleanup_button_asks_for_confirmation_and_switches_view_correctly(self) -> None:
-        body = self.html[self.html.index("async function triggerCleanupFlowCloud"):]
-        body = body[:body.index("// Users Management")]
+        body = self.studio_js[self.studio_js.index("async function triggerCleanupFlowCloud"):]
+        body = body[:body.index("/* ---------- Users Management ---------- */")]
         self.assertIn("confirm(", body)
         self.assertNotIn('switchView("studio")', body)
         self.assertIn('switchView("studioView"', body)
 
     def test_new_flow_account_button_creates_an_account_instead_of_overwriting_account_1(self) -> None:
-        line = next(l for l in self.html.splitlines() if "function openFlowAccountModal" in l)
-        self.assertNotIn('value = "1"', line)
+        body = self.studio_js[self.studio_js.index("function openFlowAccountModal"):]
+        body = body[:body.index("function editFlowAccount")]
+        self.assertNotIn('value = "1"', body)
+        self.assertIn('.value = ""', body)
         self.assertIn('id="faId" value=""', self.html)
+
+    def test_modular_static_files_exist_and_legacy_monolith_is_gone(self) -> None:
+        self.assertFalse((REPO / "vforge/studio/templates/app.html").exists())
+        for rel in (
+            "vforge/studio/static/index.html",
+            "vforge/studio/static/styles.css",
+            "vforge/studio/static/js/api.js",
+            "vforge/studio/static/js/dom.js",
+            "vforge/studio/static/js/studio.js",
+        ):
+            self.assertTrue((REPO / rel).is_file(), rel)
+        self.assertIn("reconcileScenesGrid", self.dom_js)
+        self.assertIn('/static/js/studio.js', self.html)
 
     def test_startup_uses_lifespan_not_the_deprecated_on_event(self) -> None:
         source = (REPO / "vforge/studio/server.py").read_text(encoding="utf-8")
