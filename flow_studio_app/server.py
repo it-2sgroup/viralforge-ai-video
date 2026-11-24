@@ -155,10 +155,40 @@ def serve_spa() -> HTMLResponse:
 
 
 # --- Media File Serving ---
+_MEDIA_TOP_LEVEL = ("projects", "reference")  # plus work_* and studio_storage/<proj_*|quick_playground|viral_refs_*>
+_MEDIA_STORAGE_SUBDIRS = ("proj_", "viral_refs_")
+
+
+def _media_path_allowed(parts: tuple) -> bool:
+    """Only project media may be served. Secrets (.env, cookies, DB, Chrome profiles) and any dot-folder are refused."""
+    if not parts:
+        return False
+    for part in parts:
+        low = part.lower()
+        if part.startswith("."):
+            return False
+        if low.endswith((".db", ".db-wal", ".db-shm", ".db-journal")):
+            return False
+        if low.startswith(("flow_cookies", "chrome_flow_profile")):
+            return False
+    top = parts[0]
+    if top in _MEDIA_TOP_LEVEL or top.startswith("work_"):
+        return len(parts) > 1
+    if top == "studio_storage" and len(parts) > 2:
+        sub = parts[1]
+        return sub == "quick_playground" or sub.startswith(_MEDIA_STORAGE_SUBDIRS)
+    return False
+
+
 @app.get("/media/{file_path:path}")
 def serve_media(file_path: str):
-    target = (PROJECT_ROOT / file_path).resolve()
-    if not str(target).startswith(str(PROJECT_ROOT.resolve())) or not target.is_file():
+    root = PROJECT_ROOT.resolve()
+    try:
+        target = (root / file_path).resolve()
+        rel = target.relative_to(root)  # real containment check (a prefix-sharing sibling folder is not "inside")
+    except (ValueError, OSError):
+        raise HTTPException(status_code=404, detail="Media file not found")
+    if not target.is_file() or not _media_path_allowed(rel.parts):
         raise HTTPException(status_code=404, detail="Media file not found")
     return FileResponse(str(target))
 
