@@ -533,16 +533,21 @@ def api_rotate_cookie_now(account_id: Optional[int] = None, user: dict = Depends
 
 @app.post("/api/flow-accounts/interactive-login")
 def api_interactive_flow_login(account_id: Optional[int] = None, user: dict = Depends(get_current_user)):
+    tracker = get_user_tracker(user["id"])
+    if tracker.status == "running":
+        raise HTTPException(status_code=409, detail="Đang mở cửa sổ Chrome đăng nhập hoặc tiến trình khác đang chạy. Hãy kiểm tra thanh Taskbar!")
+
     def _bg():
-        tracker = get_user_tracker(tracker_key(user["id"], account_id))
-        tracker.start("🌐 Mở Chrome Hồ Sơ Cố Định (Persistent Profile) — Đăng nhập Google Flow 1 lần", 1)
-        tracker.log("🖥️ Cửa sổ Chrome đang mở tại https://flow.google.com — Hãy đăng nhập Google Flow (hoặc kiểm tra đã vào trang dự án). Hệ thống sẽ tự động lưu Hồ sơ cố định + Cookie xoay vòng...")
-        res = refresh_flow_cookie_session_once(user_id=user["id"], interactive_login=True, wait_login_sec=240, account_id=account_id)
+        tracker.start("🌐 Mở Cửa Sổ Chrome Hồ Sơ Cố Định — Đăng nhập Google Flow 1 lần", 1)
+        tracker.log("🖥️ Cửa sổ Google Chrome thật đã bật lên màn hình — Hãy đăng nhập tài khoản Google của bạn. Khi vào tới trang dự án Flow, hệ thống tự động lưu Cookie & đóng cửa sổ...")
+        res = refresh_flow_cookie_session_once(user_id=user["id"], interactive_login=True, wait_login_sec=300, account_id=account_id)
         if res.get("alive"):
             tracker.completed_steps = 1
             tracker.finish(True, f"✅ Đã lưu Hồ Sơ Chrome Cố Định & {res.get('cookie_count', 0)} Cookie xoay vòng tự động!")
+        elif res.get("error"):
+            tracker.finish(False, f"❌ Không mở được cửa sổ Chrome đăng nhập: {res.get('error')}")
         else:
-            tracker.finish(False, f"⚠️ Chưa phát hiện phiên đăng nhập hợp lệ trên flow.google.com ({res.get('landed_url', '')}).")
+            tracker.finish(False, f"⚠️ Chưa hoàn tất đăng nhập Google Flow ({res.get('landed_url', 'đã đóng cửa sổ')}).")
 
     t = threading.Thread(target=_bg, daemon=True)
     t.start()

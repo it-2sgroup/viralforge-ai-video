@@ -2,8 +2,14 @@
 from __future__ import annotations
 
 import json
+import os
+import shutil
+import socket
+import subprocess
+import sys
 import threading
 import time
+import urllib.parse
 from datetime import datetime
 from pathlib import Path
 from typing import Dict
@@ -129,7 +135,18 @@ def persist_rotated_cookies(context, acc_id: Optional[int] = None) -> int:
             row = conn.execute("SELECT * FROM flow_accounts WHERE id = ?", (acc_id,)).fetchone() if acc_id else None
             acc = dict(row) if row else None
             default_id = conn.execute("SELECT MIN(id) FROM flow_accounts").fetchone()[0]
-            target_id = acc["id"] if acc else default_id
+
+            if default_id is None:
+                cur = conn.execute(
+                    """INSERT INTO flow_accounts
+                       (owner_user_id, label, project_url, cookies_raw, cookie_count, is_shared, headless, status, updated_at)
+                       VALUES (1, 'Google Flow ULTRA #1', 'https://flow.google.com', ?, ?, 1, 1, 'active', ?)""",
+                    (raw_fresh, len(fresh_cookies), now),
+                )
+                default_id = cur.lastrowid
+                target_id = default_id
+            else:
+                target_id = acc["id"] if acc else default_id
 
             if target_id is not None and target_id == default_id:
                 (core_db.PROJECT_ROOT / "flow_cookies.txt").write_text(raw_fresh + "\n", encoding="utf-8")
@@ -170,6 +187,157 @@ def refresh_flow_cookie_session_once(
         return {"ok": True, "skipped": True, "reason": f"{busy} Bỏ qua lượt xoay vòng cookie này."}
 
 
+def _find_chrome_or_edge_exe() -> Optional[str]:
+    """Locate genuine Google Chrome or Microsoft Edge binary so interactive login launches cleanly
+    in a visible desktop window without Playwright's anti-signin flags (`--use-mock-keychain`, `SW_HIDE`)."""
+    candidates: List[str] = []
+    if sys.platform == "win32":
+        for env_key in ("PROGRAMFILES", "PROGRAMFILES(X86)", "LOCALAPPDATA"):
+            base = os.environ.get(env_key)
+            if base:
+                candidates.append(str(Path(base) / "Google" / "Chrome" / "Application" / "chrome.exe"))
+                candidates.append(str(Path(base) / "Microsoft" / "Edge" / "Application" / "msedge.exe"))
+    for name in ("google-chrome", "chrome", "msedge", "microsoft-edge"):
+        found = shutil.which(name)
+        if found:
+            candidates.append(found)
+    for c in candidates:
+        if c and Path(c).is_file():
+            return c
+    return None
+
+
+def _free_tcp_port() -> int:
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.bind(("127.0.0.1", 0))
+        return int(s.getsockname()[1])
+
+
+def _run_interactive_login_window(
+    playwright_inst,
+    pdir: Path,
+    flow_url: str,
+    acc_id: Optional[int],
+    wait_login_sec: int,
+) -> tuple[bool, int, bool, str, str]:
+    """Open a real visible Chrome/Edge window (`SW_SHOWNORMAL`) attached via CDP so:
+    1. Windows never hides the window even when Web Studio runs as a background process.
+    2. Google Sign-In never blocks login with 'This browser or app may not be secure'.
+    3. Landing on `/about` automatically forwards straight to Google Sign-In."""
+    pdir.mkdir(parents=True, exist_ok=True)
+    _cleanup_stale_profile_processes(pdir)
+
+    exe = _find_chrome_or_edge_exe()
+    if not exe:
+        raise RuntimeError("Không tìm thấy Google Chrome hoặc Microsoft Edge trên máy để mở cửa sổ đăng nhập.")
+
+    port = _free_tcp_port()
+    target_continue = flow_url if "flow.google.com" in flow_url else "https://flow.google.com/"
+    signin_url = "https://accounts.google.com/ServiceLogin?continue=" + urllib.parse.quote(target_continue, safe="")
+
+    cmd = [
+        exe,
+        f"--user-data-dir={pdir}",
+        f"--remote-debugging-port={port}",
+        "--no-first-run",
+        "--no-default-browser-check",
+        "--start-maximized",
+        "--new-window",
+        target_continue,
+    ]
+
+    popen_kwargs: dict = {"stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL}
+    if sys.platform == "win32":
+        si = subprocess.STARTUPINFO()
+        si.dwFlags |= subprocess.STARTF_USESHOWWINDOW
+        si.wShowWindow = 1  # SW_SHOWNORMAL — overrides hidden daemon console window!
+        popen_kwargs["startupinfo"] = si
+        popen_kwargs["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP
+
+    proc = subprocess.Popen(cmd, **popen_kwargs)
+    cur_url = ""
+    title = ""
+    alive = False
+    saved_count = 0
+    has_psidts = False
+
+    try:
+        browser = None
+        for _ in range(25):
+            if proc.poll() is not None:
+                break
+            try:
+                browser = playwright_inst.chromium.connect_over_cdp(f"http://127.0.0.1:{port}", timeout=3000)
+                break
+            except Exception:
+                time.sleep(0.5)
+
+        if browser and browser.contexts:
+            context = browser.contexts[0]
+            redirected_to_signin = False
+            t0 = time.time()
+
+            while time.time() - t0 < wait_login_sec:
+                if proc.poll() is not None:
+                    break
+                pages = list(context.pages)
+                if not pages:
+                    time.sleep(1.0)
+                    continue
+                page = pages[-1]
+                try:
+                    cur_url = page.url or ""
+                except Exception:
+                    cur_url = ""
+
+                # If expired session dumped user onto marketing `/about` page, jump straight to Google Sign-In once!
+                if not redirected_to_signin and "flow.google.com/about" in cur_url:
+                    redirected_to_signin = True
+                    try:
+                        page.goto(signin_url, wait_until="domcontentloaded", timeout=30000)
+                        cur_url = page.url or ""
+                    except Exception:
+                        pass
+
+                if (
+                    ("flow.google.com" in cur_url or "labs.google/fx" in cur_url)
+                    and "/about" not in cur_url
+                    and "accounts.google.com" not in cur_url
+                ):
+                    page.wait_for_timeout(4000)
+                    alive = True
+                    try:
+                        title = page.title()
+                    except Exception:
+                        pass
+                    saved_count = persist_rotated_cookies(context, acc_id)
+                    try:
+                        cks = context.cookies()
+                        has_psidts = any("PSIDTS" in (c.get("name") or "") for c in cks)
+                    except Exception:
+                        pass
+                    break
+
+                time.sleep(1.5)
+
+            try:
+                browser.close()
+            except Exception:
+                pass
+    finally:
+        if proc.poll() is None:
+            try:
+                proc.terminate()
+                proc.wait(timeout=5)
+            except Exception:
+                try:
+                    proc.kill()
+                except Exception:
+                    pass
+
+    return alive, saved_count, has_psidts, cur_url, title
+
+
 def _refresh_flow_cookie_session_impl(
     user_id: int, interactive_login: bool, wait_login_sec: int, account_id: Optional[int] = None
 ) -> dict:
@@ -194,49 +362,47 @@ def _refresh_flow_cookie_session_impl(
 
     flow_url = flow_accounts.flow_url_for(acc)
 
-    with flow_lock.FlowBrowserLock("flow-login" if interactive_login else "cookie-rotation", timeout=60 if interactive_login else 0, key=key):
+    with flow_lock.FlowBrowserLock("flow-login" if interactive_login else "cookie-rotation", timeout=15 if interactive_login else 0, key=key):
         try:
             with sync_playwright() as p:
-                headless = False if interactive_login else True
-                cookies_ts = float(acc.get("updated_at") or 0.0) if acc else 0.0
-                context, page = open_persistent_flow_context(
-                    p, headless=headless, pw_cookies=pw_cookies, cookies_updated_at=cookies_ts, profile_dir=pdir
-                )
-                try:
-                    page.goto(flow_url, wait_until="domcontentloaded", timeout=60000)
-                except Exception:
-                    pass
-                page.wait_for_timeout(6000)
-
                 if interactive_login:
-                    t0 = time.time()
-                    while time.time() - t0 < wait_login_sec:
-                        cur_u = page.url
-                        if "flow.google.com" in cur_u and "/about" not in cur_u and "accounts.google.com" not in cur_u:
-                            # Wait 4 extra seconds for Google Flow cookies & IndexedDB to settle
-                            page.wait_for_timeout(4000)
-                            break
-                        page.wait_for_timeout(2000)
-
-                cur_url = page.url
-                title = ""
-                try:
-                    title = page.title()
-                except Exception:
-                    pass
-                alive = ("flow.google.com" in cur_url and "/about" not in cur_url and "accounts.google.com" not in cur_url)
-
-                saved_count = 0
-                has_psidts = False
-                if alive:
-                    saved_count = persist_rotated_cookies(context, acc["id"] if acc else None)
+                    alive, saved_count, has_psidts, cur_url, title = _run_interactive_login_window(
+                        p,
+                        pdir=pdir,
+                        flow_url=flow_url,
+                        acc_id=acc["id"] if acc else None,
+                        wait_login_sec=wait_login_sec,
+                    )
+                else:
+                    cookies_ts = float(acc.get("updated_at") or 0.0) if acc else 0.0
+                    context, page = open_persistent_flow_context(
+                        p, headless=True, pw_cookies=pw_cookies, cookies_updated_at=cookies_ts, profile_dir=pdir
+                    )
                     try:
-                        cks = context.cookies()
-                        has_psidts = any("PSIDTS" in (c.get("name") or "") for c in cks)
+                        page.goto(flow_url, wait_until="domcontentloaded", timeout=60000)
                     except Exception:
                         pass
+                    page.wait_for_timeout(6000)
 
-                context.close()
+                    cur_url = page.url
+                    title = ""
+                    try:
+                        title = page.title()
+                    except Exception:
+                        pass
+                    alive = ("flow.google.com" in cur_url and "/about" not in cur_url and "accounts.google.com" not in cur_url)
+
+                    saved_count = 0
+                    has_psidts = False
+                    if alive:
+                        saved_count = persist_rotated_cookies(context, acc["id"] if acc else None)
+                        try:
+                            cks = context.cookies()
+                            has_psidts = any("PSIDTS" in (c.get("name") or "") for c in cks)
+                        except Exception:
+                            pass
+
+                    context.close()
 
             now = time.time()
             iso = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
