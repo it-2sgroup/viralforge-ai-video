@@ -203,9 +203,9 @@ class DoctorTests(unittest.TestCase):
 
 class ToolkitGuardTests(unittest.TestCase):
     def setUp(self) -> None:
-        import vf
+        from vforge.cli import common as cli_common
 
-        self.vf = vf
+        self.vf = cli_common
         self.args = argparse.Namespace(allow_dirty=False, json=True)
         self._env = mock.patch.dict(os.environ, {k: v for k, v in os.environ.items() if k != "VF_DEV"}, clear=True)
         self._env.start()

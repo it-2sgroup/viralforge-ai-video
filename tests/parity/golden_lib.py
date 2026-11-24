@@ -14,7 +14,8 @@ GOLDEN_DIR = Path(__file__).resolve().parent / "golden"
 
 VF_COMMANDS = [
     "new", "status", "flow-doctor", "flow-login", "flow-rotate", "research-add", "brief-validate",
-    "plan-validate", "gen", "edit", "retry", "flow-accounts", "batch", "workspace",
+    "plan-validate", "gen", "edit", "retry", "flow-accounts", "batch", "workspace", "flow-cleanup",
+    "research-niche", "analyze-url", "plan", "generate", "postprod",  # the lower-level commands are vf subcommands too
 ]
 VF_SUBCOMMANDS = [("workspace", "init"), ("workspace", "doctor"), ("workspace", "migrate")]
 VIRALFORGE_COMMANDS = ["research-niche", "analyze-url", "plan", "generate", "postprod"]
@@ -128,7 +129,7 @@ def compute_db_schema() -> dict:
 
 
 def compute_project_flow() -> dict:
-    import viralforge
+    from vforge.cli.commands import plan_io
 
     out: dict = {}
     with H.sandbox() as sb:
@@ -173,7 +174,7 @@ def compute_project_flow() -> dict:
         out["db_after_sync"] = H.normalize(_db_dump(pid), sb.root)
         step("status_after_plan", "status", slug)
 
-        exported = viralforge.export_project_to_plan_json(pid, sb.root / "exported_plan.json")
+        exported = plan_io.export_project_to_plan_json(pid, sb.root / "exported_plan.json")
         out["exported_plan"] = H.normalize(exported, sb.root)
 
         # re-import must be idempotent (same scene rows, no duplicates)

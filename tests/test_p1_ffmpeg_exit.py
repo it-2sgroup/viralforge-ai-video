@@ -11,8 +11,9 @@ from unittest import mock
 
 import vforge.core.database as db
 import vforge.flow.worker as fw
-import viralforge
-import vf
+from vforge.cli import common as cli_common
+from vforge.cli.commands import edit as edit_cmd
+
 from tests.parity import fixtures as fx
 from tests.parity import harness as H
 
@@ -123,8 +124,8 @@ class RetryTests(unittest.TestCase):
         with H.sandbox() as sb:
             slug, pid, _ = _make_project(sb)
             calls: list = []
-            with mock.patch.object(vf, "run_project_scenes_worker", self._worker(sb, pid, "error", calls)), \
-                 mock.patch.object(viralforge, "cmd_postprod", self._no_postprod()):
+            with mock.patch.object(cli_common, "run_project_scenes_worker", self._worker(sb, pid, "error", calls)), \
+                 mock.patch.object(edit_cmd, "cmd_postprod", self._no_postprod()):
                 code, text = H.run_vf("retry", slug, "--scenes", "1", "--json")
             data = H.extract_json(text)
             self.assertEqual(2, code, data)
@@ -134,8 +135,8 @@ class RetryTests(unittest.TestCase):
     def test_clip_still_missing_after_render_exits_2(self) -> None:
         with H.sandbox() as sb:
             slug, pid, _ = _make_project(sb)
-            with mock.patch.object(vf, "run_project_scenes_worker", self._worker(sb, pid, "nothing", [])), \
-                 mock.patch.object(viralforge, "cmd_postprod", self._no_postprod()):
+            with mock.patch.object(cli_common, "run_project_scenes_worker", self._worker(sb, pid, "nothing", [])), \
+                 mock.patch.object(edit_cmd, "cmd_postprod", self._no_postprod()):
                 code, text = H.run_vf("retry", slug, "--scenes", "2", "--json")
             data = H.extract_json(text)
             self.assertEqual(2, code, data)
@@ -145,7 +146,7 @@ class RetryTests(unittest.TestCase):
         with H.sandbox() as sb:
             slug, pid, _ = _make_project(sb)
             calls: list = []
-            with mock.patch.object(vf, "run_project_scenes_worker", self._worker(sb, pid, "ok", calls)):
+            with mock.patch.object(cli_common, "run_project_scenes_worker", self._worker(sb, pid, "ok", calls)):
                 code, text = H.run_vf("retry", slug, "--scenes", "1", "--ref", "reference/does-not-exist.png", "--json")
             self.assertEqual(1, code)
             self.assertEqual([], calls)
@@ -155,8 +156,8 @@ class RetryTests(unittest.TestCase):
         with H.sandbox() as sb:
             slug, pid, _ = _make_project(sb)
             post = lambda args: {"merged": "studio_storage/x.mp4", "plan_to_project": {"ran": False}, "issues": []}
-            with mock.patch.object(vf, "run_project_scenes_worker", self._worker(sb, pid, "ok", [])), \
-                 mock.patch.object(viralforge, "cmd_postprod", post):
+            with mock.patch.object(cli_common, "run_project_scenes_worker", self._worker(sb, pid, "ok", [])), \
+                 mock.patch.object(edit_cmd, "cmd_postprod", post):
                 code, text = H.run_vf("retry", slug, "--scenes", "1", "--json")
             data = H.extract_json(text)
             self.assertEqual(0, code, data)
@@ -169,8 +170,8 @@ class RetryTests(unittest.TestCase):
             voice.mkdir(parents=True, exist_ok=True)
             (voice / "scene_01_fitted.wav").write_bytes(os.urandom(4000))  # not a real wav -> ffmpeg fails
             post = lambda args: {"merged": "studio_storage/x.mp4", "plan_to_project": {"ran": False}, "issues": []}
-            with mock.patch.object(vf, "run_project_scenes_worker", self._worker(sb, pid, "ok", [])), \
-                 mock.patch.object(viralforge, "cmd_postprod", post):
+            with mock.patch.object(cli_common, "run_project_scenes_worker", self._worker(sb, pid, "ok", [])), \
+                 mock.patch.object(edit_cmd, "cmd_postprod", post):
                 code, text = H.run_vf("retry", slug, "--scenes", "1", "--json")
             data = H.extract_json(text)
             self.assertEqual(0, code, data)

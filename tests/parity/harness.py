@@ -37,8 +37,10 @@ class Sandbox:
 
 
 def _patch(patches: list, module, name: str, value) -> None:
-    if hasattr(module, name):
-        patches.append(mock.patch.object(module, name, value))
+    # Strict on purpose: a silently skipped patch would let a test write into the real data folder.
+    if not hasattr(module, name):
+        raise AttributeError(f"{module.__name__} has no attribute {name!r} to redirect into the sandbox")
+    patches.append(mock.patch.object(module, name, value))
 
 
 @contextlib.contextmanager
@@ -53,8 +55,7 @@ def sandbox():
         import vforge.core.database as db
         import vforge.flow.worker as fw
         import vforge.studio.server as srv
-        import viralforge
-        import vf
+        from vforge.cli import common as cli_common
 
         patches: list = [mock.patch.dict(os.environ, FIXED_ENV)]
         _patch(patches, db, "PROJECT_ROOT", root)
@@ -66,10 +67,9 @@ def sandbox():
         _patch(patches, fw, "FLOW_BROWSER_LOCK_FILE", sb.storage / ".flow_browser.lock")
         _patch(patches, srv, "PROJECT_ROOT", root)
         _patch(patches, srv, "MEDIA_STORAGE_DIR", sb.storage)
-        _patch(patches, vf, "PROJECT_ROOT", root)
-        _patch(patches, vf, "PROJECTS_DIR", sb.projects)
-        _patch(patches, viralforge, "PROJECT_ROOT", root)
-        _patch(patches, viralforge, "MEDIA_STORAGE_DIR", sb.storage)
+        _patch(patches, cli_common, "PROJECT_ROOT", root)
+        _patch(patches, cli_common, "PROJECTS_DIR", sb.projects)
+        _patch(patches, cli_common, "MEDIA_STORAGE_DIR", sb.storage)
         for p in patches:
             p.start()
         try:
@@ -97,13 +97,13 @@ def extract_json(text: str):
 
 
 def run_vf(*argv: str) -> tuple[int, str]:
-    import vf
+    from vforge.cli.main import main as vf_main
 
     buf = io.StringIO()
     code = 0
     with mock.patch.object(sys, "argv", ["vf.py", *argv]), contextlib.redirect_stdout(buf):
         try:
-            vf.main()
+            vf_main()
         except SystemExit as exc:
             code = int(exc.code or 0)
     return code, buf.getvalue()

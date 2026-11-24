@@ -1,0 +1,197 @@
+"""`retry`: regenerate defective scenes."""
+from __future__ import annotations
+
+import argparse
+import json
+import shutil
+import subprocess
+
+from vforge.cli import common as C
+
+
+def cmd_retry(args: argparse.Namespace) -> int:
+    """Retry 1 or more defective scenes (e.g. hallucinated product packaging),
+    optionally updating their reference image and prompt in plan.json + DB,
+    wiping the old cached clip/first-frame/silent-backup, regenerating on Google Flow
+    with force_regenerate=True, re-muxing the existing fitted ElevenLabs v3 voiceover,
+    and re-assembling the 1.55x master video."""
+    blocked = C.toolkit_guard(args, "retry")
+    if blocked is not None:
+        return blocked
+    C.load_dotenv_file()
+    C.init_db()
+    slug = args.slug.strip().lower()
+    pdir = C.get_project_dir(slug)
+    plan_path = pdir / "02_plan" / "plan.json"
+
+    wanted_orders = [int(x.strip()) for x in (args.scenes or "").split(",") if x.strip().isdigit()]
+    if not wanted_orders:
+        C.emit_output({"ok": False, "command": "retry", "summary": "Vui lòng chỉ định số thứ tự cảnh cần tạo lại qua `--scenes <N>` (VD: `--scenes 4`)."}, as_json=args.json)
+        return C.EXIT_INPUT
+
+    if args.ref and not (C.PROJECT_ROOT / args.ref.strip()).exists():
+        C.emit_output(
+            {"ok": False, "command": "retry", "summary": f"File ảnh tham chiếu `--ref {args.ref}` không tồn tại; chưa thay đổi gì."},
+            as_json=args.json,
+        )
+        return C.EXIT_INPUT
+
+    # 1. If plan.json exists, update ref_image_relpath / video_prompt / image_prompt for the target scenes
+    pid = C._ensure_synced_db_project(slug)
+    if plan_path.exists():
+        plan_data = C.read_json(plan_path)
+        if pid > 0:
+            plan_data["project_id"] = pid
+        if args.ref or args.video_prompt or args.image_prompt:
+            for sc in plan_data.get("scenes", []):
+                if int(sc.get("scene_order") or 0) in wanted_orders:
+                    if args.ref:
+                        sc["ref_image_relpath"] = args.ref.strip()
+                    if args.video_prompt:
+                        sc["video_prompt"] = args.video_prompt.strip()
+                    if args.image_prompt:
+                        sc["image_prompt"] = args.image_prompt.strip()
+        plan_path.write_text(json.dumps(plan_data, ensure_ascii=False, indent=2), encoding="utf-8")
+        from vforge.cli.commands.plan_io import import_plan_json_to_db
+        pid = import_plan_json_to_db(plan_path)
+
+    conn = C.get_db()
+    placeholders = ",".join("?" for _ in wanted_orders)
+    rows = conn.execute(
+        f"SELECT id, scene_order, duration_sec FROM scenes WHERE project_id = ? AND scene_order IN ({placeholders}) ORDER BY scene_order ASC",
+        [pid, *wanted_orders],
+    ).fetchall()
+
+    if not rows:
+        conn.close()
+        C.emit_output({"ok": False, "command": "retry", "summary": f"Không tìm thấy cảnh {wanted_orders} trong dự án #{pid}."}, as_json=args.json)
+        return 1
+
+    sdir = C.PROJECT_ROOT / "studio_storage" / f"proj_{pid}"
+    voice_dir = sdir / "elevenlabs_voices"
+    trim_dir = sdir / "trimmed_voiced"
+    # Projects made without voiceover never created these folders; the silent-backup copy below needs them.
+    voice_dir.mkdir(parents=True, exist_ok=True)
+    trim_dir.mkdir(parents=True, exist_ok=True)
+    scene_ids = []
+
+    for r in rows:
+        sid, od = r["id"], r["scene_order"]
+        scene_ids.append(sid)
+        if args.ref:
+            conn.execute("UPDATE scenes SET ref_image_relpath = ? WHERE id = ?", (args.ref.strip(), sid))
+        if args.video_prompt:
+            conn.execute("UPDATE scenes SET video_prompt = ? WHERE id = ?", (args.video_prompt.strip(), sid))
+        if args.image_prompt:
+            conn.execute("UPDATE scenes SET image_prompt = ? WHERE id = ?", (args.image_prompt.strip(), sid))
+
+        # Clear old generated clip, first-frame, and cached silent clip so it cleanly regenerates
+        conn.execute("UPDATE scenes SET first_frame_relpath = '', video_clip_relpath = '', status = 'draft' WHERE id = ?", (sid,))
+        for stale in [
+            sdir / f"scene_{sid}_clip.mp4",
+            sdir / f"scene_{sid}_first_frame.jpg",
+            voice_dir / f"scene_{sid}_raw_silent.mp4",
+            trim_dir / f"voiced_scene_{od:02d}_{sid}.mp4",
+            pdir / "03_assets" / "videos" / f"scene_{od:02d}_clip.mp4",
+            pdir / "03_assets" / "images" / f"scene_{od:02d}_first_frame.jpg",
+        ]:
+            if stale.exists():
+                stale.unlink(missing_ok=True)
+
+    conn.commit()
+    conn.close()
+
+    parallel_window = max(1, int(getattr(args, "parallel_window", 5) or 5))
+    print(
+        f"🔄 [RETRY PIPELINE] Đang tạo lại Cảnh {wanted_orders} của Dự án #{pid} (`{slug}`) "
+        f"với ảnh tham chiếu chuẩn (Song song: {parallel_window} cảnh/đợt)..."
+    )
+    retry_tracker = C.get_user_tracker(C.tracker_key(1, getattr(args, "account", None)))
+    retry_tracker.status = "idle"
+    C.run_project_scenes_worker(
+        user_id=1,
+        project_id=pid,
+        scene_ids=scene_ids,
+        gen_mode="video",
+        use_first_frame=False,  # Force attaching the real product reference image (`ref_image_relpath`)!
+        force_regenerate=True,
+        account_id=getattr(args, "account", None),
+        parallel_window=parallel_window,
+    )
+
+    # A failed or incomplete render must stop here: no voice re-mux, no post-production, a non-zero exit code.
+    worker_error = ""
+    if retry_tracker.status == "error":
+        worker_error = next((ln for ln in reversed(retry_tracker.logs) if "❌" in ln or "⚠️" in ln), "Worker Google Flow báo lỗi.")
+    still_missing = C._missing_scene_orders(pid, wanted_orders, "video")
+    if worker_error or still_missing:
+        C._sync_storage_to_project_folder(slug, pid)
+        C.emit_output(
+            {
+                "ok": False,
+                "command": "retry",
+                "summary": (
+                    f"Worker Google Flow dừng vì lỗi: {worker_error}" if worker_error
+                    else f"Chưa tạo lại được cảnh {still_missing}. Hãy đơn giản hoá `--video-prompt` rồi chạy lại `retry`."
+                ),
+                "retried_scenes": wanted_orders,
+                "missing_scenes": still_missing,
+                "worker_errors": [worker_error] if worker_error else [],
+            },
+            as_json=args.json,
+        )
+        return C.EXIT_RUNTIME
+
+    # Re-mux existing fitted ElevenLabs v3 voiceover into the newly regenerated scene clip(s) and re-assemble master video
+    from vforge.cli.commands.edit import cmd_postprod
+    spd = float(args.speed or 1.55)
+    warnings: list[str] = []
+    for r in rows:
+        sid, od, dur = r["id"], r["scene_order"], float(r["duration_sec"] or 3.5)
+        new_clip = sdir / f"scene_{sid}_clip.mp4"
+        fitted_wav = voice_dir / f"scene_{od:02d}_fitted.wav"
+        raw_silent = voice_dir / f"scene_{sid}_raw_silent.mp4"
+        if new_clip.exists() and new_clip.stat().st_size > 5000:
+            shutil.copy2(new_clip, raw_silent)
+            if fitted_wav.exists():
+                voiced_clip = trim_dir / f"voiced_scene_{od:02d}_{sid}.mp4"
+                vf_str = f"setpts=PTS/{spd:.2f},scale=720:1280:force_original_aspect_ratio=decrease,pad=720:1280:(ow-iw)/2:(oh-ih)/2,fps=24"
+                try:
+                    subprocess.run(
+                        [
+                            "ffmpeg", "-y", "-i", str(raw_silent), "-i", str(fitted_wav),
+                            "-t", f"{dur:.2f}", "-vf", vf_str,
+                            "-map", "0:v:0", "-map", "1:a:0",
+                            "-c:v", "libx264", "-preset", "veryfast", "-crf", "21",
+                            "-c:a", "aac", "-b:a", "192k", "-ar", "44100", "-ac", "2",
+                            "-shortest", str(voiced_clip),
+                        ],
+                        capture_output=True, check=True,
+                    )
+                    shutil.copy2(voiced_clip, new_clip)
+                except (subprocess.CalledProcessError, OSError) as exc:
+                    detail = " ".join((getattr(exc, "stderr", b"") or b"").decode("utf-8", "replace").split())[-300:] or str(exc)
+                    warnings.append(f"Cảnh #{od:02d}: ffmpeg không ghép được giọng đọc vào clip mới ({detail}); giữ clip không tiếng.")
+
+    post = cmd_postprod(argparse.Namespace(project_id=pid, speed=spd)) or {}
+    C._sync_storage_to_project_folder(slug, pid)
+    warnings.extend(post.get("issues", []))
+    merged_ok = bool(post.get("merged"))
+
+    C.emit_output(
+        {
+            "ok": merged_ok,
+            "command": "retry",
+            "summary": (
+                f"Đã tạo lại thành công Cảnh {wanted_orders}, ghép lại giọng đọc ElevenLabs v3 và cập nhật `merged_master.mp4`!"
+                if merged_ok
+                else f"Đã tạo lại Cảnh {wanted_orders} nhưng không ghép được `merged_master.mp4` (xem `warnings`)."
+            ),
+            "retried_scenes": wanted_orders,
+            "new_first_frames": [str(pdir / "03_assets" / "images" / f"scene_{od:02d}_first_frame.jpg") for od in wanted_orders],
+            "merged_master_mp4": str(pdir / "04_edit" / "merged_master.mp4"),
+            "warnings": warnings,
+        },
+        as_json=args.json,
+    )
+    return 0 if merged_ok else C.EXIT_RUNTIME

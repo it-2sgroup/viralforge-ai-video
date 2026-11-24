@@ -1,0 +1,219 @@
+"""Plan <-> database (`plan`), prompt sanitising."""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import sys
+import time
+from pathlib import Path
+
+from vforge.cli import common as C
+
+
+VEO_UNSAFE_WORD_MAP = {
+    r"\bstroke\b": "pass",
+    r"\bstrokes\b": "passes",
+}
+
+
+def sanitize_veo_prompt(prompt: str) -> str:
+    out = (prompt or "").strip()
+    for pat, repl in VEO_UNSAFE_WORD_MAP.items():
+        out = re.sub(pat, repl, out, flags=re.IGNORECASE)
+    return out
+
+
+def export_project_to_plan_json(project_id: int, out_json_path: Path) -> dict:
+    conn = C.get_db()
+    proj = conn.execute("SELECT * FROM projects WHERE id = ?", (project_id,)).fetchone()
+    if not proj:
+        conn.close()
+        raise ValueError(f"Không tìm thấy project_id={project_id} trong flow_studio.db")
+    scenes = conn.execute("SELECT * FROM scenes WHERE project_id = ? ORDER BY scene_order ASC", (project_id,)).fetchall()
+    conn.close()
+
+    p_dict = dict(proj)
+    plan = {
+        "project_id": p_dict["id"],
+        "title": p_dict["title"],
+        "video_genre": p_dict["video_genre"],
+        "aspect_ratio": p_dict["aspect_ratio"],
+        "target_duration": p_dict["target_duration"],
+        "speed_multiplier": float(p_dict.get("speed_multiplier") or 1.55),
+        "topic_or_product": p_dict["topic_or_product"],
+        "ref_video_url": p_dict.get("ref_video_url", ""),
+        "locked_models": {
+            "image_model": os.environ.get("FLOW_IMAGE_MODEL", "Nano Banana"),
+            "video_model": os.environ.get("FLOW_VIDEO_MODEL", "Omni 1.2 Flash"),
+            "voice_model": os.environ.get("ELEVENLABS_MODEL_ID", "eleven_v3"),
+            "voice_id": os.environ.get("ELEVENLABS_VOICE_ID", "pNInz6obpgDQGcFmaJgB"),
+        },
+        "style_bible": json.loads(p_dict.get("style_bible_json") or "{}"),
+        "reference_assets": json.loads(p_dict.get("reference_assets_json") or "[]"),
+        "scenes": [],
+    }
+    for idx, sc in enumerate(scenes):
+        s_dict = dict(sc)
+        plan["scenes"].append({
+            "scene_id": s_dict["id"],
+            "scene_order": s_dict["scene_order"],
+            "phase_label": s_dict["phase_label"],
+            "duration_sec": float(s_dict["duration_sec"]),
+            "framing": s_dict["framing"],
+            "camera_move": s_dict["camera_move"],
+            "transition_type": s_dict["transition_type"],
+            "description_vi": s_dict["description_vi"],
+            "voiceover_vi": C._ensure_expressive_tags(s_dict["voiceover_vi"], idx),
+            "on_screen_text": s_dict["on_screen_text"],
+            "ref_image_relpath": s_dict["ref_image_relpath"],
+            "ref_keyframe_relpath": s_dict.get("ref_keyframe_relpath", ""),
+            "image_prompt": sanitize_veo_prompt(s_dict["image_prompt"]),
+            "video_prompt": sanitize_veo_prompt(s_dict["video_prompt"]),
+        })
+
+    out_json_path.parent.mkdir(parents=True, exist_ok=True)
+    out_json_path.write_text(json.dumps(plan, ensure_ascii=False, indent=2), encoding="utf-8")
+    return plan
+
+
+def import_plan_json_to_db(plan_json_path: Path) -> int:
+    """Import or update a project and all its scenes in flow_studio.db from a project_plan.json file
+    authored or edited by an AI Agent (Claude / Antigravity)."""
+    data = json.loads(plan_json_path.read_text(encoding="utf-8"))
+    now = time.time()
+    conn = C.get_db()
+    cur = conn.cursor()
+
+    pid = int(data.get("project_id") or 0)
+    existing = cur.execute("SELECT id FROM projects WHERE id = ?", (pid,)).fetchone() if pid > 0 else None
+
+    title = data.get("title") or "Dự Án Video ViralForge"
+    genre = data.get("video_genre") or "viral-url-clone"
+    ar = data.get("aspect_ratio") or "9:16"
+    spd = float(data.get("speed_multiplier") or 1.55)
+    topic = data.get("topic_or_product") or title
+    ref_url = data.get("ref_video_url") or ""
+    bible_json = json.dumps(data.get("style_bible") or {}, ensure_ascii=False)
+    refs_json = json.dumps(data.get("reference_assets") or [], ensure_ascii=False)
+    scenes_list = data.get("scenes") or []
+    total_dur = round(sum(float(s.get("duration_sec") or 4.0) for s in scenes_list), 2)
+
+    if existing:
+        cur.execute(
+            """UPDATE projects
+               SET title = ?, video_genre = ?, aspect_ratio = ?, target_duration = ?,
+                   speed_multiplier = ?, topic_or_product = ?, ref_video_url = ?,
+                   style_bible_json = ?, reference_assets_json = ?, updated_at = ?
+               WHERE id = ?""",
+            (title, genre, ar, total_dur, spd, topic, ref_url, bible_json, refs_json, now, pid),
+        )
+    else:
+        cur.execute(
+            """INSERT INTO projects
+               (user_id, title, video_genre, aspect_ratio, target_duration, topic_or_product,
+                style_bible_json, reference_assets_json, merged_video_relpath, speed_multiplier, ref_video_url, created_at, updated_at)
+               VALUES (1, ?, ?, ?, ?, ?, ?, ?, '', ?, ?, ?, ?)""",
+            (title, genre, ar, total_dur, topic, bible_json, refs_json, spd, ref_url, now, now),
+        )
+        pid = cur.lastrowid
+
+    # Sync scenes
+    default_refs = data.get("reference_assets") or []
+    default_ref_0 = default_refs[0] if default_refs else ""
+
+    for idx, sc in enumerate(scenes_list):
+        sc_order = int(sc.get("scene_order") or (idx + 1))
+        sc_id = int(sc.get("scene_id") or 0)
+        vo_tagged = C._ensure_expressive_tags(sc.get("voiceover_vi", ""), idx)
+        img_p = sanitize_veo_prompt(sc.get("image_prompt", ""))
+        vid_p = sanitize_veo_prompt(sc.get("video_prompt", ""))
+        ref_img = sc.get("ref_image_relpath") or default_ref_0
+
+        row_sc = cur.execute(
+            "SELECT id FROM scenes WHERE project_id = ? AND scene_order = ?",
+            (pid, sc_order),
+        ).fetchone()
+
+        if row_sc:
+            cur.execute(
+                """UPDATE scenes
+                   SET phase_label = ?, duration_sec = ?, framing = ?, camera_move = ?,
+                       transition_type = ?, description_vi = ?, voiceover_vi = ?, on_screen_text = ?,
+                       image_prompt = ?, video_prompt = ?, ref_image_relpath = ?, ref_keyframe_relpath = ?,
+                       updated_at = ?
+                   WHERE id = ?""",
+                (
+                    sc.get("phase_label", f"SCENE-{sc_order:02d}"),
+                    float(sc.get("duration_sec") or 4.0),
+                    sc.get("framing", "MEDIUM / POV"),
+                    sc.get("camera_move", "push 1.00>1.10"),
+                    sc.get("transition_type", "pushCut"),
+                    sc.get("description_vi", ""),
+                    vo_tagged,
+                    sc.get("on_screen_text", ""),
+                    img_p,
+                    vid_p,
+                    ref_img,
+                    sc.get("ref_keyframe_relpath", ""),
+                    now,
+                    row_sc["id"],
+                ),
+            )
+        else:
+            cur.execute(
+                """INSERT INTO scenes
+                   (project_id, scene_order, phase_label, duration_sec, framing, camera_move,
+                    transition_type, description_vi, voiceover_vi, on_screen_text,
+                    image_prompt, video_prompt, ref_image_relpath, ref_keyframe_relpath,
+                    first_frame_relpath, video_clip_relpath, status, updated_at)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', '', 'draft', ?)""",
+                (
+                    pid,
+                    sc_order,
+                    sc.get("phase_label", f"SCENE-{sc_order:02d}"),
+                    float(sc.get("duration_sec") or 4.0),
+                    sc.get("framing", "MEDIUM / POV"),
+                    sc.get("camera_move", "push 1.00>1.10"),
+                    sc.get("transition_type", "pushCut"),
+                    sc.get("description_vi", ""),
+                    vo_tagged,
+                    sc.get("on_screen_text", ""),
+                    img_p,
+                    vid_p,
+                    ref_img,
+                    sc.get("ref_keyframe_relpath", ""),
+                    now,
+                ),
+            )
+
+    conn.commit()
+    conn.close()
+    return pid
+
+
+def cmd_plan(args: argparse.Namespace) -> None:
+    C.load_dotenv_file()
+    C.init_db()
+
+    if args.import_json:
+        in_path = Path(args.import_json).resolve()
+        pid = import_plan_json_to_db(in_path)
+        print(f"✅ [STAGE 2] Đã nạp `project_plan.json` vào Database -> Project #{pid} sẵn sàng tạo Ảnh/Video/Voice!")
+        return
+
+    conn = C.get_db()
+    if args.project_id > 0:
+        row = conn.execute("SELECT id FROM projects WHERE id = ?", (args.project_id,)).fetchone()
+    else:
+        row = conn.execute("SELECT id FROM projects ORDER BY id DESC LIMIT 1").fetchone()
+    conn.close()
+    if not row:
+        print("❌ Không tìm thấy dự án nào trong DB.")
+        sys.exit(1)
+
+    pid = row["id"]
+    out_path = Path(args.export_json or f"studio_storage/proj_{pid}/project_plan.json").resolve()
+    plan = export_project_to_plan_json(pid, out_path)
+    print(f"✅ [STAGE 2] Đã xuất Kế hoạch Dự án #{pid} ({len(plan['scenes'])} cảnh, tốc độ {plan['speed_multiplier']}x) ra file:\n   - {out_path}")

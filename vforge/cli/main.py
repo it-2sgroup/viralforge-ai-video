@@ -1,0 +1,190 @@
+"""==============================================================================
+🚀 vf.py — Unified Agent-Driven CLI for ViralForge AI Video (`projects/<slug>/`)
+==============================================================================
+Architecture: "AI Agent (Claude Code / Antigravity) is the Creative Brain;
+Code is the Deterministic Hands & Validator."
+
+Folder structure per project (`projects/<slug>/`):
+  projects/<slug>/
+    project.json            # Master state manifest (current stage, locked models, speed, aspect ratio)
+    01_research/
+      sources.jsonl         # Collected multi-platform URLs, web articles, viral metrics
+      refs/                 # Downloaded reference videos (.mp4) + keyframes/keyframe_01..NN.jpg + contact_sheet.jpg
+      brief.json            # Agent-authored (or tool-seeded) Content Brief (USPs, pain points, visual triggers, visual anchors)
+    02_plan/
+      plan.json             # Agent-authored Scene Plan (consistency_lock, scenes[{image_prompt, video_prompt, voiceover_vi, ref_image_relpath}])
+      edit-plan.md          # Auto-generated short-video-kit Edit Plan
+    03_assets/
+      state.json            # Per-scene generation state (image_status, video_status, voice_status)
+      images/               # scene_01_first_frame.jpg .. scene_NN_first_frame.jpg
+      videos/               # scene_01_clip.mp4 .. scene_NN_clip.mp4
+      voice/                # scene_01_raw.mp3, scene_01_fitted.wav, full_voiceover.mp3
+    04_edit/
+      merged_master.mp4     # 1.55x speed-accelerated + ElevenLabs v3 voiced final video
+      project.json          # Compiled short-video-kit Remotion project
+
+Commands (All non-interactive, support `--json`, clear exit codes):
+  python vf.py new <slug> [--title "..."] [--product "..."]
+  python vf.py status <slug> [--json]
+  python vf.py flow-doctor [--json]
+  python vf.py research-add <slug> --urls <url1> <url2> [--scenes 9] [--json]
+  python vf.py brief-validate <slug> [--json]
+  python vf.py plan-validate <slug> [--sync-db] [--json]
+  python vf.py gen <slug> --step <images|videos|voice|all> [--scenes 1,2,3] [--json]
+  python vf.py edit <slug> [--speed 1.55] [--json]
+==============================================================================
+"""
+from __future__ import annotations
+
+import argparse
+import sys
+
+from vforge.cli import common as C
+from vforge.cli.commands.batch import cmd_batch
+from vforge.cli.commands.edit import cmd_edit
+from vforge.cli.commands.flow_accounts import cmd_flow_accounts
+from vforge.cli.commands.flow_auth import cmd_flow_doctor, cmd_flow_login, cmd_flow_rotate
+from vforge.cli.commands.generate import cmd_gen
+from vforge.cli.commands.project import cmd_new, cmd_status
+from vforge.cli.commands.research import cmd_research_add
+from vforge.cli.commands.retry import cmd_retry
+from vforge.cli.commands.validate import cmd_brief_validate, cmd_plan_validate
+from vforge.cli.commands.workspace_cmd import cmd_flow_cleanup, cmd_workspace
+from vforge.cli.legacy import LEGACY_HANDLERS, add_legacy_subparsers
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="vf — Unified Agent-Driven CLI for ViralForge AI Video")
+    parser.add_argument("--workspace", type=str, default=None, help="Workspace folder (outside the repo) that holds all data; default: $VF_WORKSPACE, or a workspace.json found upwards from the current folder")
+    sub = parser.add_subparsers(dest="cmd", required=True)
+
+    p_new = sub.add_parser("new", help="Create a new standardized project folder under projects/<slug>/")
+    p_new.add_argument("slug", type=str)
+    p_new.add_argument("--title", type=str, default="")
+    p_new.add_argument("--product", type=str, default="")
+    p_new.add_argument("--scenes", type=int, default=9)
+    p_new.add_argument("--duration", type=float, default=37.5)
+    p_new.add_argument("--json", action="store_true")
+
+    p_st = sub.add_parser("status", help="Inspect current stage, asset counts, and next action for projects/<slug>/")
+    p_st.add_argument("slug", type=str)
+    p_st.add_argument("--json", action="store_true")
+
+    p_doc = sub.add_parser("flow-doctor", help="Check Google Flow cookie session validity and ElevenLabs API key")
+    p_doc.add_argument("--account", type=int, default=None, help="Flow account id (default: the default account)")
+    p_doc.add_argument("--all", action="store_true", help="Check every usable Flow account")
+    p_doc.add_argument("--json", action="store_true")
+
+    p_log = sub.add_parser("flow-login", help="Open persistent Chrome profile window to log in to Google Flow once permanently")
+    p_log.add_argument("--timeout", type=int, default=240, help="Max seconds to wait for login completion")
+    p_log.add_argument("--account", type=int, default=None, help="Flow account id whose own Chrome profile to log in (default: default account)")
+    p_log.add_argument("--json", action="store_true")
+
+    p_rot = sub.add_parser("flow-rotate", help="Immediately rotate & refresh Google Flow cookies using persistent Chrome profile")
+    p_rot.add_argument("--daemon-interval", type=int, default=0, help="If >0, run continuous keep-alive rotation loop every N seconds")
+    p_rot.add_argument("--account", type=int, default=None, help="Rotate only this Flow account (default: default account; the daemon loop covers all)")
+    p_rot.add_argument("--json", action="store_true")
+
+    p_ra = sub.add_parser("research-add", help="Download reference viral video URLs, deconstruct & extract Golden Keyframes")
+    p_ra.add_argument("slug", type=str)
+    p_ra.add_argument("--urls", nargs="*", default=[])
+    p_ra.add_argument("--videos", nargs="*", default=[])
+    p_ra.add_argument("--scenes", type=int, default=9)
+    p_ra.add_argument("--target-duration", type=float, default=37.5)
+    p_ra.add_argument("--speed", type=float, default=1.55)
+    p_ra.add_argument("--json", action="store_true")
+
+    p_bv = sub.add_parser("brief-validate", help="Validate projects/<slug>/01_research/brief.json schema")
+    p_bv.add_argument("slug", type=str)
+    p_bv.add_argument("--json", action="store_true")
+
+    p_pv = sub.add_parser("plan-validate", help="Validate projects/<slug>/02_plan/plan.json (Consistency lock, Veo filter, VO speed) and sync to DB")
+    p_pv.add_argument("slug", type=str)
+    p_pv.add_argument("--sync-db", action=argparse.BooleanOptionalAction, default=True, help="Sync plan.json into the Studio DB (default: on; use --no-sync-db to validate only)")
+    p_pv.add_argument("--json", action="store_true")
+
+    p_gen = sub.add_parser("gen", help="Run generation step: images | videos | voice | all")
+    p_gen.add_argument("slug", type=str)
+    p_gen.add_argument("--step", choices=["images", "image", "videos", "video", "voice", "both", "all"], default="all")
+    p_gen.add_argument("--scenes", type=str, default="")
+    p_gen.add_argument("--batch-size", type=int, default=5, help="Số cảnh mỗi phiên trình duyệt khi tạo ảnh/video (0 = một phiên duy nhất)")
+    p_gen.add_argument("--parallel-window", type=int, default=5, help="Số cảnh gửi tạo song song cùng lúc trên Google Flow trong 1 đợt (mặc định: 5, đặt 1 nếu muốn tuần tự)")
+    p_gen.add_argument("--no-parallel-accounts", action="store_true", help="Tắt tự động chia cảnh của 1 dự án qua nhiều tài khoản Flow song song")
+    p_gen.add_argument("--account", type=int, default=None, help="Render with this Flow account (own Chrome profile); default: default account")
+    p_gen.add_argument("--allow-dirty", action="store_true", help="Developers only: run even if tracked toolkit files are modified")
+    p_gen.add_argument("--json", action="store_true")
+
+    p_ed = sub.add_parser("edit", help="Assemble 1.55x voiced master video & export short-video-kit project")
+    p_ed.add_argument("slug", type=str)
+    p_ed.add_argument("--speed", type=float, default=1.55)
+    p_ed.add_argument("--allow-dirty", action="store_true", help="Developers only: run even if tracked toolkit files are modified")
+    p_ed.add_argument("--json", action="store_true")
+
+    p_rt = sub.add_parser("retry", help="Force-regenerate specific scene(s) with updated product reference image & prompt, then re-mux voice & master video")
+    p_rt.add_argument("slug", type=str)
+    p_rt.add_argument("--scenes", type=str, required=True, help="Comma-separated scene orders to retry (e.g. '4' or '3,4')")
+    p_rt.add_argument("--ref", type=str, default="", help="Optional new reference product image relpath (e.g. 'reference/product_front.png')")
+    p_rt.add_argument("--video-prompt", type=str, default="", help="Optional updated video prompt")
+    p_rt.add_argument("--image-prompt", type=str, default="", help="Optional updated image prompt")
+    p_rt.add_argument("--speed", type=float, default=1.55)
+    p_rt.add_argument("--parallel-window", type=int, default=5, help="Số cảnh retry gửi song song cùng lúc trên Google Flow (mặc định: 5)")
+    p_rt.add_argument("--account", type=int, default=None, help="Render with this Flow account (default: default account)")
+    p_rt.add_argument("--allow-dirty", action="store_true", help="Developers only: run even if tracked toolkit files are modified")
+    p_rt.add_argument("--json", action="store_true")
+
+    p_fa = sub.add_parser("flow-accounts", help="List / add Google Flow accounts (each gets its own persistent Chrome profile)")
+    p_fa.add_argument("action", choices=["list", "add"])
+    p_fa.add_argument("--label", type=str, default="")
+    p_fa.add_argument("--project-url", type=str, default="https://flow.google.com")
+    p_fa.add_argument("--visible", action="store_true", help="Run this account's Chrome visibly (default: headless)")
+    p_fa.add_argument("--json", action="store_true")
+
+    p_ba = sub.add_parser("batch", help="Render many projects in parallel across several Flow accounts (one project per account at a time)")
+    p_ba.add_argument("slugs", nargs="+", help="Project slugs (each needs a validated 02_plan/plan.json)")
+    p_ba.add_argument("--accounts", type=str, default="", help="Comma-separated Flow account ids (default: every usable account)")
+    p_ba.add_argument("--step", choices=["images", "videos"], default="videos")
+    p_ba.add_argument("--batch-size", type=int, default=5)
+    p_ba.add_argument("--no-edit", action="store_true", help="Skip `vf.py edit` (master video) after rendering")
+    p_ba.add_argument("--speed", type=float, default=1.55)
+    p_ba.add_argument("--dry-run", action="store_true", help="Only print which accounts/projects would run")
+    p_ba.add_argument("--allow-dirty", action="store_true", help="Developers only: run even if tracked toolkit files are modified")
+    p_ba.add_argument("--json", action="store_true")
+
+    p_cl = sub.add_parser("flow-cleanup", help="DANGEROUS: back up then delete ALL media on the Google Flow project (needs --yes)")
+    p_cl.add_argument("--yes", action="store_true", help="Confirm the irreversible deletion")
+    p_cl.add_argument("--allow-dirty", action="store_true", help="Developers only: run even if tracked toolkit files are modified")
+    p_cl.add_argument("--json", action="store_true")
+
+    p_ws = sub.add_parser("workspace", help="Create / inspect / migrate the workspace folder that holds all data (outside the repo)")
+    ws_sub = p_ws.add_subparsers(dest="ws_cmd", required=True)
+    w_init = ws_sub.add_parser("init", help="Create a workspace folder with AGENTS.md, .env, vf.cmd, ...")
+    w_init.add_argument("path", type=str)
+    w_init.add_argument("--set-default", action="store_true", help="Also remember it in ~/.viralforge/workspace")
+    w_init.add_argument("--json", action="store_true")
+    w_doc = ws_sub.add_parser("doctor", help="Check workspace, toolkit cleanliness, ffmpeg, Chrome, .env (never prints secret values)")
+    w_doc.add_argument("--json", action="store_true")
+    w_mig = ws_sub.add_parser("migrate", help="COPY data of an old in-repo layout into the workspace (source is never modified)")
+    w_mig.add_argument("--from", dest="src", type=str, required=True, help="Old repo folder that still holds projects/, flow_studio.db, ...")
+    w_mig.add_argument("--to", type=str, default=None, help="Destination workspace (default: the active workspace)")
+    w_mig.add_argument("--dry-run", action="store_true")
+    w_mig.add_argument("--merge", action="store_true", help="Only add files that do not exist yet in the destination")
+    w_mig.add_argument("--include-chrome-profile", action="store_true", help="Also copy studio_storage/chrome_flow_profile* (logins may not survive a copy)")
+    w_mig.add_argument("--sha256", action="store_true", help="Verify every copied tree with SHA-256 (slower)")
+    w_mig.add_argument("--json", action="store_true")
+
+    add_legacy_subparsers(sub)  # research-niche, analyze-url, plan, generate, postprod
+    args = parser.parse_args()
+    handlers = {
+        "new": cmd_new, "status": cmd_status, "flow-doctor": cmd_flow_doctor, "flow-login": cmd_flow_login,
+        "flow-rotate": cmd_flow_rotate, "research-add": cmd_research_add, "brief-validate": cmd_brief_validate,
+        "plan-validate": cmd_plan_validate, "gen": cmd_gen, "edit": cmd_edit, "retry": cmd_retry,
+        "flow-accounts": cmd_flow_accounts, "batch": cmd_batch, "workspace": cmd_workspace, "flow-cleanup": cmd_flow_cleanup,
+        **LEGACY_HANDLERS,
+    }
+    try:
+        code = handlers[args.cmd](args)
+        code = 0 if code is None else code
+    except (C.InputError, C.vf_paths.WorkspaceError) as exc:
+        C.emit_output({"ok": False, "command": args.cmd, "summary": str(exc)}, as_json=getattr(args, "json", False))
+        code = C.EXIT_INPUT
+    sys.exit(code)

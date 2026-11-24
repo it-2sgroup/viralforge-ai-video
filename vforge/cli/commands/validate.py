@@ -1,0 +1,142 @@
+"""`brief-validate` and `plan-validate`."""
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import time
+
+from vforge.cli import common as C
+
+
+def cmd_brief_validate(args: argparse.Namespace) -> int:
+    slug = args.slug.strip().lower()
+    brief_path = C.get_project_dir(slug) / "01_research" / "brief.json"
+    if not brief_path.exists():
+        C.emit_output({"ok": False, "command": "brief-validate", "summary": f"Thiếu file `{brief_path}`"}, as_json=args.json)
+        return 1
+
+    data = C.read_json(brief_path)
+    errors = []
+    for req_key in ("product_name_vi", "usps", "pain_points", "visual_triggers", "visual_anchors"):
+        if not data.get(req_key):
+            errors.append(f"Thiếu trường `{req_key}` trong brief.json")
+    va = data.get("visual_anchors") or {}
+    for ak in ("character_anchor", "environment_anchor", "product_anchor"):
+        if not va.get(ak):
+            errors.append(f"Thiếu `{ak}` trong visual_anchors")
+
+    ok = len(errors) == 0
+    C.emit_output(
+        {
+            "ok": ok,
+            "command": "brief-validate",
+            "summary": "Hồ sơ `brief.json` hợp lệ 100%!" if ok else f"Phát hiện {len(errors)} lỗi trong `brief.json`",
+            "errors": errors,
+        },
+        as_json=args.json,
+    )
+    return 0 if ok else 1
+
+
+def cmd_plan_validate(args: argparse.Namespace) -> int:
+    C.load_dotenv_file()
+    C.init_db()
+    slug = args.slug.strip().lower()
+    pdir = C.get_project_dir(slug)
+    plan_path = pdir / "02_plan" / "plan.json"
+    if not plan_path.exists():
+        C.emit_output({"ok": False, "command": "plan-validate", "summary": f"Thiếu file `{plan_path}`"}, as_json=args.json)
+        return 1
+
+    data = C.read_json(plan_path)
+    scenes = data.get("scenes") or []
+    errors = []
+    warnings = []
+
+    try:  # optional packaging hints from the brief; a missing/corrupt brief must not break plan validation
+        brief = C.read_json(pdir / "01_research" / "brief.json") if (pdir / "01_research" / "brief.json").exists() else {}
+    except C.InputError:
+        brief = {}
+    sheet_only_tokens = list(brief.get("sheet_only_refs") or ["sheets_ref"])
+    packaging_refs = list(brief.get("packaging_ref_images") or [])
+
+    if not scenes:
+        errors.append("Danh sách `scenes` trong plan.json đang trống.")
+
+    total_dur = 0.0
+    for idx, sc in enumerate(scenes, 1):
+        dur = float(sc.get("duration_sec") or 0)
+        total_dur += dur
+        if dur < 1.5 or dur > 8.0:
+            warnings.append(f"Cảnh #{idx:02d}: duration_sec={dur}s nằm ngoài khoảng cho phép (1.5s - 8.0s).")
+
+        img_p = (sc.get("image_prompt") or "").strip()
+        vid_p = (sc.get("video_prompt") or "").strip()
+        vo = (sc.get("voiceover_vi") or "").strip()
+        ref_img = (sc.get("ref_image_relpath") or "").strip()
+
+        if "[CONSISTENCY LOCK:" not in img_p or "[CONSISTENCY LOCK:" not in vid_p:
+            errors.append(f"Cảnh #{idx:02d}: Thiếu tiền tố `[CONSISTENCY LOCK: ...]` trong image_prompt hoặc video_prompt.")
+
+        for bad_w in C.VEO_FORBIDDEN_WORDS:
+            if re.search(rf"\b{bad_w}\b", vid_p, flags=re.IGNORECASE):
+                errors.append(f"Cảnh #{idx:02d}: `video_prompt` chứa từ `{bad_w}` dễ bị bộ lọc Google Flow Veo treo. Hãy đổi sang `pass`.")
+
+        if "[" not in vo or "]" not in vo:
+            warnings.append(f"Cảnh #{idx:02d}: `voiceover_vi` chưa có thẻ biểu cảm ElevenLabs v3 (`[excited gasp]`, `[exclaims]`, `[chuckles]`...). Hệ thống sẽ tự động gắn thêm.")
+
+        # Check word speed (~2.5 to 5.2 words/sec excluding bracket tags)
+        plain_vo = re.sub(r"\[[^\]]+\]", "", vo).strip()
+        w_count = len(plain_vo.split())
+        wps = w_count / max(dur, 1.0)
+        if wps > 5.8:
+            warnings.append(f"Cảnh #{idx:02d}: Lời thoại hơi dài ({w_count} chữ / {dur}s = {wps:.1f} chữ/giây). Nên rút gọn còn <= {int(dur*4.5)} chữ.")
+
+        if ref_img and not (C.PROJECT_ROOT / ref_img).exists():
+            errors.append(f"Cảnh #{idx:02d}: File ảnh tham chiếu `{ref_img}` không tồn tại.")
+
+        # Warn if the prompt mentions pouch/bag/packaging but ref_img is a "sheet-only" image (no real packaging front).
+        # brief.json may list `sheet_only_refs` (substrings of such image paths) and `packaging_ref_images`.
+        if any(tok in ref_img for tok in sheet_only_tokens) and any(w in vid_p.lower() for w in ["pouch", "bag", "túi", "packaging", "pack"]):
+            hint = f"`{packaging_refs[0]}`" if packaging_refs else "ảnh có mặt trước bao bì thật"
+            warnings.append(
+                f"Cảnh #{idx:02d}: Prompt nhắc tới túi/bao bì nhưng đang gắn `{ref_img}` (chỉ có xấp giấy, dễ làm AI tự bịa bao bì). Đề xuất đổi sang {hint}."
+            )
+
+    ok = len(errors) == 0
+    db_pid = 0
+    if ok and args.sync_db:
+        from vforge.cli.commands.plan_io import import_plan_json_to_db
+        manifest_path = pdir / "project.json"
+        existing_pid = 0
+        if manifest_path.exists():
+            m = C.read_json(manifest_path)
+            existing_pid = int(m.get("db_project_id") or 0)
+        if existing_pid > 0 and not int(data.get("project_id") or 0):
+            data["project_id"] = existing_pid
+            plan_path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+        db_pid = import_plan_json_to_db(plan_path)
+        if int(data.get("project_id") or 0) != db_pid:
+            data["project_id"] = db_pid
+            plan_path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+        if manifest_path.exists():
+            m = C.read_json(manifest_path)
+            m["db_project_id"] = db_pid
+            m["updated_at"] = time.strftime("%Y-%m-%dT%H:%M:%S%z")
+            manifest_path.write_text(json.dumps(m, ensure_ascii=False, indent=2), encoding="utf-8")
+
+    C.emit_output(
+        {
+            "ok": ok,
+            "command": "plan-validate",
+            "summary": f"Kế hoạch `plan.json` ({len(scenes)} cảnh, tổng {total_dur:.1f}s) {'HỢP LỆ' if ok else 'CÓ LỖI'}!" + (f" Đã đồng bộ vào DB (project_id={db_pid})." if db_pid else ""),
+            "total_scenes": len(scenes),
+            "total_duration_sec": round(total_dur, 2),
+            "db_project_id": db_pid,
+            "errors": errors,
+            "warnings": warnings,
+        },
+        as_json=args.json,
+    )
+    return 0 if ok else 1

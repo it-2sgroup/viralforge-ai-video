@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-import viralforge
+from vforge.cli.commands import research as research_cmd
 
 
 def _make_keyframes(folder: Path, count: int) -> None:
@@ -34,7 +34,7 @@ class ContactSheetTests(unittest.TestCase):
             kf = Path(tmp) / "keyframes"
             _make_keyframes(kf, 5)
             out = kf / "keyframes_contact_sheet.jpg"
-            self.assertTrue(viralforge.build_contact_sheet(kf, out, count=5, cols=3))
+            self.assertTrue(research_cmd.build_contact_sheet(kf, out, count=5, cols=3))
             self.assertTrue(out.is_file())
             w, h = _size(out)
             self.assertGreater(w, 3 * 360)  # 3 columns of 360px (+ padding)
@@ -44,7 +44,7 @@ class ContactSheetTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             kf = Path(tmp) / "keyframes"
             kf.mkdir()
-            self.assertFalse(viralforge.build_contact_sheet(kf, kf / "sheet.jpg", count=3))
+            self.assertFalse(research_cmd.build_contact_sheet(kf, kf / "sheet.jpg", count=3))
 
 
 if __name__ == "__main__":
