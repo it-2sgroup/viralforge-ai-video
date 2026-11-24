@@ -4,7 +4,10 @@ from __future__ import annotations
 
 import argparse
 import uvicorn
+from flow_studio_app.console import ensure_utf8_streams
 from flow_studio_app.database import init_db
+
+ensure_utf8_streams()
 
 
 def main() -> int:

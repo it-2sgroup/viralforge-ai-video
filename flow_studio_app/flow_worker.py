@@ -21,6 +21,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
+from .console import safe_print
 from .database import MEDIA_STORAGE_DIR, PROJECT_ROOT, get_db
 from viral_cloner.flow_generator import (
     FLOW_BASE_URL,
@@ -45,7 +46,7 @@ class UserJobTracker:
     def log(self, msg: str) -> None:
         ts = datetime.now().strftime("%H:%M:%S")
         line = f"[{ts}] {msg}"
-        print(line)
+        safe_print(line)
         with self.lock:
             self.logs.append(line)
             if len(self.logs) > 200:

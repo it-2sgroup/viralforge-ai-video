@@ -50,11 +50,12 @@ import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-if sys.platform == "win32":
-    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
-
 PROJECT_ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(PROJECT_ROOT))
+
+from flow_studio_app.console import ensure_utf8_streams  # noqa: E402
+
+ensure_utf8_streams()
 
 from flow_studio_app.database import get_db, init_db, load_dotenv_file
 from flow_studio_app.batch_runner import run_batch
