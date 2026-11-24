@@ -326,6 +326,10 @@ class MigrateTests(unittest.TestCase):
 
 
 class RefusesWithoutAWorkspaceTests(unittest.TestCase):
+    def test_the_test_run_never_sees_the_developers_real_workspace_pointer(self) -> None:
+        self.assertIn("vf-test-home", str(paths.pointer_file()))
+        self.assertFalse(paths.pointer_file().exists())
+
     def test_no_workspace_means_no_data_and_no_writes_into_the_repo(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             before = snapshot(REPO)
