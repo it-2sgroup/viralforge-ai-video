@@ -3,8 +3,8 @@
  * Connects UI events, modals, multi-account controls, and live parallel scene reconciliation.
  */
 
-import { apiCall, escAttr, escHtml, getAuthToken, icon, setAuthToken, showToast } from "./api.js";
-import { parseRenderingSceneOrders, reconcileQuickGallery, reconcileScenesGrid } from "./dom.js";
+import { apiCall, escAttr, escHtml, getAuthToken, icon, setAuthToken, showToast } from "./api.js?v=20261124";
+import { parseRenderingSceneOrders, reconcileQuickGallery, reconcileScenesGrid } from "./dom.js?v=20261124";
 
 const state = {
   currentUser: null,
