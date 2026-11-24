@@ -1,0 +1,47 @@
+{
+  "demo_insulated_bottle": {
+    "match_terms": ["bình giữ nhiệt", "binh giu nhiet", "insulated bottle", "demo bottle"],
+    "category": "household-lifestyle",
+    "product_name_vi": "Bình giữ nhiệt Demo 500ml (sản phẩm ví dụ)",
+    "product_name_zh": "示例保温杯 500ml",
+    "product_name_en": "Demo Insulated Bottle 500ml (example product)",
+    "default_usps": [
+      "Giữ nóng hoặc lạnh nhiều giờ nhờ lớp thép hai thành chân không",
+      "Nắp xoay một tay, không rò rỉ khi bỏ vào túi",
+      "Thân bình mờ chống trơn, dễ cầm khi tay ướt",
+      "Dung tích 500ml vừa vặn cho một buổi đi học hoặc đi làm"
+    ],
+    "pain_points": [
+      "Nước nguội nhanh sau vài giờ nên phải mua đồ uống bên ngoài",
+      "Bình thường hay rò rỉ làm ướt sách vở, túi xách",
+      "Bình quá nặng hoặc quá trơn nên khó mang theo"
+    ],
+    "visual_triggers": [
+      "Cận cảnh hơi nước bốc lên khi rót nước nóng vào bình",
+      "Thả viên đá vào bình rồi hiển thị đá vẫn còn nguyên sau nhiều giờ",
+      "Lật úp bình trên mặt bàn để chứng minh nắp không rò rỉ"
+    ],
+    "visual_anchors": {
+      "product_anchor": "a matte blue 500ml insulated bottle with a white screw cap, hero product shot",
+      "environment_anchor": "a bright minimal studio with a white desk and soft daylight",
+      "character_anchor": "a young creator's hands holding and demonstrating the bottle naturally",
+      "camera_style": "9:16 vertical short-form video, crisp focus, natural lighting, locked-frame comparison"
+    },
+    "tiktok_vi_queries": [
+      "bình giữ nhiệt",
+      "review bình giữ nhiệt",
+      "test bình giữ nhiệt giữ đá",
+      "bình giữ nhiệt có tốt không"
+    ],
+    "douyin_zh_queries": [
+      "保温杯 测评",
+      "保温杯 保冷 实测"
+    ],
+    "global_en_queries": [
+      "insulated bottle review demo",
+      "insulated bottle ice test viral tiktok"
+    ],
+    "hashtags_vi": ["#binhgiunhiet", "#reviewthucte", "#tiktokshopvn"],
+    "hashtags_zh": ["#保温杯", "#好物测评"]
+  }
+}
