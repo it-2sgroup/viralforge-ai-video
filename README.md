@@ -18,15 +18,21 @@ Agents operating the toolkit are told (workspace `AGENTS.md`, plus a permission 
 
 ## Setup (new machine)
 
-Requires Python 3.12+, `ffmpeg`/`ffprobe` on PATH and Chrome or Edge installed.
+Requires Python 3.12+, `ffmpeg`/`ffprobe` on PATH and Chrome or Edge installed. Full step-by-step setup guide: [docs/SETUP.md](docs/SETUP.md) (or run the one-command bootstrap `setup.ps1` / `setup.bat`):
 
 ```powershell
 git clone https://github.com/it-2sgroup/viralforge-ai-video.git
 cd viralforge-ai-video
+powershell -ExecutionPolicy Bypass -File .\setup.ps1   # creates .venv, installs deps & initializes ..\viralforge-workspace
+```
+
+Or run step by step manually:
+
+```powershell
 python -m venv .venv ; .venv\Scripts\activate
 pip install -r requirements.txt
 
-python vf.py workspace init D:\project\viralforge-workspace --with-example   # workspace OUTSIDE the repo (+ neutral demo project)
+python vf.py workspace init D:\project\viralforge-workspace --with-example --set-default
 notepad D:\project\viralforge-workspace\.env                                  # put your keys here yourself
 cd D:\project\viralforge-workspace                                            # open your agent here
 .\vf workspace doctor                                                         # checks workspace, ffmpeg, Chrome, .env (never prints secrets)

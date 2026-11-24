@@ -18,15 +18,21 @@ Agent vận hành được dặn không sửa toolkit (`AGENTS.md` của workspa
 
 ## Cài đặt (máy mới)
 
-Cần Python 3.12+, `ffmpeg`/`ffprobe` trong PATH và đã cài Chrome hoặc Edge.
+Cần Python 3.12+, `ffmpeg`/`ffprobe` trong PATH và đã cài Chrome hoặc Edge. Xem hướng dẫn đầy đủ từng bước tại [docs/SETUP.md](docs/SETUP.md) (hoặc chạy tự động bằng `setup.ps1` / `setup.bat`):
 
 ```powershell
 git clone https://github.com/it-2sgroup/viralforge-ai-video.git
 cd viralforge-ai-video
+powershell -ExecutionPolicy Bypass -File .\setup.ps1   # tự tạo .venv, cài gói và khởi tạo ..\viralforge-workspace
+```
+
+Hoặc cài thủ công từng lệnh:
+
+```powershell
 python -m venv .venv ; .venv\Scripts\activate
 pip install -r requirements.txt
 
-python vf.py workspace init D:\project\viralforge-workspace --with-example   # workspace NGOÀI repo (+ dự án mẫu trung tính)
+python vf.py workspace init D:\project\viralforge-workspace --with-example --set-default
 notepad D:\project\viralforge-workspace\.env                                  # tự điền khoá vào đây
 cd D:\project\viralforge-workspace                                            # mở agent tại đây
 .\vf workspace doctor                                                         # kiểm tra workspace, ffmpeg, Chrome, .env (không in bí mật)

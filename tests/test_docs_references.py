@@ -9,12 +9,12 @@ from tests.parity import harness as H
 
 REPO = H.REPO
 DOCS = ["AGENTS.md", "README.md", "README.vi.md", "CLAUDE.md", "docs/ARCHITECTURE.md", "docs/DEVELOPMENT.md",
-        "docs/PROMPT_TEMPLATES.md", "docs/ROADMAP.md", "examples/demo-product/README.md",
+        "docs/SETUP.md", "docs/PROMPT_TEMPLATES.md", "docs/ROADMAP.md", "examples/demo-product/README.md",
         ".claude/skills/viralforge-video/SKILL.md", ".agents/skills/viralforge-video/SKILL.md"]
 TEMPLATES = sorted(str(p.relative_to(REPO)).replace("\\", "/") for p in (REPO / "templates" / "workspace").glob("*.tmpl"))
 PREFIXES = ("vforge/", "examples/", "schemas/", "tests/", "docs/", "templates/")
-ROOT_FILES = ("vf.py", "viralforge.py", "flow_web_studio.py", "vf_boot.py", "run_web_studio.bat", "requirements.txt",
-              "VERSION", "CHANGELOG.md", "AGENTS.md", "CLAUDE.md", "LICENSE", ".env.example", "flow_cookies.example.txt")
+ROOT_FILES = ("vf.py", "viralforge.py", "flow_web_studio.py", "vf_boot.py", "run_web_studio.bat", "setup.ps1", "setup.bat",
+              "requirements.txt", "VERSION", "CHANGELOG.md", "AGENTS.md", "CLAUDE.md", "LICENSE", ".env.example", "flow_cookies.example.txt")
 REMOVED = ("cleanup_flow_cloud", "flow_auto", "viral_cloner", "generate_elevenlabs_voice_and_mux", "AGENT_GUIDE",
            "prepare_fixed_model", "clear_studio_media", "ANALYSIS-AND-ROADMAP", "work_saiza", "flow_studio_app")
 
