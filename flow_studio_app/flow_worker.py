@@ -1604,8 +1604,33 @@ def run_quick_playground_worker(user_id: int, creation_id: int) -> None:
             tracker.finish(False, f"❌ Lỗi Quick Playground: {e}")
 
 
-def assemble_project_video(project_id: int, tracker: Optional[UserJobTracker] = None, speed_override: Optional[float] = None) -> Optional[str]:
-    """Dynamically speed-up each scene clip by `speed_multiplier` (default 1.55x), trim to `duration_sec`, and merge."""
+def _ffmpeg_error_tail(exc: BaseException) -> str:
+    if isinstance(exc, subprocess.CalledProcessError):
+        raw = exc.stderr or b""
+        text = raw.decode("utf-8", errors="replace") if isinstance(raw, (bytes, bytearray)) else str(raw)
+        text = " ".join(text.split())
+        return text[-300:] or f"mã thoát {exc.returncode}"
+    if isinstance(exc, subprocess.TimeoutExpired):
+        return "quá thời gian chờ"
+    return str(exc)[-300:]
+
+
+def assemble_project_video(
+    project_id: int,
+    tracker: Optional[UserJobTracker] = None,
+    speed_override: Optional[float] = None,
+    issues: Optional[List[str]] = None,
+) -> Optional[str]:
+    """Dynamically speed-up each scene clip by `speed_multiplier` (default 1.55x), trim to `duration_sec`, and merge.
+
+    Scenes whose clip cannot be processed by ffmpeg are skipped but reported: appended to `issues` (when given) and
+    logged on `tracker`, instead of silently disappearing from the master video."""
+    def _note(msg: str) -> None:
+        if issues is not None:
+            issues.append(msg)
+        if tracker:
+            tracker.log(msg)
+
     conn = get_db()
     proj = conn.execute("SELECT * FROM projects WHERE id = ?", (project_id,)).fetchone()
     scenes = conn.execute(
@@ -1662,8 +1687,8 @@ def assemble_project_video(project_id: int, tracker: Optional[UserJobTracker] = 
             ]
             try:
                 subprocess.run(cmd_voiced, capture_output=True, check=True, timeout=45)
-            except Exception:
-                pass
+            except Exception as exc:
+                _note(f"⚠️ Cảnh #{sc['scene_order']} (id {sc['id']}): ffmpeg lỗi khi ghép giọng đọc: {_ffmpeg_error_tail(exc)}")
         else:
             # Apply speed-up filter (setpts=PTS/speed for video, atempo=speed for audio) and trim to target duration_sec
             cmd = [
@@ -1690,8 +1715,8 @@ def assemble_project_video(project_id: int, tracker: Optional[UserJobTracker] = 
                 ]
                 try:
                     subprocess.run(cmd_no_aud, capture_output=True, check=True, timeout=45)
-                except Exception:
-                    pass
+                except Exception as exc:
+                    _note(f"⚠️ Cảnh #{sc['scene_order']} (id {sc['id']}): ffmpeg lỗi khi tăng tốc/cắt clip: {_ffmpeg_error_tail(exc)}")
         if t_out.exists() and t_out.stat().st_size > 1000:
             trimmed_files.append(t_out)
 
@@ -1727,8 +1752,7 @@ def assemble_project_video(project_id: int, tracker: Optional[UserJobTracker] = 
             tracker.log(f"🎞️ Đã tăng tốc {speed:.2f}x và ghép {len(trimmed_files)} cảnh thành video hoàn chỉnh ({w}x{h})!")
         return rel_merged
     except Exception as e:
-        if tracker:
-            tracker.log(f"⚠️ Lỗi khi ghép video: {e}")
+        _note(f"⚠️ Lỗi khi ghép video: {_ffmpeg_error_tail(e)}")
         return None
 
 

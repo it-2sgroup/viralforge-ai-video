@@ -636,7 +636,7 @@ def cmd_generate(args: argparse.Namespace) -> None:
 # ==============================================================================
 # STAGE 4: POST-PRODUCTION & SHORT-VIDEO-KIT EDIT PACKAGE EXPORT
 # ==============================================================================
-def cmd_postprod(args: argparse.Namespace) -> None:
+def cmd_postprod(args: argparse.Namespace) -> dict:
     load_dotenv_file()
     init_db()
 
@@ -662,9 +662,14 @@ def cmd_postprod(args: argparse.Namespace) -> None:
     print(f"🎞️ [STAGE 4] Đang xử lý Hậu kỳ & Xuất gói dựng `short-video-kit` cho Dự án #{pid} (Tốc độ {speed:.2f}x)...")
 
     # 1. Re-assemble master video (preserving ElevenLabs v3 voiceover if present)
-    rel_merged = assemble_project_video(pid, speed_override=speed)
+    issues: List[str] = []
+    rel_merged = assemble_project_video(pid, speed_override=speed, issues=issues)
+    for issue in issues:
+        print(f"  {issue}")
     if rel_merged:
         print(f"  ✅ Video tổng hợp (`merged_master.mp4`): {PROJECT_ROOT / rel_merged}")
+    else:
+        print("  ❌ Không tạo được `merged_master.mp4` (không có clip hợp lệ hoặc ffmpeg lỗi).")
 
     # 2. Build short-video-kit compatible directory: clips/shot_01.mp4..shot_NN.mp4, voice.mp3, edit-plan.md, project.json
     svk_dir = proj_dir / "short_video_kit_pack"
@@ -734,6 +739,7 @@ def cmd_postprod(args: argparse.Namespace) -> None:
 
     # 3. If short-video-kit is installed, compile edit-plan.md -> project.json via plan_to_project.py
     plan_to_proj_script = KIT_ROOT / "skill" / "short-video-editing" / "scripts" / "plan_to_project.py"
+    p2p: dict = {"ran": False, "ok": None, "returncode": None, "reason": ""}
     if plan_to_proj_script.exists():
         py_exe = get_python_executable()
         proj_json_out = svk_dir / "project.json"
@@ -750,8 +756,17 @@ def cmd_postprod(args: argparse.Namespace) -> None:
             capture_output=True,
             text=True,
         )
-        if res.returncode == 0 and proj_json_out.exists():
+        p2p.update(ran=True, returncode=res.returncode, ok=bool(res.returncode == 0 and proj_json_out.exists()))
+        if p2p["ok"]:
             print(f"  🎬 Đã biên dịch sang dự án Remotion (`project.json`): {proj_json_out}")
+        else:
+            p2p["reason"] = " ".join((res.stderr or res.stdout or "").split())[-300:]
+            print(f"  ⚠️ `plan_to_project.py` lỗi (mã {res.returncode}): {p2p['reason']}")
+    else:
+        p2p["reason"] = f"Không thấy short-video-kit tại {KIT_ROOT}; bỏ qua bước biên dịch `project.json`."
+        print(f"  ⚠️ {p2p['reason']}")
+
+    return {"merged": rel_merged, "plan_to_project": p2p, "issues": issues}
 
 
 def main() -> None:
