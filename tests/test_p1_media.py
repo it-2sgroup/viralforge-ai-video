@@ -43,7 +43,7 @@ class MediaAllowlistTests(unittest.TestCase):
 
     def _status(self, rel: str) -> int:
         try:
-            resp = srv.serve_media(rel)
+            resp = srv.serve_media_file(rel)
         except HTTPException as exc:
             return exc.status_code
         self.assertTrue(Path(resp.path).is_file())

@@ -736,10 +736,10 @@
   <div id="flowAccountModal" class="modal-backdrop">
     <div class="modal">
       <h3>🔑 Thêm / Cập Nhật Tài Khoản Google Flow ULTRA</h3>
-      <input type="hidden" id="faId" value="1" />
+      <input type="hidden" id="faId" value="" />
       <div class="field-col">
         <label>Tên gợi nhớ tài khoản:</label>
-        <input type="text" id="faLabel" value="Google Flow ULTRA #1 (Tài khoản chung Team)" />
+        <input type="text" id="faLabel" value="" placeholder="VD: Google Flow ULTRA #2" />
       </div>
       <div class="field-col">
         <label>Link Dự Án Google Flow:</label>
@@ -1300,8 +1300,10 @@
     }
 
     async function triggerCleanupFlowCloud() {
+      if (!confirm("Thao tác này sao lưu rồi XOÁ TOÀN BỘ ảnh, video, tệp tải lên và thùng rác trên Google Flow. KHÔNG THỂ HOÀN TÁC. Tiếp tục?")) return;
       await apiCall("/api/flow-accounts/cleanup-cloud", "POST", {});
-      switchView("studio");
+      const studioBtn = document.querySelector(".nav-tab");
+      if (studioBtn) switchView("studioView", studioBtn);
     }
 
     // Users Management
@@ -1381,7 +1383,14 @@
     function openAddSceneModal() { openModal("addSceneModal"); }
     function openLoginModal() { openModal("loginModal"); }
     function openAddUserModal() { openModal("addUserModal"); }
-    function openFlowAccountModal() { document.getElementById("faId").value = "1"; openModal("flowAccountModal"); }
+    function openFlowAccountModal() {
+      // "Add" creates a NEW account: an empty id (the old code reused id 1 and silently overwrote the first account).
+      document.getElementById("faId").value = "";
+      document.getElementById("faLabel").value = "";
+      document.getElementById("faUrl").value = "https://flow.google.com";
+      document.getElementById("faCookies").value = "";
+      openModal("flowAccountModal");
+    }
 
     window.addEventListener("DOMContentLoaded", bootstrapApp);
   </script>

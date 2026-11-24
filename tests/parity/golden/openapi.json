@@ -85,9 +85,21 @@
         "path:file_path:req"
       ]
     },
+    "POST /api/auth/change-password": {
+      "body": "#/components/schemas/ChangePasswordReq",
+      "params": [
+        "header:authorization:opt"
+      ]
+    },
     "POST /api/auth/login": {
       "body": "#/components/schemas/LoginReq",
       "params": []
+    },
+    "POST /api/auth/logout": {
+      "body": null,
+      "params": [
+        "header:authorization:opt"
+      ]
     },
     "POST /api/auth/register": {
       "body": "#/components/schemas/RegisterReq",
@@ -229,6 +241,16 @@
       },
       "required": [
         "file"
+      ]
+    },
+    "ChangePasswordReq": {
+      "properties": {
+        "new_password": "string",
+        "old_password": "string"
+      },
+      "required": [
+        "new_password",
+        "old_password"
       ]
     },
     "CreateProjectReq": {

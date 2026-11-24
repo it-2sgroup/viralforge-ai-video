@@ -2,13 +2,15 @@
 from __future__ import annotations
 
 import json
+import re
 import shutil
 import threading
 import time
+from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import List, Optional
+from typing import Dict, List, Optional
 
-from fastapi import Depends, FastAPI, File, Header, HTTPException, UploadFile
+from fastapi import Depends, FastAPI, File, Header, HTTPException, Request, Response, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse
 from pydantic import BaseModel
 
@@ -41,14 +43,22 @@ from vforge.research.harvester import collect_videos_from_inputs
 from vforge.research.deconstructor import deconstruct_single_video
 
 
-app = FastAPI(title="Google Flow ULTRA Multi-User AI Video Studio", version="2.0.0")
-TEMPLATE_PATH = Path(__file__).resolve().parent / "templates" / "app.html"
-
-
-@app.on_event("startup")
-def on_startup() -> None:
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
     init_db()
     start_cookie_keepalive_daemon(interval_sec=1500)
+    yield
+
+
+app = FastAPI(title="Google Flow ULTRA Multi-User AI Video Studio", version="2.0.0", lifespan=lifespan)
+TEMPLATE_PATH = Path(__file__).resolve().parent / "templates" / "app.html"
+
+SESSION_COOKIE = "vf_session"  # only sent to /media (the <img>/<video> tags cannot send an Authorization header)
+UPLOAD_MAX_BYTES = 25 * 1024 * 1024
+UPLOAD_ALLOWED_EXT = (".png", ".jpg", ".jpeg", ".webp", ".gif")
+LOGIN_MAX_FAILURES, LOGIN_WINDOW_SEC = 5, 300
+_LOGIN_FAILURES: Dict[str, List[float]] = {}
+_LOGIN_LOCK = threading.Lock()
 
 
 def get_current_user(authorization: Optional[str] = Header(None)) -> dict:
@@ -59,6 +69,63 @@ def get_current_user(authorization: Optional[str] = Header(None)) -> dict:
     if not user:
         raise HTTPException(status_code=401, detail="Vui lòng đăng nhập để tiếp tục.")
     return user
+
+
+def _token_from_request(request) -> str:
+    """Bearer token of the API calls, or the session cookie that `/media` relies on."""
+    if request is None:
+        return ""
+    auth = request.headers.get("authorization", "")
+    if auth.startswith("Bearer "):
+        return auth[7:].strip()
+    return (request.cookies.get(SESSION_COOKIE) or "").strip()
+
+
+def _set_session_cookie(response, token: str) -> None:
+    response.set_cookie(SESSION_COOKIE, token, max_age=30 * 24 * 3600, httponly=True, samesite="strict", path="/media")
+
+
+def _login_key(request, username: str) -> str:
+    host = request.client.host if request is not None and request.client else "local"
+    return f"{host}|{username.strip().lower()}"
+
+
+def _login_throttled(key: str) -> bool:
+    now = time.time()
+    with _LOGIN_LOCK:
+        recent = [t for t in _LOGIN_FAILURES.get(key, []) if now - t < LOGIN_WINDOW_SEC]
+        _LOGIN_FAILURES[key] = recent
+        return len(recent) >= LOGIN_MAX_FAILURES
+
+
+def _can_modify(user: dict, owner_user_id) -> bool:
+    return user.get("role") == "admin" or int(owner_user_id or 0) == int(user.get("id") or -1)
+
+
+def _require_project_write(project_id: int, user: dict) -> None:
+    conn = get_db()
+    try:
+        row = conn.execute("SELECT user_id FROM projects WHERE id = ?", (project_id,)).fetchone()
+    finally:
+        conn.close()
+    if not row:
+        raise HTTPException(status_code=404, detail="Không tìm thấy dự án.")
+    if not _can_modify(user, row["user_id"]):
+        raise HTTPException(status_code=403, detail="Chỉ chủ dự án hoặc Admin mới được thay đổi dự án này.")
+
+
+def _require_scene_write(scene_id: int, user: dict) -> None:
+    conn = get_db()
+    try:
+        row = conn.execute(
+            "SELECT p.user_id FROM scenes s JOIN projects p ON p.id = s.project_id WHERE s.id = ?", (scene_id,)
+        ).fetchone()
+    finally:
+        conn.close()
+    if not row:
+        raise HTTPException(status_code=404, detail="Không tìm thấy cảnh.")
+    if not _can_modify(user, row["user_id"]):
+        raise HTTPException(status_code=403, detail="Chỉ chủ dự án hoặc Admin mới được thay đổi cảnh này.")
 
 
 # --- Pydantic Schemas ---
@@ -180,8 +247,7 @@ def _media_path_allowed(parts: tuple) -> bool:
     return False
 
 
-@app.get("/media/{file_path:path}")
-def serve_media(file_path: str):
+def serve_media_file(file_path: str):
     root = PROJECT_ROOT.resolve()
     try:
         target = (root / file_path).resolve()
@@ -190,18 +256,39 @@ def serve_media(file_path: str):
         raise HTTPException(status_code=404, detail="Media file not found")
     if not target.is_file() or not _media_path_allowed(rel.parts):
         raise HTTPException(status_code=404, detail="Media file not found")
-    return FileResponse(str(target))
+    return FileResponse(str(target), headers={"X-Content-Type-Options": "nosniff"})
+
+
+@app.get("/media/{file_path:path}")
+def serve_media(file_path: str, request: Request):
+    # Media needs a logged-in session: the session cookie (set at login, only sent to /media) or a Bearer token.
+    if not get_user_by_token(_token_from_request(request)):
+        raise HTTPException(status_code=401, detail="Vui lòng đăng nhập để xem media.")
+    return serve_media_file(file_path)
 
 
 # --- Auth & Multi-User Endpoints ---
 @app.post("/api/auth/login")
-def api_login(req: LoginReq):
+def api_login(req: LoginReq, request: Request = None, response: Response = None):
+    key = _login_key(request, req.username)
+    if _login_throttled(key):
+        raise HTTPException(status_code=429, detail="Đăng nhập sai quá nhiều lần. Hãy thử lại sau vài phút.")
     conn = get_db()
     row = conn.execute("SELECT * FROM users WHERE username = ?", (req.username.strip(),)).fetchone()
     conn.close()
     if not row or not verify_password(req.password, row["password_hash"], row["salt"]):
+        with _LOGIN_LOCK:
+            _LOGIN_FAILURES.setdefault(key, []).append(time.time())
         raise HTTPException(status_code=401, detail="Sai tên đăng nhập hoặc mật khẩu!")
+    with _LOGIN_LOCK:
+        _LOGIN_FAILURES.pop(key, None)
+    purge = get_db()
+    purge.execute("DELETE FROM sessions WHERE expires_at < ?", (time.time(),))
+    purge.commit()
+    purge.close()
     token = create_session(row["id"])
+    if response is not None:
+        _set_session_cookie(response, token)
     return {
         "ok": True,
         "token": token,
@@ -242,13 +329,19 @@ def _create_user(username: str, display_name: str, password: str, role: str) -> 
 
 
 @app.post("/api/auth/register")
-def api_register(req: RegisterReq):
+def api_register(req: RegisterReq, response: Response = None):
     # Public self-registration can only ever create a regular member, whatever role the client asks for.
-    return _create_user(req.username, req.display_name, req.password, "member")
+    result = _create_user(req.username, req.display_name, req.password, "member")
+    if response is not None:
+        _set_session_cookie(response, result["token"])
+    return result
 
 
 @app.get("/api/auth/me")
-def api_me(user: dict = Depends(get_current_user)):
+def api_me(request: Request = None, response: Response = None, user: dict = Depends(get_current_user)):
+    token = _token_from_request(request)
+    if token and response is not None:
+        _set_session_cookie(response, token)  # keeps /media working for tokens issued before the cookie existed
     acc = get_active_flow_account_for_user(user["id"])
     return {
         "ok": True,
@@ -262,6 +355,42 @@ def api_me(user: dict = Depends(get_current_user)):
             "headless": bool(acc["headless"]),
         } if acc else None,
     }
+
+
+@app.post("/api/auth/logout")
+def api_logout(request: Request = None, response: Response = None, user: dict = Depends(get_current_user)):
+    token = _token_from_request(request)
+    conn = get_db()
+    conn.execute("DELETE FROM sessions WHERE token = ?", (token,))
+    conn.commit()
+    conn.close()
+    if response is not None:
+        response.delete_cookie(SESSION_COOKIE, path="/media")
+    return {"ok": True}
+
+
+class ChangePasswordReq(BaseModel):
+    old_password: str
+    new_password: str
+
+
+@app.post("/api/auth/change-password")
+def api_change_password(req: ChangePasswordReq, request: Request = None, user: dict = Depends(get_current_user)):
+    conn = get_db()
+    row = conn.execute("SELECT password_hash, salt FROM users WHERE id = ?", (user["id"],)).fetchone()
+    if not row or not verify_password(req.old_password, row["password_hash"], row["salt"]):
+        conn.close()
+        raise HTTPException(status_code=400, detail="Mật khẩu hiện tại không đúng.")
+    if len(req.new_password) < 8:
+        conn.close()
+        raise HTTPException(status_code=400, detail="Mật khẩu mới phải có ít nhất 8 ký tự.")
+    ph, salt = hash_password(req.new_password)
+    current = _token_from_request(request)
+    conn.execute("UPDATE users SET password_hash = ?, salt = ? WHERE id = ?", (ph, salt, user["id"]))
+    conn.execute("DELETE FROM sessions WHERE user_id = ? AND token != ?", (user["id"], current))
+    conn.commit()
+    conn.close()
+    return {"ok": True}
 
 
 @app.get("/api/users")
@@ -280,7 +409,9 @@ def api_list_users(user: dict = Depends(get_current_user)):
 def api_create_user(req: RegisterReq, user: dict = Depends(get_current_user)):
     if user.get("role") != "admin":
         raise HTTPException(status_code=403, detail="Chỉ Admin mới được tạo tài khoản mới.")
-    return _create_user(req.username, req.display_name, req.password, req.role)
+    created = _create_user(req.username, req.display_name, req.password, req.role)
+    created.pop("token", None)  # the new user logs in themselves
+    return created
 
 
 @app.delete("/api/users/{target_uid}")
@@ -324,6 +455,9 @@ def api_save_flow_account(req: FlowAccountReq, user: dict = Depends(get_current_
         if not existing:
             conn.close()
             raise HTTPException(status_code=404, detail="Không tìm thấy tài khoản Flow.")
+        if not _can_modify(user, existing["owner_user_id"]):
+            conn.close()
+            raise HTTPException(status_code=403, detail="Chỉ chủ tài khoản hoặc Admin mới được cập nhật tài khoản Flow này.")
         if not raw_cookies:
             raw_cookies = existing["cookies_raw"]
         _, pw = parse_cookies_any_format(raw_cookies)
@@ -457,59 +591,65 @@ def api_create_project(req: CreateProjectReq, user: dict = Depends(get_current_u
     dynamic_scenes = []
     raw_urls = [u.strip() for u in (req.viral_url or "").replace("\n", " ").split(" ") if u.strip().startswith("http")]
     if raw_urls:
-        url_str = raw_urls[0]
-        tracker.start(f"Tải & Giải phẫu Khung Hình Khóa (Keyframes) từ {len(raw_urls)} link video...", total_steps=3)
-        dl_dir = MEDIA_STORAGE_DIR / f"viral_refs_{int(now)}"
-        cands = collect_videos_from_inputs(urls=raw_urls, download_dir=dl_dir, top_k=len(raw_urls))
-        if cands:
-            tracker.log(f"✅ Đã tải video mẫu ({cands[0].duration_sec}s). Đang giải phẫu khung hình & Whisper STT...")
-            dec = deconstruct_single_video(cands[0], out_dir=dl_dir, whisper_lang="auto")
-            merged = []
-            for s in dec.shots:
-                sd = s.to_dict()
-                if merged and (sd["duration"] < 1.2 or merged[-1]["duration"] < 1.2) and (sd["end"] - merged[-1]["start"] <= 5.5):
-                    merged[-1]["end"] = sd["end"]
-                    merged[-1]["duration"] = round(merged[-1]["end"] - merged[-1]["start"], 2)
-                    if sd["spoken_text"]:
-                        merged[-1]["spoken_text"] = (merged[-1]["spoken_text"] + " " + sd["spoken_text"]).strip()
-                    continue
-                merged.append(sd)
+        try:
+            url_str = raw_urls[0]
+            tracker.start(f"Tải & Giải phẫu Khung Hình Khóa (Keyframes) từ {len(raw_urls)} link video...", total_steps=3)
+            dl_dir = MEDIA_STORAGE_DIR / f"viral_refs_{int(now)}"
+            cands = collect_videos_from_inputs(urls=raw_urls, download_dir=dl_dir, top_k=len(raw_urls))
+            if cands:
+                tracker.log(f"✅ Đã tải video mẫu ({cands[0].duration_sec}s). Đang giải phẫu khung hình & Whisper STT...")
+                dec = deconstruct_single_video(cands[0], out_dir=dl_dir, whisper_lang="auto")
+                merged = []
+                for s in dec.shots:
+                    sd = s.to_dict()
+                    if merged and (sd["duration"] < 1.2 or merged[-1]["duration"] < 1.2) and (sd["end"] - merged[-1]["start"] <= 5.5):
+                        merged[-1]["end"] = sd["end"]
+                        merged[-1]["duration"] = round(merged[-1]["end"] - merged[-1]["start"], 2)
+                        if sd["spoken_text"]:
+                            merged[-1]["spoken_text"] = (merged[-1]["spoken_text"] + " " + sd["spoken_text"]).strip()
+                        continue
+                    merged.append(sd)
 
-            # Extract high-res Keyframe image for every merged scene via ffmpeg
-            import subprocess
-            kf_dir = dl_dir / "keyframes"
-            kf_dir.mkdir(parents=True, exist_ok=True)
-            src_mp4 = Path(cands[0].file_path)
+                # Extract high-res Keyframe image for every merged scene via ffmpeg
+                import subprocess
+                kf_dir = dl_dir / "keyframes"
+                kf_dir.mkdir(parents=True, exist_ok=True)
+                src_mp4 = Path(cands[0].file_path)
 
-            built = build_dynamic_scenes(
-                topic=topic,
-                genre="product-demo",
-                aspect_ratio=ar,
-                scene_count=len(merged),
-                target_duration=req.target_duration or 37.5,
-                style_bible=bible,
-            )
-            scale_factor = (req.target_duration or 37.5) / max(dec.duration, 1.0)
-            for idx, (m_shot, b_sc) in enumerate(zip(merged, built), 1):
-                mid_t = round((float(m_shot["start"]) + float(m_shot["end"])) / 2.0, 2)
-                kf_path = kf_dir / f"kf_scene_{idx:02d}.jpg"
-                try:
-                    subprocess.run(
-                        ["ffmpeg", "-y", "-ss", str(mid_t), "-i", str(src_mp4), "-frames:v", "1", "-q:v", "2", str(kf_path)],
-                        capture_output=True, check=True, timeout=15,
-                    )
-                    if kf_path.exists():
-                        b_sc["ref_keyframe_relpath"] = kf_path.relative_to(PROJECT_ROOT).as_posix()
-                except Exception:
-                    b_sc["ref_keyframe_relpath"] = ""
+                built = build_dynamic_scenes(
+                    topic=topic,
+                    genre="product-demo",
+                    aspect_ratio=ar,
+                    scene_count=len(merged),
+                    target_duration=req.target_duration or 37.5,
+                    style_bible=bible,
+                )
+                scale_factor = (req.target_duration or 37.5) / max(dec.duration, 1.0)
+                for idx, (m_shot, b_sc) in enumerate(zip(merged, built), 1):
+                    mid_t = round((float(m_shot["start"]) + float(m_shot["end"])) / 2.0, 2)
+                    kf_path = kf_dir / f"kf_scene_{idx:02d}.jpg"
+                    try:
+                        subprocess.run(
+                            ["ffmpeg", "-y", "-ss", str(mid_t), "-i", str(src_mp4), "-frames:v", "1", "-q:v", "2", str(kf_path)],
+                            capture_output=True, check=True, timeout=15,
+                        )
+                        if kf_path.exists():
+                            b_sc["ref_keyframe_relpath"] = kf_path.relative_to(PROJECT_ROOT).as_posix()
+                    except Exception:
+                        b_sc["ref_keyframe_relpath"] = ""
 
-                b_sc["duration_sec"] = round(max(2.5, min(6.0, float(m_shot["duration"]) * scale_factor)), 2)
-                b_sc["camera_move"] = m_shot.get("svk_camera") or b_sc["camera_move"]
-                b_sc["framing"] = m_shot.get("framing_scale") or b_sc["framing"]
-                if m_shot.get("spoken_text"):
-                    b_sc["description_vi"] = f"[Khung mẫu {m_shot['start']:.1f}s-{m_shot['end']:.1f}s] {b_sc['description_vi']} | Thoại gốc: \"{m_shot['spoken_text']}\""
-            dynamic_scenes = built
-            tracker.finish(True, f"🎉 Đã trích xuất {len(dynamic_scenes)} Khung Hình Khóa (Keyframes) & Prompt AI!")
+                    b_sc["duration_sec"] = round(max(2.5, min(6.0, float(m_shot["duration"]) * scale_factor)), 2)
+                    b_sc["camera_move"] = m_shot.get("svk_camera") or b_sc["camera_move"]
+                    b_sc["framing"] = m_shot.get("framing_scale") or b_sc["framing"]
+                    if m_shot.get("spoken_text"):
+                        b_sc["description_vi"] = f"[Khung mẫu {m_shot['start']:.1f}s-{m_shot['end']:.1f}s] {b_sc['description_vi']} | Thoại gốc: \"{m_shot['spoken_text']}\""
+                dynamic_scenes = built
+                tracker.finish(True, f"🎉 Đã trích xuất {len(dynamic_scenes)} Khung Hình Khóa (Keyframes) & Prompt AI!")
+        except Exception as exc:
+            tracker.finish(False, f"❌ Không xử lý được video mẫu: {exc}")
+            raise HTTPException(status_code=502, detail=f"Không xử lý được link video mẫu: {exc}")
+        if tracker.status == "running":  # nothing could be downloaded: never leave the tracker "running" (it blocks later renders with a 409)
+            tracker.finish(False, "❌ Không tải được video mẫu từ link đã nhập; tạo dự án bằng kịch bản mặc định.")
 
     if not dynamic_scenes:
         dynamic_scenes = build_dynamic_scenes(
@@ -662,6 +802,7 @@ def api_get_project_detail(project_id: int, user: dict = Depends(get_current_use
 
 @app.put("/api/projects/{project_id}")
 def api_update_project(project_id: int, req: UpdateProjectReq, user: dict = Depends(get_current_user)):
+    _require_project_write(project_id, user)
     conn = get_db()
     proj = conn.execute("SELECT * FROM projects WHERE id = ?", (project_id,)).fetchone()
     if not proj:
@@ -686,6 +827,7 @@ def api_update_project(project_id: int, req: UpdateProjectReq, user: dict = Depe
 
 @app.delete("/api/projects/{project_id}")
 def api_delete_project(project_id: int, user: dict = Depends(get_current_user)):
+    _require_project_write(project_id, user)
     conn = get_db()
     conn.execute("DELETE FROM projects WHERE id = ?", (project_id,))
     conn.commit()
@@ -695,6 +837,7 @@ def api_delete_project(project_id: int, user: dict = Depends(get_current_user)):
 
 @app.post("/api/projects/{project_id}/upload-asset")
 def api_upload_project_asset(project_id: int, file: UploadFile = File(...), user: dict = Depends(get_current_user)):
+    _require_project_write(project_id, user)
     conn = get_db()
     proj = conn.execute("SELECT * FROM projects WHERE id = ?", (project_id,)).fetchone()
     if not proj:
@@ -703,10 +846,28 @@ def api_upload_project_asset(project_id: int, file: UploadFile = File(...), user
 
     proj_dir = MEDIA_STORAGE_DIR / f"proj_{project_id}" / "assets"
     proj_dir.mkdir(parents=True, exist_ok=True)
-    safe_name = f"ref_{int(time.time())}_{Path(file.filename or 'asset.png').name}"
-    dest = proj_dir / safe_name
+    original = Path(file.filename or "asset.png").name
+    ext = Path(original).suffix.lower()
+    if ext not in UPLOAD_ALLOWED_EXT:
+        conn.close()
+        raise HTTPException(status_code=400, detail=f"Chỉ nhận ảnh tham chiếu: {', '.join(UPLOAD_ALLOWED_EXT)}.")
+    stem = re.sub(r"[^A-Za-z0-9_-]+", "_", Path(original).stem).strip("_")[:60] or "asset"
+    dest = proj_dir / f"ref_{int(time.time())}_{stem}{ext}"
+    written, too_big = 0, False
     with open(dest, "wb") as f:
-        shutil.copyfileobj(file.file, f)
+        while True:
+            chunk = file.file.read(1024 * 1024)
+            if not chunk:
+                break
+            written += len(chunk)
+            if written > UPLOAD_MAX_BYTES:
+                too_big = True
+                break
+            f.write(chunk)
+    if too_big:
+        dest.unlink(missing_ok=True)
+        conn.close()
+        raise HTTPException(status_code=413, detail=f"Ảnh quá lớn (tối đa {UPLOAD_MAX_BYTES // (1024 * 1024)} MB).")
 
     rel = dest.relative_to(PROJECT_ROOT).as_posix()
     assets = json.loads(proj["reference_assets_json"] or "[]")
@@ -735,6 +896,7 @@ def _renumber_project_scenes(conn, project_id: int) -> None:
 
 @app.post("/api/projects/{project_id}/scenes")
 def api_add_scene(project_id: int, req: AddSceneReq, user: dict = Depends(get_current_user)):
+    _require_project_write(project_id, user)
     conn = get_db()
     proj = conn.execute("SELECT * FROM projects WHERE id = ?", (project_id,)).fetchone()
     if not proj:
@@ -782,6 +944,7 @@ def api_add_scene(project_id: int, req: AddSceneReq, user: dict = Depends(get_cu
 
 @app.put("/api/scenes/{scene_id}")
 def api_update_scene(scene_id: int, req: UpdateSceneReq, user: dict = Depends(get_current_user)):
+    _require_scene_write(scene_id, user)
     conn = get_db()
     sc = conn.execute("SELECT * FROM scenes WHERE id = ?", (scene_id,)).fetchone()
     if not sc:
@@ -817,6 +980,7 @@ def api_update_scene(scene_id: int, req: UpdateSceneReq, user: dict = Depends(ge
 
 @app.post("/api/scenes/{scene_id}/move")
 def api_move_scene(scene_id: int, req: MoveSceneReq, user: dict = Depends(get_current_user)):
+    _require_scene_write(scene_id, user)
     conn = get_db()
     sc = conn.execute("SELECT * FROM scenes WHERE id = ?", (scene_id,)).fetchone()
     if not sc:
@@ -842,19 +1006,25 @@ def api_move_scene(scene_id: int, req: MoveSceneReq, user: dict = Depends(get_cu
 
 @app.post("/api/scenes/{scene_id}/duplicate")
 def api_duplicate_scene(scene_id: int, user: dict = Depends(get_current_user)):
+    _require_scene_write(scene_id, user)
     conn = get_db()
     sc = conn.execute("SELECT * FROM scenes WHERE id = ?", (scene_id,)).fetchone()
     if not sc:
         conn.close()
         raise HTTPException(status_code=404, detail="Không tìm thấy cảnh.")
 
+    # make room first, otherwise the copy ties with the next scene and is renumbered after it
+    conn.execute(
+        "UPDATE scenes SET scene_order = scene_order + 1 WHERE project_id = ? AND scene_order > ?",
+        (sc["project_id"], sc["scene_order"]),
+    )
     conn.execute(
         """INSERT INTO scenes
            (project_id, scene_order, phase_label, duration_sec, framing, camera_move,
             transition_type, description_vi, voiceover_vi, on_screen_text,
-            image_prompt, video_prompt, ref_image_relpath, first_frame_relpath,
+            image_prompt, video_prompt, ref_image_relpath, ref_keyframe_relpath, first_frame_relpath,
             video_clip_relpath, status, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', 'draft', ?)""",
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', 'draft', ?)""",
         (
             sc["project_id"],
             sc["scene_order"] + 1,
@@ -869,6 +1039,7 @@ def api_duplicate_scene(scene_id: int, user: dict = Depends(get_current_user)):
             sc["image_prompt"],
             sc["video_prompt"],
             sc["ref_image_relpath"],
+            sc["ref_keyframe_relpath"],
             sc["first_frame_relpath"],
             time.time(),
         ),
@@ -881,6 +1052,7 @@ def api_duplicate_scene(scene_id: int, user: dict = Depends(get_current_user)):
 
 @app.delete("/api/scenes/{scene_id}")
 def api_delete_scene(scene_id: int, user: dict = Depends(get_current_user)):
+    _require_scene_write(scene_id, user)
     conn = get_db()
     sc = conn.execute("SELECT * FROM scenes WHERE id = ?", (scene_id,)).fetchone()
     if not sc:
@@ -897,6 +1069,7 @@ def api_delete_scene(scene_id: int, user: dict = Depends(get_current_user)):
 # --- Google Flow Generation & Assembly Endpoints ---
 @app.post("/api/projects/{project_id}/generate")
 def api_generate_project_scenes(project_id: int, req: GenerateProjectReq, user: dict = Depends(get_current_user)):
+    _require_project_write(project_id, user)
     tracker = get_user_tracker(tracker_key(user["id"], req.account_id))
     if tracker.status == "running":
         raise HTTPException(status_code=409, detail="Đang có tiến trình Google Flow đang chạy. Vui lòng đợi hoàn tất!")
@@ -921,6 +1094,7 @@ class ElevenLabsVoiceReq(BaseModel):
 
 @app.post("/api/projects/{project_id}/assemble")
 def api_assemble_project(project_id: int, req: Optional[AssembleReq] = None, user: dict = Depends(get_current_user)):
+    _require_project_write(project_id, user)
     tracker = get_user_tracker(user["id"])
     spd = req.speed_multiplier if req and req.speed_multiplier else None
     rel = assemble_project_video(project_id, tracker=tracker, speed_override=spd)
@@ -929,6 +1103,7 @@ def api_assemble_project(project_id: int, req: Optional[AssembleReq] = None, use
 
 @app.post("/api/projects/{project_id}/elevenlabs-voice")
 def api_generate_elevenlabs_voice(project_id: int, req: Optional[ElevenLabsVoiceReq] = None, user: dict = Depends(get_current_user)):
+    _require_project_write(project_id, user)
     tracker = get_user_tracker(user["id"])
     if tracker.status == "running":
         raise HTTPException(status_code=409, detail="Đang có tiến trình đang chạy. Vui lòng đợi hoàn tất!")
