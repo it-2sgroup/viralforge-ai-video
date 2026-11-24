@@ -46,6 +46,3 @@ flow_cookies*.txt
 
 # Cấu hình cục bộ của agent
 .claude/settings.local.json
-
-# Thư mục kế hoạch dọn repo (tạm thời, xoá khi xong)
-/plan/
