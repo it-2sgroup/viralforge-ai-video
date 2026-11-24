@@ -1,0 +1,445 @@
+{
+  "brief_template": {
+    "category": "product-demo",
+    "mode": "discover_or_clone",
+    "pain_points": [
+      "Nỗi đau khách hàng #1 khi dùng cách cũ",
+      "Nỗi đau khách hàng #2 khi chưa có sản phẩm"
+    ],
+    "product_name_vi": "Demo Product",
+    "reference_images": [],
+    "usps": [
+      "Điểm mạnh cốt lõi #1 của sản phẩm (USP 1)",
+      "Điểm mạnh cốt lõi #2 của sản phẩm (USP 2)",
+      "Điểm mạnh cốt lõi #3 của sản phẩm (USP 3)"
+    ],
+    "visual_anchors": {
+      "camera_style": "9:16 vertical TikTok UGC review aesthetic, iPhone 16 Pro 4K 60fps, natural daylight, 1.55x speed",
+      "character_anchor": "Same 28-year-old Vietnamese woman with fair skin, tied-back dark hair, wearing matching dark-navy home loungewear",
+      "environment_anchor": "Same spacious sunlit Vietnamese living room with 80x80cm mirror-glossy white porcelain floor tiles",
+      "product_anchor": "Exact reference product (Demo Product)"
+    },
+    "visual_triggers": [
+      "Hook 3 giây đầu: Kết quả hoàn hảo bóng như gương hoặc tương phản trước/sau",
+      "Cơ chế sản phẩm hoạt động trực quan trong 5 giây"
+    ]
+  },
+  "brief_validate_bad": {
+    "exit": 1,
+    "json": {
+      "command": "brief-validate",
+      "errors": [
+        "Thiếu trường `usps` trong brief.json",
+        "Thiếu `product_anchor` trong visual_anchors"
+      ],
+      "ok": false,
+      "summary": "Phát hiện 2 lỗi trong `brief.json`"
+    }
+  },
+  "brief_validate_ok": {
+    "exit": 0,
+    "json": {
+      "command": "brief-validate",
+      "errors": [],
+      "ok": true,
+      "summary": "Hồ sơ `brief.json` hợp lệ 100%!"
+    }
+  },
+  "db_after_sync": {
+    "project": {
+      "aspect_ratio": "9:16",
+      "id": 2,
+      "merged_video_relpath": "",
+      "ref_video_url": "",
+      "reference_assets_json": "[\"reference/demo_ref.png\"]",
+      "speed_multiplier": 1.55,
+      "style_bible_json": "{}",
+      "target_duration": 12.0,
+      "title": "Fixture Demo",
+      "topic_or_product": "Demo Product",
+      "user_id": 1,
+      "video_genre": "product-demo"
+    },
+    "scenes": [
+      {
+        "camera_move": "push 1.00>1.10",
+        "description_vi": "Cảnh demo số 1",
+        "duration_sec": 4.0,
+        "first_frame_relpath": "",
+        "framing": "MEDIUM / POV",
+        "id": 10,
+        "image_prompt": "[CONSISTENCY LOCK: Same demo character (30 years old, short black hair, grey hoodie); same environment (bright minimal studio with a white desk); same product (matte blue demo bottle with a white cap)] Scene 1: the character holds the blue demo bottle in a bright studio.",
+        "on_screen_text": "",
+        "phase_label": "SCENE-01",
+        "project_id": 2,
+        "ref_image_relpath": "reference/demo_ref.png",
+        "ref_keyframe_relpath": "",
+        "scene_order": 1,
+        "status": "draft",
+        "transition_type": "pushCut",
+        "video_clip_relpath": "",
+        "video_prompt": "[CONSISTENCY LOCK: Same demo character (30 years old, short black hair, grey hoodie); same environment (bright minimal studio with a white desk); same product (matte blue demo bottle with a white cap)] Scene 1: the character raises the bottle and smiles, smooth handheld camera.",
+        "voiceover_vi": "[excited gasp] Xin chào, đây là sản phẩm demo!"
+      },
+      {
+        "camera_move": "push 1.00>1.10",
+        "description_vi": "Cảnh demo số 2",
+        "duration_sec": 2.0,
+        "first_frame_relpath": "",
+        "framing": "MEDIUM / POV",
+        "id": 11,
+        "image_prompt": "[CONSISTENCY LOCK: Same demo character (30 years old, short black hair, grey hoodie); same environment (bright minimal studio with a white desk); same product (matte blue demo bottle with a white cap)] Scene 2: the character holds the blue demo bottle in a bright studio.",
+        "on_screen_text": "",
+        "phase_label": "SCENE-02",
+        "project_id": 2,
+        "ref_image_relpath": "reference/demo_ref.png",
+        "ref_keyframe_relpath": "",
+        "scene_order": 2,
+        "status": "draft",
+        "transition_type": "pushCut",
+        "video_clip_relpath": "",
+        "video_prompt": "[CONSISTENCY LOCK: Same demo character (30 years old, short black hair, grey hoodie); same environment (bright minimal studio with a white desk); same product (matte blue demo bottle with a white cap)] Scene 2: the character raises the bottle and smiles, smooth handheld camera.",
+        "voiceover_vi": "[chuckles] [excitedly] Sản phẩm này rất dễ dùng."
+      },
+      {
+        "camera_move": "push 1.00>1.10",
+        "description_vi": "Cảnh demo số 3",
+        "duration_sec": 6.0,
+        "first_frame_relpath": "",
+        "framing": "MEDIUM / POV",
+        "id": 12,
+        "image_prompt": "[CONSISTENCY LOCK: Same demo character (30 years old, short black hair, grey hoodie); same environment (bright minimal studio with a white desk); same product (matte blue demo bottle with a white cap)] Scene 3: the character holds the blue demo bottle in a bright studio.",
+        "on_screen_text": "",
+        "phase_label": "SCENE-03",
+        "project_id": 2,
+        "ref_image_relpath": "reference/demo_ref.png",
+        "ref_keyframe_relpath": "",
+        "scene_order": 3,
+        "status": "draft",
+        "transition_type": "pushCut",
+        "video_clip_relpath": "",
+        "video_prompt": "[CONSISTENCY LOCK: Same demo character (30 years old, short black hair, grey hoodie); same environment (bright minimal studio with a white desk); same product (matte blue demo bottle with a white cap)] Scene 3: the character raises the bottle and smiles, smooth handheld camera.",
+        "voiceover_vi": "[cheerfully] Đặt hàng ngay hôm nay nhé!"
+      }
+    ]
+  },
+  "dirs_after_new": [
+    "01_research",
+    "01_research/refs",
+    "01_research/refs/keyframes",
+    "02_plan",
+    "03_assets",
+    "03_assets/images",
+    "03_assets/videos",
+    "03_assets/voice",
+    "04_edit",
+    "04_edit/clips"
+  ],
+  "exported_plan": {
+    "aspect_ratio": "9:16",
+    "locked_models": {
+      "image_model": "Nano Banana",
+      "video_model": "Omni 1.2 Flash",
+      "voice_id": "pNInz6obpgDQGcFmaJgB",
+      "voice_model": "eleven_v3"
+    },
+    "project_id": 2,
+    "ref_video_url": "",
+    "reference_assets": [
+      "reference/demo_ref.png"
+    ],
+    "scenes": [
+      {
+        "camera_move": "push 1.00>1.10",
+        "description_vi": "Cảnh demo số 1",
+        "duration_sec": 4.0,
+        "framing": "MEDIUM / POV",
+        "image_prompt": "[CONSISTENCY LOCK: Same demo character (30 years old, short black hair, grey hoodie); same environment (bright minimal studio with a white desk); same product (matte blue demo bottle with a white cap)] Scene 1: the character holds the blue demo bottle in a bright studio.",
+        "on_screen_text": "",
+        "phase_label": "SCENE-01",
+        "ref_image_relpath": "reference/demo_ref.png",
+        "ref_keyframe_relpath": "",
+        "scene_id": 10,
+        "scene_order": 1,
+        "transition_type": "pushCut",
+        "video_prompt": "[CONSISTENCY LOCK: Same demo character (30 years old, short black hair, grey hoodie); same environment (bright minimal studio with a white desk); same product (matte blue demo bottle with a white cap)] Scene 1: the character raises the bottle and smiles, smooth handheld camera.",
+        "voiceover_vi": "[excited gasp] Xin chào, đây là sản phẩm demo!"
+      },
+      {
+        "camera_move": "push 1.00>1.10",
+        "description_vi": "Cảnh demo số 2",
+        "duration_sec": 2.0,
+        "framing": "MEDIUM / POV",
+        "image_prompt": "[CONSISTENCY LOCK: Same demo character (30 years old, short black hair, grey hoodie); same environment (bright minimal studio with a white desk); same product (matte blue demo bottle with a white cap)] Scene 2: the character holds the blue demo bottle in a bright studio.",
+        "on_screen_text": "",
+        "phase_label": "SCENE-02",
+        "ref_image_relpath": "reference/demo_ref.png",
+        "ref_keyframe_relpath": "",
+        "scene_id": 11,
+        "scene_order": 2,
+        "transition_type": "pushCut",
+        "video_prompt": "[CONSISTENCY LOCK: Same demo character (30 years old, short black hair, grey hoodie); same environment (bright minimal studio with a white desk); same product (matte blue demo bottle with a white cap)] Scene 2: the character raises the bottle and smiles, smooth handheld camera.",
+        "voiceover_vi": "[chuckles] [excitedly] Sản phẩm này rất dễ dùng."
+      },
+      {
+        "camera_move": "push 1.00>1.10",
+        "description_vi": "Cảnh demo số 3",
+        "duration_sec": 6.0,
+        "framing": "MEDIUM / POV",
+        "image_prompt": "[CONSISTENCY LOCK: Same demo character (30 years old, short black hair, grey hoodie); same environment (bright minimal studio with a white desk); same product (matte blue demo bottle with a white cap)] Scene 3: the character holds the blue demo bottle in a bright studio.",
+        "on_screen_text": "",
+        "phase_label": "SCENE-03",
+        "ref_image_relpath": "reference/demo_ref.png",
+        "ref_keyframe_relpath": "",
+        "scene_id": 12,
+        "scene_order": 3,
+        "transition_type": "pushCut",
+        "video_prompt": "[CONSISTENCY LOCK: Same demo character (30 years old, short black hair, grey hoodie); same environment (bright minimal studio with a white desk); same product (matte blue demo bottle with a white cap)] Scene 3: the character raises the bottle and smiles, smooth handheld camera.",
+        "voiceover_vi": "[cheerfully] Đặt hàng ngay hôm nay nhé!"
+      }
+    ],
+    "speed_multiplier": 1.55,
+    "style_bible": {},
+    "target_duration": 12.0,
+    "title": "Fixture Demo",
+    "topic_or_product": "Demo Product",
+    "video_genre": "product-demo"
+  },
+  "manifest_after_new": {
+    "aspect_ratio": "9:16",
+    "db_project_id": 0,
+    "locked_models": {
+      "image_model": "Nano Banana",
+      "video_model": "Omni 1.2 Flash",
+      "voice_id": "pNInz6obpgDQGcFmaJgB",
+      "voice_model": "eleven_v3"
+    },
+    "product_or_topic": "Demo Product",
+    "slug": "fixture-demo",
+    "speed_multiplier": 1.55,
+    "target_duration_sec": 12.0,
+    "target_scene_count": 3,
+    "title": "Fixture Demo"
+  },
+  "manifest_after_plan": {
+    "aspect_ratio": "9:16",
+    "db_project_id": 2,
+    "locked_models": {
+      "image_model": "Nano Banana",
+      "video_model": "Omni 1.2 Flash",
+      "voice_id": "pNInz6obpgDQGcFmaJgB",
+      "voice_model": "eleven_v3"
+    },
+    "product_or_topic": "Demo Product",
+    "slug": "fixture-demo",
+    "speed_multiplier": 1.55,
+    "target_duration_sec": 12.0,
+    "target_scene_count": 3,
+    "title": "Fixture Demo"
+  },
+  "new": {
+    "exit": 0,
+    "json": {
+      "brief_json": "<ROOT>/projects/fixture-demo/01_research/brief.json",
+      "command": "new",
+      "next_step": "Chạy `python vf.py research-add fixture-demo --urls <link_tiktok>` hoặc biên tập `projects/fixture-demo/01_research/brief.json`",
+      "ok": true,
+      "project_dir": "<ROOT>/projects/fixture-demo",
+      "summary": "Đã khởi tạo khung dự án chuẩn Agent tại `projects/fixture-demo/`"
+    }
+  },
+  "new_bad_brief": {
+    "exit": 0,
+    "json": {
+      "brief_json": "<ROOT>/projects/bad-brief/01_research/brief.json",
+      "command": "new",
+      "next_step": "Chạy `python vf.py research-add bad-brief --urls <link_tiktok>` hoặc biên tập `projects/bad-brief/01_research/brief.json`",
+      "ok": true,
+      "project_dir": "<ROOT>/projects/bad-brief",
+      "summary": "Đã khởi tạo khung dự án chuẩn Agent tại `projects/bad-brief/`"
+    }
+  },
+  "new_bad_plan": {
+    "exit": 0,
+    "json": {
+      "brief_json": "<ROOT>/projects/bad-plan/01_research/brief.json",
+      "command": "new",
+      "next_step": "Chạy `python vf.py research-add bad-plan --urls <link_tiktok>` hoặc biên tập `projects/bad-plan/01_research/brief.json`",
+      "ok": true,
+      "project_dir": "<ROOT>/projects/bad-plan",
+      "summary": "Đã khởi tạo khung dự án chuẩn Agent tại `projects/bad-plan/`"
+    }
+  },
+  "plan_after_validate": {
+    "aspect_ratio": "9:16",
+    "project_id": 2,
+    "reference_assets": [
+      "reference/demo_ref.png"
+    ],
+    "scenes": [
+      {
+        "camera_move": "push 1.00>1.10",
+        "description_vi": "Cảnh demo số 1",
+        "duration_sec": 4.0,
+        "framing": "MEDIUM / POV",
+        "image_prompt": "[CONSISTENCY LOCK: Same demo character (30 years old, short black hair, grey hoodie); same environment (bright minimal studio with a white desk); same product (matte blue demo bottle with a white cap)] Scene 1: the character holds the blue demo bottle in a bright studio.",
+        "on_screen_text": "",
+        "phase_label": "SCENE-01",
+        "ref_image_relpath": "reference/demo_ref.png",
+        "scene_order": 1,
+        "transition_type": "pushCut",
+        "video_prompt": "[CONSISTENCY LOCK: Same demo character (30 years old, short black hair, grey hoodie); same environment (bright minimal studio with a white desk); same product (matte blue demo bottle with a white cap)] Scene 1: the character raises the bottle and smiles, smooth handheld camera.",
+        "voiceover_vi": "[excited gasp] Xin chào, đây là sản phẩm demo!"
+      },
+      {
+        "camera_move": "push 1.00>1.10",
+        "description_vi": "Cảnh demo số 2",
+        "duration_sec": 2.0,
+        "framing": "MEDIUM / POV",
+        "image_prompt": "[CONSISTENCY LOCK: Same demo character (30 years old, short black hair, grey hoodie); same environment (bright minimal studio with a white desk); same product (matte blue demo bottle with a white cap)] Scene 2: the character holds the blue demo bottle in a bright studio.",
+        "on_screen_text": "",
+        "phase_label": "SCENE-02",
+        "ref_image_relpath": "reference/demo_ref.png",
+        "scene_order": 2,
+        "transition_type": "pushCut",
+        "video_prompt": "[CONSISTENCY LOCK: Same demo character (30 years old, short black hair, grey hoodie); same environment (bright minimal studio with a white desk); same product (matte blue demo bottle with a white cap)] Scene 2: the character raises the bottle and smiles, smooth handheld camera.",
+        "voiceover_vi": "Sản phẩm này rất dễ dùng."
+      },
+      {
+        "camera_move": "push 1.00>1.10",
+        "description_vi": "Cảnh demo số 3",
+        "duration_sec": 6.0,
+        "framing": "MEDIUM / POV",
+        "image_prompt": "[CONSISTENCY LOCK: Same demo character (30 years old, short black hair, grey hoodie); same environment (bright minimal studio with a white desk); same product (matte blue demo bottle with a white cap)] Scene 3: the character holds the blue demo bottle in a bright studio.",
+        "on_screen_text": "",
+        "phase_label": "SCENE-03",
+        "ref_image_relpath": "reference/demo_ref.png",
+        "scene_order": 3,
+        "transition_type": "pushCut",
+        "video_prompt": "[CONSISTENCY LOCK: Same demo character (30 years old, short black hair, grey hoodie); same environment (bright minimal studio with a white desk); same product (matte blue demo bottle with a white cap)] Scene 3: the character raises the bottle and smiles, smooth handheld camera.",
+        "voiceover_vi": "[cheerfully] Đặt hàng ngay hôm nay nhé!"
+      }
+    ],
+    "speed_multiplier": 1.55,
+    "title": "Fixture Demo",
+    "topic_or_product": "Demo Product",
+    "video_genre": "product-demo"
+  },
+  "plan_validate_again": {
+    "exit": 0,
+    "json": {
+      "command": "plan-validate",
+      "db_project_id": 2,
+      "errors": [],
+      "ok": true,
+      "summary": "Kế hoạch `plan.json` (3 cảnh, tổng 12.0s) HỢP LỆ! Đã đồng bộ vào DB (project_id=2).",
+      "total_duration_sec": 12.0,
+      "total_scenes": 3,
+      "warnings": [
+        "Cảnh #02: `voiceover_vi` chưa có thẻ biểu cảm ElevenLabs v3 (`[excited gasp]`, `[exclaims]`, `[chuckles]`...). Hệ thống sẽ tự động gắn thêm."
+      ]
+    }
+  },
+  "plan_validate_bad": {
+    "exit": 1,
+    "json": {
+      "command": "plan-validate",
+      "db_project_id": 0,
+      "errors": [
+        "Cảnh #01: Thiếu tiền tố `[CONSISTENCY LOCK: ...]` trong image_prompt hoặc video_prompt.",
+        "Cảnh #01: File ảnh tham chiếu `reference/missing.png` không tồn tại.",
+        "Cảnh #02: `video_prompt` chứa từ `stroke` dễ bị bộ lọc Google Flow Veo treo. Hãy đổi sang `pass`.",
+        "Cảnh #02: File ảnh tham chiếu `reference/missing.png` không tồn tại.",
+        "Cảnh #03: File ảnh tham chiếu `reference/missing.png` không tồn tại."
+      ],
+      "ok": false,
+      "summary": "Kế hoạch `plan.json` (3 cảnh, tổng 18.0s) CÓ LỖI!",
+      "total_duration_sec": 18.0,
+      "total_scenes": 3,
+      "warnings": [
+        "Cảnh #02: `voiceover_vi` chưa có thẻ biểu cảm ElevenLabs v3 (`[excited gasp]`, `[exclaims]`, `[chuckles]`...). Hệ thống sẽ tự động gắn thêm.",
+        "Cảnh #03: duration_sec=12.0s nằm ngoài khoảng khuyến nghị (2.5s - 6.0s)."
+      ]
+    }
+  },
+  "plan_validate_ok": {
+    "exit": 0,
+    "json": {
+      "command": "plan-validate",
+      "db_project_id": 2,
+      "errors": [],
+      "ok": true,
+      "summary": "Kế hoạch `plan.json` (3 cảnh, tổng 12.0s) HỢP LỆ! Đã đồng bộ vào DB (project_id=2).",
+      "total_duration_sec": 12.0,
+      "total_scenes": 3,
+      "warnings": [
+        "Cảnh #02: `voiceover_vi` chưa có thẻ biểu cảm ElevenLabs v3 (`[excited gasp]`, `[exclaims]`, `[chuckles]`...). Hệ thống sẽ tự động gắn thêm."
+      ]
+    }
+  },
+  "scene_count_after_reimport": 3,
+  "status_after_new": {
+    "exit": 0,
+    "json": {
+      "command": "status",
+      "next_action": "Viết `projects/fixture-demo/02_plan/plan.json` từ `brief.json` & keyframes, sau đó chạy `python vf.py plan-validate fixture-demo --sync-db`",
+      "ok": true,
+      "stages": {
+        "01_research": {
+          "brief_exists": true,
+          "keyframes_extracted": 0
+        },
+        "02_plan": {
+          "plan_exists": false,
+          "scene_count": 0
+        },
+        "03_assets": {
+          "images_count": 0,
+          "videos_count": 0,
+          "voice_clips_count": 0
+        },
+        "04_edit": {
+          "merged_master_exists": false,
+          "merged_master_path": null
+        }
+      },
+      "summary": "Trạng thái dự án `fixture-demo` (DB ID: 0)"
+    }
+  },
+  "status_after_plan": {
+    "exit": 0,
+    "json": {
+      "command": "status",
+      "next_action": "Kiểm tra cookie (`python vf.py flow-doctor`), sau đó chạy `python vf.py gen fixture-demo --step videos`",
+      "ok": true,
+      "stages": {
+        "01_research": {
+          "brief_exists": true,
+          "keyframes_extracted": 0
+        },
+        "02_plan": {
+          "plan_exists": true,
+          "scene_count": 3
+        },
+        "03_assets": {
+          "images_count": 0,
+          "videos_count": 0,
+          "voice_clips_count": 0
+        },
+        "04_edit": {
+          "merged_master_exists": false,
+          "merged_master_path": null
+        }
+      },
+      "summary": "Trạng thái dự án `fixture-demo` (DB ID: 2)"
+    }
+  },
+  "status_missing_project": {
+    "exit": 1,
+    "json": {
+      "command": "status",
+      "ok": false,
+      "summary": "Không tìm thấy dự án `projects/no-such-project`"
+    }
+  }
+}

@@ -1,0 +1,372 @@
+{
+  "paths": {
+    "DELETE /api/projects/{project_id}": {
+      "body": null,
+      "params": [
+        "header:authorization:opt",
+        "path:project_id:req"
+      ]
+    },
+    "DELETE /api/scenes/{scene_id}": {
+      "body": null,
+      "params": [
+        "header:authorization:opt",
+        "path:scene_id:req"
+      ]
+    },
+    "DELETE /api/users/{target_uid}": {
+      "body": null,
+      "params": [
+        "header:authorization:opt",
+        "path:target_uid:req"
+      ]
+    },
+    "GET /": {
+      "body": null,
+      "params": []
+    },
+    "GET /api/auth/me": {
+      "body": null,
+      "params": [
+        "header:authorization:opt"
+      ]
+    },
+    "GET /api/flow-accounts": {
+      "body": null,
+      "params": [
+        "header:authorization:opt"
+      ]
+    },
+    "GET /api/flow-accounts/rotation-status": {
+      "body": null,
+      "params": [
+        "header:authorization:opt"
+      ]
+    },
+    "GET /api/genres": {
+      "body": null,
+      "params": []
+    },
+    "GET /api/job-status": {
+      "body": null,
+      "params": [
+        "header:authorization:opt"
+      ]
+    },
+    "GET /api/projects": {
+      "body": null,
+      "params": [
+        "header:authorization:opt",
+        "query:scope:opt"
+      ]
+    },
+    "GET /api/projects/{project_id}": {
+      "body": null,
+      "params": [
+        "header:authorization:opt",
+        "path:project_id:req"
+      ]
+    },
+    "GET /api/quick": {
+      "body": null,
+      "params": [
+        "header:authorization:opt"
+      ]
+    },
+    "GET /api/users": {
+      "body": null,
+      "params": [
+        "header:authorization:opt"
+      ]
+    },
+    "GET /media/{file_path}": {
+      "body": null,
+      "params": [
+        "path:file_path:req"
+      ]
+    },
+    "POST /api/auth/login": {
+      "body": "#/components/schemas/LoginReq",
+      "params": []
+    },
+    "POST /api/auth/register": {
+      "body": "#/components/schemas/RegisterReq",
+      "params": []
+    },
+    "POST /api/flow-accounts": {
+      "body": "#/components/schemas/FlowAccountReq",
+      "params": [
+        "header:authorization:opt"
+      ]
+    },
+    "POST /api/flow-accounts/cleanup-cloud": {
+      "body": null,
+      "params": [
+        "header:authorization:opt"
+      ]
+    },
+    "POST /api/flow-accounts/interactive-login": {
+      "body": null,
+      "params": [
+        "header:authorization:opt",
+        "query:account_id:opt"
+      ]
+    },
+    "POST /api/flow-accounts/rotate-now": {
+      "body": null,
+      "params": [
+        "header:authorization:opt",
+        "query:account_id:opt"
+      ]
+    },
+    "POST /api/projects": {
+      "body": "#/components/schemas/CreateProjectReq",
+      "params": [
+        "header:authorization:opt"
+      ]
+    },
+    "POST /api/projects/{project_id}/assemble": {
+      "body": null,
+      "params": [
+        "header:authorization:opt",
+        "path:project_id:req"
+      ]
+    },
+    "POST /api/projects/{project_id}/elevenlabs-voice": {
+      "body": null,
+      "params": [
+        "header:authorization:opt",
+        "path:project_id:req"
+      ]
+    },
+    "POST /api/projects/{project_id}/generate": {
+      "body": "#/components/schemas/GenerateProjectReq",
+      "params": [
+        "header:authorization:opt",
+        "path:project_id:req"
+      ]
+    },
+    "POST /api/projects/{project_id}/scenes": {
+      "body": "#/components/schemas/AddSceneReq",
+      "params": [
+        "header:authorization:opt",
+        "path:project_id:req"
+      ]
+    },
+    "POST /api/projects/{project_id}/upload-asset": {
+      "body": null,
+      "params": [
+        "header:authorization:opt",
+        "path:project_id:req"
+      ]
+    },
+    "POST /api/quick": {
+      "body": "#/components/schemas/QuickCreateReq",
+      "params": [
+        "header:authorization:opt"
+      ]
+    },
+    "POST /api/scenes/{scene_id}/duplicate": {
+      "body": null,
+      "params": [
+        "header:authorization:opt",
+        "path:scene_id:req"
+      ]
+    },
+    "POST /api/scenes/{scene_id}/move": {
+      "body": "#/components/schemas/MoveSceneReq",
+      "params": [
+        "header:authorization:opt",
+        "path:scene_id:req"
+      ]
+    },
+    "POST /api/users": {
+      "body": "#/components/schemas/RegisterReq",
+      "params": [
+        "header:authorization:opt"
+      ]
+    },
+    "PUT /api/projects/{project_id}": {
+      "body": "#/components/schemas/UpdateProjectReq",
+      "params": [
+        "header:authorization:opt",
+        "path:project_id:req"
+      ]
+    },
+    "PUT /api/scenes/{scene_id}": {
+      "body": "#/components/schemas/UpdateSceneReq",
+      "params": [
+        "header:authorization:opt",
+        "path:scene_id:req"
+      ]
+    }
+  },
+  "schemas": {
+    "AddSceneReq": {
+      "properties": {
+        "after_order": "anyOf",
+        "camera_move": "string",
+        "description_vi": "string",
+        "duration_sec": "number",
+        "framing": "string",
+        "image_prompt": "string",
+        "on_screen_text": "string",
+        "phase_label": "string",
+        "video_prompt": "string",
+        "voiceover_vi": "string"
+      },
+      "required": []
+    },
+    "AssembleReq": {
+      "properties": {
+        "speed_multiplier": "anyOf"
+      },
+      "required": []
+    },
+    "Body_api_upload_project_asset_api_projects__project_id__upload_asset_post": {
+      "properties": {
+        "file": "string"
+      },
+      "required": [
+        "file"
+      ]
+    },
+    "CreateProjectReq": {
+      "properties": {
+        "aspect_ratio": "string",
+        "custom_script": "string",
+        "scene_count": "integer",
+        "speed_multiplier": "number",
+        "target_duration": "number",
+        "title": "string",
+        "topic_or_product": "string",
+        "video_genre": "string",
+        "viral_url": "string"
+      },
+      "required": [
+        "title"
+      ]
+    },
+    "ElevenLabsVoiceReq": {
+      "properties": {
+        "api_key": "anyOf",
+        "voice_id": "anyOf"
+      },
+      "required": []
+    },
+    "FlowAccountReq": {
+      "properties": {
+        "cookies_raw": "string",
+        "headless": "boolean",
+        "id": "anyOf",
+        "is_shared": "boolean",
+        "label": "string",
+        "project_url": "string"
+      },
+      "required": [
+        "cookies_raw",
+        "label",
+        "project_url"
+      ]
+    },
+    "GenerateProjectReq": {
+      "properties": {
+        "account_id": "anyOf",
+        "force_regenerate": "boolean",
+        "gen_mode": "string",
+        "scene_ids": "array",
+        "use_first_frame": "boolean"
+      },
+      "required": [
+        "scene_ids"
+      ]
+    },
+    "HTTPValidationError": {
+      "properties": {
+        "detail": "array"
+      },
+      "required": []
+    },
+    "LoginReq": {
+      "properties": {
+        "password": "string",
+        "username": "string"
+      },
+      "required": [
+        "password",
+        "username"
+      ]
+    },
+    "MoveSceneReq": {
+      "properties": {
+        "direction": "string"
+      },
+      "required": [
+        "direction"
+      ]
+    },
+    "QuickCreateReq": {
+      "properties": {
+        "aspect_ratio": "string",
+        "media_type": "string",
+        "prompt": "string"
+      },
+      "required": [
+        "prompt"
+      ]
+    },
+    "RegisterReq": {
+      "properties": {
+        "display_name": "string",
+        "password": "string",
+        "role": "string",
+        "username": "string"
+      },
+      "required": [
+        "display_name",
+        "password",
+        "username"
+      ]
+    },
+    "UpdateProjectReq": {
+      "properties": {
+        "aspect_ratio": "anyOf",
+        "speed_multiplier": "anyOf",
+        "style_bible": "anyOf",
+        "title": "anyOf",
+        "topic_or_product": "anyOf"
+      },
+      "required": []
+    },
+    "UpdateSceneReq": {
+      "properties": {
+        "camera_move": "anyOf",
+        "description_vi": "anyOf",
+        "duration_sec": "anyOf",
+        "framing": "anyOf",
+        "image_prompt": "anyOf",
+        "on_screen_text": "anyOf",
+        "phase_label": "anyOf",
+        "ref_image_relpath": "anyOf",
+        "transition_type": "anyOf",
+        "video_prompt": "anyOf",
+        "voiceover_vi": "anyOf"
+      },
+      "required": []
+    },
+    "ValidationError": {
+      "properties": {
+        "ctx": "object",
+        "input": "?",
+        "loc": "array",
+        "msg": "string",
+        "type": "string"
+      },
+      "required": [
+        "loc",
+        "msg",
+        "type"
+      ]
+    }
+  }
+}

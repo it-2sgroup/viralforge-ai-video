@@ -1,0 +1,23 @@
+{
+  "silent_probe": {
+    "duration": 8.58,
+    "fps": "24/1",
+    "height": 1280,
+    "streams": [
+      "video"
+    ],
+    "width": 720
+  },
+  "silent_returns_relpath": true,
+  "voiced_probe": {
+    "duration": 8.62,
+    "fps": "24/1",
+    "height": 1280,
+    "streams": [
+      "audio",
+      "video"
+    ],
+    "width": 720
+  },
+  "voiced_returns_relpath": true
+}

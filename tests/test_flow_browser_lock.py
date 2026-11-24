@@ -8,12 +8,14 @@ Run: python -m unittest tests.test_flow_browser_lock -v
 from __future__ import annotations
 
 import json
+import sqlite3
 import subprocess
 import sys
 import tempfile
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
@@ -24,11 +26,50 @@ from flow_studio_app import flow_worker as fw  # noqa: E402
 class FlowBrowserLockTests(unittest.TestCase):
     def setUp(self) -> None:
         self._tmp = tempfile.TemporaryDirectory()
-        self.lock_file = Path(self._tmp.name) / ".flow_browser.lock"
+        root = Path(self._tmp.name)
+        self.lock_file = root / ".flow_browser.lock"
         self._orig = fw.FLOW_BROWSER_LOCK_FILE
         fw.FLOW_BROWSER_LOCK_FILE = self.lock_file
 
+        # Isolate from the developer's real DB / cookie file / storage: the rotation test below reaches
+        # get_active_flow_account_for_user(), which reads flow_studio.db and flow_cookies.txt.
+        storage = root / "studio_storage"
+        storage.mkdir()
+        db_path = root / "test.db"
+        conn = sqlite3.connect(db_path)
+        conn.execute(
+            """CREATE TABLE flow_accounts (
+                id INTEGER PRIMARY KEY AUTOINCREMENT, owner_user_id INTEGER NOT NULL, label TEXT NOT NULL,
+                project_url TEXT NOT NULL, cookies_raw TEXT NOT NULL, cookie_count INTEGER NOT NULL DEFAULT 0,
+                is_shared INTEGER NOT NULL DEFAULT 1, headless INTEGER NOT NULL DEFAULT 1,
+                status TEXT NOT NULL DEFAULT 'active', updated_at REAL NOT NULL, profile_dir TEXT NOT NULL DEFAULT '')"""
+        )
+        cookies = json.dumps([{"name": f"C{i}", "value": f"v{i}", "domain": ".google.com", "path": "/"} for i in range(9)])
+        conn.execute(
+            "INSERT INTO flow_accounts (owner_user_id, label, project_url, cookies_raw, cookie_count, updated_at) "
+            "VALUES (1, 'acc1', 'https://flow.google.com', ?, 9, 1000)",
+            (cookies,),
+        )
+        conn.commit()
+        conn.close()
+
+        def _get_db() -> sqlite3.Connection:
+            c = sqlite3.connect(db_path)
+            c.row_factory = sqlite3.Row
+            return c
+
+        self._patches = [
+            mock.patch.object(fw, "get_db", _get_db),
+            mock.patch.object(fw, "PROJECT_ROOT", root),
+            mock.patch.object(fw, "MEDIA_STORAGE_DIR", storage),
+            mock.patch.object(fw, "CHROME_PROFILE_DIR", storage / "chrome_flow_profile"),
+        ]
+        for p in self._patches:
+            p.start()
+
     def tearDown(self) -> None:
+        for p in self._patches:
+            p.stop()
         fw.FLOW_BROWSER_LOCK_FILE = self._orig
         self._tmp.cleanup()
 
