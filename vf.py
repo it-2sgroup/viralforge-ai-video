@@ -59,14 +59,14 @@ import vf_boot  # noqa: E402
 
 vf_boot.configure(sys.argv)  # honours --workspace / VF_WORKSPACE, keeps bytecode out of the repo
 
-from flow_studio_app.console import ensure_utf8_streams  # noqa: E402
+from vforge.core.console import ensure_utf8_streams  # noqa: E402
 
 ensure_utf8_streams()
 
-from flow_studio_app import paths as vf_paths  # noqa: E402
-from flow_studio_app.database import PROJECT_ROOT, get_db, init_db, load_dotenv_file  # noqa: E402
-from flow_studio_app.batch_runner import run_batch
-from flow_studio_app.flow_worker import (
+from vforge.core import paths as vf_paths  # noqa: E402
+from vforge.core.database import PROJECT_ROOT, get_db, init_db, load_dotenv_file  # noqa: E402
+from vforge.flow.batch import run_batch
+from vforge.flow.worker import (
     flow_browser_busy,
     get_active_flow_account_for_user,
     get_user_tracker,
@@ -164,7 +164,7 @@ def cmd_flow_cleanup(args: argparse.Namespace) -> int:
     if blocked is not None:
         return blocked
     init_db()
-    from flow_studio_app import flow_cleanup_tool
+    from vforge.flow import cleanup_tool as flow_cleanup_tool
 
     flow_cleanup_tool.run()
     emit_output(
@@ -176,7 +176,7 @@ def cmd_flow_cleanup(args: argparse.Namespace) -> int:
 
 
 def cmd_workspace(args: argparse.Namespace) -> int:
-    from flow_studio_app import workspace as ws
+    from vforge.core import workspace as ws
 
     as_json = getattr(args, "json", False)
     if args.ws_cmd == "init":

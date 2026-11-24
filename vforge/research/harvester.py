@@ -20,6 +20,8 @@ from dataclasses import dataclass, field, asdict
 from pathlib import Path
 from typing import List, Optional
 
+from vforge.core import paths as _paths
+
 
 @dataclass
 class ViralVideoCandidate:
@@ -250,7 +252,7 @@ def download_urls_via_ytdlp(urls: List[str], save_dir: Path) -> List[Path]:
         # 1. If TikTok URL, try download_tiktok.py (TikWM API) first
         if "tiktok.com" in url.lower():
             try:
-                import download_tiktok as dt
+                from vforge.research import tiktok as dt
                 res = dt.fetch_single_video(url)
                 if res.get("code") == 0 and res.get("data"):
                     d = res["data"]
@@ -341,7 +343,7 @@ def collect_videos_from_inputs(
     """Gather `.mp4` files from URLs, explicit paths, and/or a folder and rank top_k."""
     paths: List[Path] = []
     if urls:
-        dl_dir = download_dir or (Path(__file__).resolve().parent.parent / "downloads")
+        dl_dir = download_dir or (_paths.data_root() / "downloads")
         dl_paths = download_urls_via_ytdlp(urls, dl_dir)
         paths.extend(dl_paths)
 

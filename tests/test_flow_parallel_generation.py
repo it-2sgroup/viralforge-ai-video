@@ -13,7 +13,7 @@ import time
 import unittest
 from unittest import mock
 
-from flow_studio_app import flow_worker as fw
+from vforge.flow import worker as fw
 
 
 SHARED_LOCK = (

@@ -40,7 +40,7 @@ def probe(path: Path) -> dict:
 
 
 def _db_dump(pid: int) -> dict:
-    import flow_studio_app.database as db
+    import vforge.core.database as db
 
     conn = db.get_db()
     try:
@@ -99,13 +99,13 @@ def _reduce_openapi(spec: dict) -> dict:
 
 
 def compute_openapi() -> dict:
-    import flow_studio_app.server as srv
+    import vforge.studio.server as srv
 
     return _reduce_openapi(srv.app.openapi())
 
 
 def compute_db_schema() -> dict:
-    import flow_studio_app.database as db
+    import vforge.core.database as db
 
     with H.sandbox() as sb:
         conn = db.get_db()
@@ -189,8 +189,8 @@ def compute_project_flow() -> dict:
 
 
 def compute_assemble() -> dict:
-    import flow_studio_app.database as db
-    import flow_studio_app.flow_worker as fw
+    import vforge.core.database as db
+    import vforge.flow.worker as fw
 
     out: dict = {}
     with H.sandbox() as sb:

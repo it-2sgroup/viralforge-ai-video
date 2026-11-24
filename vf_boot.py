@@ -13,7 +13,7 @@ TOOLKIT_ROOT = Path(__file__).resolve().parent
 
 
 def configure(argv: list[str]) -> None:
-    spec = importlib.util.spec_from_file_location("vf_paths_boot", TOOLKIT_ROOT / "flow_studio_app" / "paths.py")
+    spec = importlib.util.spec_from_file_location("vf_paths_boot", TOOLKIT_ROOT / "vforge" / "core" / "paths.py")
     paths = importlib.util.module_from_spec(spec)
     sys.modules["vf_paths_boot"] = paths  # dataclasses need the module registered while it executes
     spec.loader.exec_module(paths)

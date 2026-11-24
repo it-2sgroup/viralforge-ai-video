@@ -66,20 +66,20 @@ import vf_boot  # noqa: E402
 
 vf_boot.configure(sys.argv)  # honours --workspace / VF_WORKSPACE, keeps bytecode out of the repo
 
-from flow_studio_app.console import ensure_utf8_streams  # noqa: E402
+from vforge.core.console import ensure_utf8_streams  # noqa: E402
 
 ensure_utf8_streams()
 
-from flow_studio_app.database import MEDIA_STORAGE_DIR, PROJECT_ROOT, get_db, init_db, load_dotenv_file
-from flow_studio_app.flow_worker import (
+from vforge.core.database import MEDIA_STORAGE_DIR, PROJECT_ROOT, get_db, init_db, load_dotenv_file
+from vforge.flow.worker import (
     _ensure_expressive_tags,
     assemble_project_video,
     run_elevenlabs_voice_worker,
     run_project_scenes_worker,
 )
-from viral_cloner.deconstructor import KIT_ROOT, deconstruct_single_video, get_python_executable
-from viral_cloner.harvester import collect_videos_from_inputs
-from viral_cloner.keyword_engine import expand_idea, save_research_profile
+from vforge.research.deconstructor import KIT_ROOT, deconstruct_single_video, get_python_executable
+from vforge.research.harvester import collect_videos_from_inputs
+from vforge.research.keywords import expand_idea, save_research_profile
 
 
 # Words that trigger silent hangs on Google Flow Veo prompt filters

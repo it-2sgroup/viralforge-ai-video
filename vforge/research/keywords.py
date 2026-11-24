@@ -54,7 +54,7 @@ REQUIRED_NICHE_KEYS = (
 
 
 def niche_search_dirs() -> List[Path]:
-    from flow_studio_app import paths
+    from vforge.core import paths
 
     return [paths.data_root() / "niches", paths.TOOLKIT_ROOT / "examples" / "niches"]
 

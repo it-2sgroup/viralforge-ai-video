@@ -21,9 +21,9 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-from .console import safe_print
-from .database import MEDIA_STORAGE_DIR, PROJECT_ROOT, get_db
-from .flow_common import (
+from vforge.core.console import safe_print
+from vforge.core.database import MEDIA_STORAGE_DIR, PROJECT_ROOT, get_db
+from vforge.flow.common import (
     FLOW_BASE_URL,
     parse_cookies_any_format,
     _attach_reference_image_if_present,
@@ -1973,7 +1973,7 @@ def run_elevenlabs_voice_worker(
     import os
     import shutil
     import requests
-    from .database import load_dotenv_file
+    from vforge.core.database import load_dotenv_file
 
     load_dotenv_file()
     tracker = get_user_tracker(user_id)

@@ -13,7 +13,8 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from flow_studio_app import paths, workspace as ws
+from vforge.core import paths
+from vforge.core import workspace as ws
 from tests.parity import fixtures as fx
 from tests.parity import harness as H
 from tests.parity.test_repo_stays_clean import snapshot
@@ -214,10 +215,10 @@ class ToolkitGuardTests(unittest.TestCase):
         return mock.patch.object(paths, "toolkit_state", lambda: {"git": clean is not None, "clean": clean, "dirty_files": list(files)})
 
     def test_dirty_toolkit_blocks_operating_commands(self) -> None:
-        with self._state(False, ["flow_studio_app/flow_worker.py"]), mock.patch.object(self.vf, "emit_output") as emit:
+        with self._state(False, ["vforge/flow/worker.py"]), mock.patch.object(self.vf, "emit_output") as emit:
             self.assertEqual(1, self.vf.toolkit_guard(self.args, "gen"))
             self.assertFalse(emit.call_args[0][0]["ok"])
-            self.assertIn("flow_worker.py", emit.call_args[0][0]["dirty_files"][0])
+            self.assertIn("worker.py", emit.call_args[0][0]["dirty_files"][0])
 
     def test_clean_unknown_or_overridden_toolkit_is_allowed(self) -> None:
         with self._state(True):

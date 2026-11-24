@@ -9,9 +9,9 @@ import sqlite3
 
 from playwright.async_api import async_playwright
 
-from .console import ensure_utf8_streams
-from .database import PROJECT_ROOT, load_dotenv_file
-from .flow_common import parse_cookies_any_format
+from vforge.core.console import ensure_utf8_streams
+from vforge.core.database import PROJECT_ROOT, load_dotenv_file
+from vforge.flow.common import parse_cookies_any_format
 
 PROJECT_URL = os.environ.get("FLOW_PROJECT_URL") or "https://flow.google.com/u/0/project/YOUR_PROJECT_ID"
 if "YOUR_PROJECT_ID" in PROJECT_URL:

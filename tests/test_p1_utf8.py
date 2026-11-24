@@ -6,8 +6,8 @@ import sys
 import unittest
 from unittest import mock
 
-from flow_studio_app import flow_worker as fw
-from flow_studio_app.console import ensure_utf8_streams, safe_print
+from vforge.flow import worker as fw
+from vforge.core.console import ensure_utf8_streams, safe_print
 
 
 def _cp1252_stream() -> io.TextIOWrapper:

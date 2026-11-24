@@ -20,7 +20,7 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from flow_studio_app import flow_worker as fw  # noqa: E402
+from vforge.flow import worker as fw  # noqa: E402
 
 
 class FlowBrowserLockTests(unittest.TestCase):
@@ -96,7 +96,7 @@ class FlowBrowserLockTests(unittest.TestCase):
         child_code = (
             "import sys, time, pathlib\n"
             f"sys.path.insert(0, {str(ROOT)!r})\n"
-            "from flow_studio_app import flow_worker as fw\n"
+            "from vforge.flow import worker as fw\n"
             "fw.FLOW_BROWSER_LOCK_FILE = pathlib.Path(sys.argv[1])\n"
             "l = fw.FlowBrowserLock('child'); assert l.acquire()\n"
             "print('held', flush=True); time.sleep(30)\n"

@@ -9,7 +9,7 @@ import time
 from typing import Dict, Optional
 
 
-from . import paths
+from vforge.core import paths
 
 # Root of all runtime DATA: the workspace (outside the repo) or, in legacy mode, the repo itself. Nothing is created
 # at import time; init_db() creates the folders it needs.
@@ -198,7 +198,7 @@ def init_db() -> None:
         c_count = 0
         if cookie_file.exists():
             raw_cookies = cookie_file.read_text(encoding="utf-8", errors="ignore")
-            from .flow_common import parse_cookies_any_format
+            from vforge.flow.common import parse_cookies_any_format
             _, pw_list = parse_cookies_any_format(raw_cookies)
             c_count = len(pw_list)
         default_flow_url = os.environ.get("FLOW_PROJECT_URL") or "https://flow.google.com/u/0/project/YOUR_PROJECT_ID"

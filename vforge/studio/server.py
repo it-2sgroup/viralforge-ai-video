@@ -12,7 +12,7 @@ from fastapi import Depends, FastAPI, File, Header, HTTPException, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse
 from pydantic import BaseModel
 
-from .database import (
+from vforge.core.database import (
     MEDIA_STORAGE_DIR,
     PROJECT_ROOT,
     create_session,
@@ -22,7 +22,7 @@ from .database import (
     init_db,
     verify_password,
 )
-from .flow_worker import (
+from vforge.flow.worker import (
     assemble_project_video,
     get_active_flow_account_for_user,
     get_cookie_rotation_state,
@@ -35,10 +35,10 @@ from .flow_worker import (
     run_quick_playground_worker,
     start_cookie_keepalive_daemon,
 )
-from .genre_templates import VIDEO_GENRES, build_default_style_bible, build_dynamic_scenes
-from .flow_common import parse_cookies_any_format
-from viral_cloner.harvester import collect_videos_from_inputs
-from viral_cloner.deconstructor import deconstruct_single_video
+from vforge.studio.genre_templates import VIDEO_GENRES, build_default_style_bible, build_dynamic_scenes
+from vforge.flow.common import parse_cookies_any_format
+from vforge.research.harvester import collect_videos_from_inputs
+from vforge.research.deconstructor import deconstruct_single_video
 
 
 app = FastAPI(title="Google Flow ULTRA Multi-User AI Video Studio", version="2.0.0")

@@ -21,7 +21,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import List, Optional
 
-TOOLKIT_ROOT = Path(__file__).resolve().parent.parent
+TOOLKIT_ROOT = Path(__file__).resolve().parents[2]  # <repo>/vforge/core/paths.py -> <repo>
 MARKER = "workspace.json"
 LAYOUT_VERSION = 1
 ENV_WORKSPACE = "VF_WORKSPACE"

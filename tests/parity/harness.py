@@ -50,9 +50,9 @@ def sandbox():
         sb.projects.mkdir()
         sb.storage.mkdir()
 
-        import flow_studio_app.database as db
-        import flow_studio_app.flow_worker as fw
-        import flow_studio_app.server as srv
+        import vforge.core.database as db
+        import vforge.flow.worker as fw
+        import vforge.studio.server as srv
         import viralforge
         import vf
 

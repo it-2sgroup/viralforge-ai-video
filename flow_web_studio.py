@@ -17,8 +17,8 @@ vf_boot.configure(sys.argv)  # honours --workspace / VF_WORKSPACE
 
 import uvicorn  # noqa: E402
 
-from flow_studio_app.console import ensure_utf8_streams  # noqa: E402
-from flow_studio_app.database import init_db  # noqa: E402
+from vforge.core.console import ensure_utf8_streams  # noqa: E402
+from vforge.core.database import init_db  # noqa: E402
 
 ensure_utf8_streams()
 
@@ -37,7 +37,7 @@ def main() -> int:
     print("👤 Tài khoản quản trị  : `admin` (mật khẩu: biến VF_ADMIN_PASSWORD hoặc file .initial_admin_password cạnh flow_studio.db)")
     print("=" * 78)
 
-    uvicorn.run("flow_studio_app.server:app", host=args.host, port=args.port, log_level="info")
+    uvicorn.run("vforge.studio.server:app", host=args.host, port=args.port, log_level="info")
     return 0
 
 

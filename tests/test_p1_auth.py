@@ -9,8 +9,8 @@ from unittest import mock
 
 from fastapi import HTTPException
 
-import flow_studio_app.database as db
-import flow_studio_app.server as srv
+import vforge.core.database as db
+import vforge.studio.server as srv
 from tests.parity import harness as H
 
 REPO = H.REPO
@@ -76,13 +76,13 @@ class SeedTests(unittest.TestCase):
 
 class NoDefaultPasswordsInSourceTests(unittest.TestCase):
     def test_no_default_credentials_in_ui_or_launcher(self) -> None:
-        for rel in ("flow_studio_app/templates/app.html", "flow_web_studio.py", "flow_studio_app/database.py"):
+        for rel in ("vforge/studio/templates/app.html", "flow_web_studio.py", "vforge/core/database.py"):
             text = (REPO / rel).read_text(encoding="utf-8")
             self.assertNotIn("admin123", text, rel)
             self.assertNotIn("123456", text, rel)
 
     def test_ui_does_not_auto_login(self) -> None:
-        html = (REPO / "flow_studio_app/templates/app.html").read_text(encoding="utf-8")
+        html = (REPO / "vforge/studio/templates/app.html").read_text(encoding="utf-8")
         self.assertNotIn('{ username: "admin"', html)
         self.assertNotIn("quickSwitchUser", html)
 

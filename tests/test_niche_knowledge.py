@@ -8,7 +8,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from viral_cloner import keyword_engine as ke
+from vforge.research import keywords as ke
 from tests.parity import harness as H
 
 EXAMPLE_DIR = H.REPO / "examples" / "niches"
@@ -59,7 +59,7 @@ class NicheKnowledgeTests(unittest.TestCase):
         self.assertEqual({}, ke.load_niche_knowledge_base([Path("/definitely/not/here")]))
 
     def test_no_brand_data_is_hard_coded_in_the_source(self) -> None:
-        source = (H.REPO / "viral_cloner" / "keyword_engine.py").read_text(encoding="utf-8").lower()
+        source = (H.REPO / "vforge" / "research" / "keywords.py").read_text(encoding="utf-8").lower()
         for brand in ("saiza", "papacart", "max-kleen"):
             self.assertNotIn(brand, source)
 

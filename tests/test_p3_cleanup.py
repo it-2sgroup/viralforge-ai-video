@@ -5,7 +5,7 @@ import json
 import unittest
 from unittest import mock
 
-from flow_studio_app import flow_cleanup_tool
+from vforge.flow import cleanup_tool as flow_cleanup_tool
 from tests.parity import fixtures as fx
 from tests.parity import harness as H
 
@@ -29,7 +29,7 @@ class FlowCleanupTests(unittest.TestCase):
             run.assert_called_once_with()
 
     def test_importing_the_tool_has_no_side_effects_and_never_writes_cookies_to_the_db(self) -> None:
-        source = (REPO / "flow_studio_app" / "flow_cleanup_tool.py").read_text(encoding="utf-8")
+        source = (REPO / "vforge" / "flow" / "cleanup_tool.py").read_text(encoding="utf-8")
         self.assertNotIn("UPDATE flow_accounts", source)
         self.assertNotIn("CLOUD_BACKUP_DIR.mkdir(parents=True, exist_ok=True)\n\n\nfrom", source)
         self.assertFalse((REPO / "cleanup_flow_cloud.py").exists())
@@ -67,14 +67,14 @@ class PackagingRuleTests(unittest.TestCase):
 class NoBrandDataInCodeTests(unittest.TestCase):
     def test_source_files_do_not_hard_code_brand_data(self) -> None:
         offenders = []
-        for rel in ("vf.py", "viralforge.py", "flow_studio_app/database.py", "flow_studio_app/server.py",
-                    "flow_studio_app/flow_worker.py", "flow_studio_app/flow_common.py"):
+        for rel in ("vf.py", "viralforge.py", "vforge/core/database.py", "vforge/studio/server.py",
+                    "vforge/flow/worker.py", "vforge/flow/common.py"):
             text = (REPO / rel).read_text(encoding="utf-8").lower()
             offenders += [f"{rel}: {brand}" for brand in ("saiza", "papacart", "max-kleen", "work_saiza") if brand in text]
         self.assertEqual([], offenders)
 
     def test_fresh_database_has_no_demo_projects(self) -> None:
-        import flow_studio_app.database as db
+        import vforge.core.database as db
 
         with H.sandbox():
             conn = db.get_db()

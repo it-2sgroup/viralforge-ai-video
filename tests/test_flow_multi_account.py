@@ -17,8 +17,8 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from flow_studio_app import flow_worker as fw  # noqa: E402
-from flow_studio_app.batch_runner import run_batch  # noqa: E402
+from vforge.flow import worker as fw  # noqa: E402
+from vforge.flow.batch import run_batch  # noqa: E402
 
 
 def _cookies(tag: str, n: int = 9) -> list[dict]:

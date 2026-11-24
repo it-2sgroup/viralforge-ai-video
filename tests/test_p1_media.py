@@ -8,7 +8,7 @@ from unittest import mock
 
 from fastapi import HTTPException
 
-import flow_studio_app.server as srv
+import vforge.studio.server as srv
 
 
 def _touch(path: Path, data: bytes = b"x") -> None:

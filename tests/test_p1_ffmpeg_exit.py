@@ -9,8 +9,8 @@ import os
 import unittest
 from unittest import mock
 
-import flow_studio_app.database as db
-import flow_studio_app.flow_worker as fw
+import vforge.core.database as db
+import vforge.flow.worker as fw
 import viralforge
 import vf
 from tests.parity import fixtures as fx

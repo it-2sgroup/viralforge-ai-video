@@ -16,7 +16,7 @@ import time
 from pathlib import Path
 from typing import Dict, List, Optional
 
-from . import paths
+from vforge.core import paths
 
 TEMPLATE_DIR = paths.TOOLKIT_ROOT / "templates" / "workspace"
 WORKSPACE_DIRS = ["projects", "reference", "studio_storage", "downloads", "debug", "issues", "tools", ".cache"]

@@ -6,6 +6,8 @@ import urllib.request
 import urllib.parse
 from pathlib import Path
 
+from vforge.core import paths as _paths
+
 HEADERS = {
     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
     "Accept": "application/json, text/plain, */*",
@@ -153,7 +155,7 @@ def is_profile_target(text: str) -> str:
     return ""
 
 def main():
-    base_dir = Path(__file__).parent.resolve()
+    base_dir = _paths.data_root()  # links.txt and downloads/ live in the workspace, not in the repo
     save_dir = base_dir / "downloads"
     save_dir.mkdir(exist_ok=True)
 
