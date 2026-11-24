@@ -48,7 +48,7 @@
   "db_after_sync": {
     "project": {
       "aspect_ratio": "9:16",
-      "id": 2,
+      "id": 1,
       "merged_video_relpath": "",
       "ref_video_url": "",
       "reference_assets_json": "[\"reference/demo_ref.png\"]",
@@ -67,11 +67,11 @@
         "duration_sec": 4.0,
         "first_frame_relpath": "",
         "framing": "MEDIUM / POV",
-        "id": 10,
+        "id": 1,
         "image_prompt": "[CONSISTENCY LOCK: Same demo character (30 years old, short black hair, grey hoodie); same environment (bright minimal studio with a white desk); same product (matte blue demo bottle with a white cap)] Scene 1: the character holds the blue demo bottle in a bright studio.",
         "on_screen_text": "",
         "phase_label": "SCENE-01",
-        "project_id": 2,
+        "project_id": 1,
         "ref_image_relpath": "reference/demo_ref.png",
         "ref_keyframe_relpath": "",
         "scene_order": 1,
@@ -87,11 +87,11 @@
         "duration_sec": 2.0,
         "first_frame_relpath": "",
         "framing": "MEDIUM / POV",
-        "id": 11,
+        "id": 2,
         "image_prompt": "[CONSISTENCY LOCK: Same demo character (30 years old, short black hair, grey hoodie); same environment (bright minimal studio with a white desk); same product (matte blue demo bottle with a white cap)] Scene 2: the character holds the blue demo bottle in a bright studio.",
         "on_screen_text": "",
         "phase_label": "SCENE-02",
-        "project_id": 2,
+        "project_id": 1,
         "ref_image_relpath": "reference/demo_ref.png",
         "ref_keyframe_relpath": "",
         "scene_order": 2,
@@ -107,11 +107,11 @@
         "duration_sec": 6.0,
         "first_frame_relpath": "",
         "framing": "MEDIUM / POV",
-        "id": 12,
+        "id": 3,
         "image_prompt": "[CONSISTENCY LOCK: Same demo character (30 years old, short black hair, grey hoodie); same environment (bright minimal studio with a white desk); same product (matte blue demo bottle with a white cap)] Scene 3: the character holds the blue demo bottle in a bright studio.",
         "on_screen_text": "",
         "phase_label": "SCENE-03",
-        "project_id": 2,
+        "project_id": 1,
         "ref_image_relpath": "reference/demo_ref.png",
         "ref_keyframe_relpath": "",
         "scene_order": 3,
@@ -143,7 +143,7 @@
       "voice_id": "pNInz6obpgDQGcFmaJgB",
       "voice_model": "eleven_v3"
     },
-    "project_id": 2,
+    "project_id": 1,
     "ref_video_url": "",
     "reference_assets": [
       "reference/demo_ref.png"
@@ -159,7 +159,7 @@
         "phase_label": "SCENE-01",
         "ref_image_relpath": "reference/demo_ref.png",
         "ref_keyframe_relpath": "",
-        "scene_id": 10,
+        "scene_id": 1,
         "scene_order": 1,
         "transition_type": "pushCut",
         "video_prompt": "[CONSISTENCY LOCK: Same demo character (30 years old, short black hair, grey hoodie); same environment (bright minimal studio with a white desk); same product (matte blue demo bottle with a white cap)] Scene 1: the character raises the bottle and smiles, smooth handheld camera.",
@@ -175,7 +175,7 @@
         "phase_label": "SCENE-02",
         "ref_image_relpath": "reference/demo_ref.png",
         "ref_keyframe_relpath": "",
-        "scene_id": 11,
+        "scene_id": 2,
         "scene_order": 2,
         "transition_type": "pushCut",
         "video_prompt": "[CONSISTENCY LOCK: Same demo character (30 years old, short black hair, grey hoodie); same environment (bright minimal studio with a white desk); same product (matte blue demo bottle with a white cap)] Scene 2: the character raises the bottle and smiles, smooth handheld camera.",
@@ -191,7 +191,7 @@
         "phase_label": "SCENE-03",
         "ref_image_relpath": "reference/demo_ref.png",
         "ref_keyframe_relpath": "",
-        "scene_id": 12,
+        "scene_id": 3,
         "scene_order": 3,
         "transition_type": "pushCut",
         "video_prompt": "[CONSISTENCY LOCK: Same demo character (30 years old, short black hair, grey hoodie); same environment (bright minimal studio with a white desk); same product (matte blue demo bottle with a white cap)] Scene 3: the character raises the bottle and smiles, smooth handheld camera.",
@@ -223,7 +223,7 @@
   },
   "manifest_after_plan": {
     "aspect_ratio": "9:16",
-    "db_project_id": 2,
+    "db_project_id": 1,
     "locked_models": {
       "image_model": "Nano Banana",
       "video_model": "Omni 1.2 Flash",
@@ -272,7 +272,7 @@
   },
   "plan_after_validate": {
     "aspect_ratio": "9:16",
-    "project_id": 2,
+    "project_id": 1,
     "reference_assets": [
       "reference/demo_ref.png"
     ],
@@ -329,10 +329,10 @@
     "exit": 0,
     "json": {
       "command": "plan-validate",
-      "db_project_id": 2,
+      "db_project_id": 1,
       "errors": [],
       "ok": true,
-      "summary": "Kế hoạch `plan.json` (3 cảnh, tổng 12.0s) HỢP LỆ! Đã đồng bộ vào DB (project_id=2).",
+      "summary": "Kế hoạch `plan.json` (3 cảnh, tổng 12.0s) HỢP LỆ! Đã đồng bộ vào DB (project_id=1).",
       "total_duration_sec": 12.0,
       "total_scenes": 3,
       "warnings": [
@@ -366,10 +366,10 @@
     "exit": 0,
     "json": {
       "command": "plan-validate",
-      "db_project_id": 2,
+      "db_project_id": 1,
       "errors": [],
       "ok": true,
-      "summary": "Kế hoạch `plan.json` (3 cảnh, tổng 12.0s) HỢP LỆ! Đã đồng bộ vào DB (project_id=2).",
+      "summary": "Kế hoạch `plan.json` (3 cảnh, tổng 12.0s) HỢP LỆ! Đã đồng bộ vào DB (project_id=1).",
       "total_duration_sec": 12.0,
       "total_scenes": 3,
       "warnings": [
@@ -431,7 +431,7 @@
           "merged_master_path": null
         }
       },
-      "summary": "Trạng thái dự án `fixture-demo` (DB ID: 2)"
+      "summary": "Trạng thái dự án `fixture-demo` (DB ID: 1)"
     }
   },
   "status_missing_project": {

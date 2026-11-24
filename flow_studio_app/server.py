@@ -8,8 +8,8 @@ import time
 from pathlib import Path
 from typing import List, Optional
 
-from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, Request, UploadFile
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
+from fastapi import Depends, FastAPI, File, Header, HTTPException, UploadFile
+from fastapi.responses import FileResponse, HTMLResponse
 from pydantic import BaseModel
 
 from .database import (
@@ -36,7 +36,7 @@ from .flow_worker import (
     start_cookie_keepalive_daemon,
 )
 from .genre_templates import VIDEO_GENRES, build_default_style_bible, build_dynamic_scenes
-from viral_cloner.flow_generator import parse_cookies_any_format
+from .flow_common import parse_cookies_any_format
 from viral_cloner.harvester import collect_videos_from_inputs
 from viral_cloner.deconstructor import deconstruct_single_video
 
@@ -525,16 +525,7 @@ def api_create_project(req: CreateProjectReq, user: dict = Depends(get_current_u
     total_dur = round(sum(float(s["duration_sec"]) for s in dynamic_scenes), 2)
     spd = max(0.5, min(2.5, float(req.speed_multiplier or 1.55)))
 
-    default_refs = []
-    for cand_ref in (
-        "work_saiza_max_kleen_30s/saiza_pouch_ref.png",
-        "work_saiza_max_kleen_30s/saiza_sheets_ref.png",
-        "reference/saiza_ref_2_dissolve.jpg",
-        "work_saiza_max_kleen_30s/saiza_ref_2_dissolve.jpg",
-        "work_saiza_max_kleen_30s/saiza_max_kleen_product_ref.jpg",
-    ):
-        if (PROJECT_ROOT / cand_ref).exists():
-            default_refs.append(cand_ref)
+    default_refs: list = []  # product images come from the user (upload-asset), never from built-in brand files
 
     conn = get_db()
     cur = conn.cursor()

@@ -19,11 +19,11 @@ import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional
 
 from .console import safe_print
 from .database import MEDIA_STORAGE_DIR, PROJECT_ROOT, get_db
-from viral_cloner.flow_generator import (
+from .flow_common import (
     FLOW_BASE_URL,
     parse_cookies_any_format,
     _attach_reference_image_if_present,

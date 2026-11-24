@@ -1,64 +1,42 @@
-"""
-Backup any remaining media from Google Flow project and delete all images, videos,
-and uploaded files from the project + empty trash using the saved cookies.
-"""
+"""Backup the media that is still on the Google Flow project, then DELETE every image, video and uploaded file there
+and empty the trash, using the saved cookies. DESTRUCTIVE and irreversible: run it through `vf flow-cleanup --yes`.
+
+Moved from the old root script `cleanup_flow_cloud.py`: paths now follow the workspace, nothing happens at import time
+and the cookies are no longer written back into the database (the old script overwrote account #1)."""
 import asyncio
-import json
 import os
 import sqlite3
-import sys
-from pathlib import Path
+
 from playwright.async_api import async_playwright
 
-if sys.platform == "win32":
-    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
-
-PROJECT_ROOT = Path(__file__).resolve().parent
-sys.path.insert(0, str(PROJECT_ROOT))
-from flow_studio_app.database import load_dotenv_file
-load_dotenv_file()
+from .console import ensure_utf8_streams
+from .database import PROJECT_ROOT, load_dotenv_file
+from .flow_common import parse_cookies_any_format
 
 PROJECT_URL = os.environ.get("FLOW_PROJECT_URL") or "https://flow.google.com/u/0/project/YOUR_PROJECT_ID"
 if "YOUR_PROJECT_ID" in PROJECT_URL:
     PROJECT_URL = "https://flow.google.com/"
-CLOUD_BACKUP_DIR = PROJECT_ROOT / "SAVED_GOOGLE_FLOW_MEDIA" / "Tat_Ca_Tu_Google_Flow_Cloud"
-CLOUD_BACKUP_DIR.mkdir(parents=True, exist_ok=True)
-
-
-from viral_cloner.flow_generator import parse_cookies_any_format
+CLOUD_BACKUP_DIR = PROJECT_ROOT / "SAVED_GOOGLE_FLOW_MEDIA" / "Tat_Ca_Tu_Google_Flow_Cloud"  # created by run()
 
 
 def load_cookies():
-    cookie_txt = Path(__file__).resolve().parent / "flow_cookies.txt"
-    db_path = Path(__file__).resolve().parent / "flow_studio.db"
+    """Cookies of the default account: the paste file first, else the newest account stored in the database."""
+    cookie_txt = PROJECT_ROOT / "flow_cookies.txt"
+    db_path = PROJECT_ROOT / "flow_studio.db"
     raw = ""
     if cookie_txt.exists():
         raw = cookie_txt.read_text(encoding="utf-8", errors="ignore").strip()
-    if raw and db_path.exists():
+    if not raw and db_path.exists():
         try:
-            _, pw = parse_cookies_any_format(raw)
-            conn = sqlite3.connect(str(db_path))
-            conn.execute(
-                "UPDATE flow_accounts SET cookies_raw = ?, cookie_count = ?, updated_at = ? WHERE id = 1",
-                (raw, len(pw), cookie_txt.stat().st_mtime),
-            )
-            conn.commit()
-            conn.close()
-        except Exception:
-            pass
-    elif not raw and db_path.exists():
-        try:
-            conn = sqlite3.connect(str(db_path))
+            conn = sqlite3.connect(f"file:{db_path.as_posix()}?mode=ro", uri=True)
             row = conn.execute("SELECT cookies_raw FROM flow_accounts ORDER BY id DESC LIMIT 1").fetchone()
             conn.close()
             if row and row[0]:
                 raw = row[0]
         except Exception:
             pass
-
     if not raw:
         return []
-
     _, pw_cookies = parse_cookies_any_format(raw)
     return pw_cookies
 
@@ -267,5 +245,9 @@ async def main():
         await browser.close()
 
 
-if __name__ == "__main__":
+def run() -> None:
+    """Synchronous entry point used by `vf flow-cleanup --yes`."""
+    ensure_utf8_streams()
+    load_dotenv_file()
+    CLOUD_BACKUP_DIR.mkdir(parents=True, exist_ok=True)
     asyncio.run(main())

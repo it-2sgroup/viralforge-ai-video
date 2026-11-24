@@ -51,14 +51,13 @@ import json
 import os
 import re
 import shutil
-import sqlite3
 import subprocess
 import sys
 
 sys.dont_write_bytecode = True  # until vf_boot has pointed the bytecode cache at the workspace
 import time
 from pathlib import Path
-from typing import Dict, List, Optional
+from typing import List
 
 TOOLKIT_ROOT = Path(__file__).resolve().parent  # the code (this repository); data lives in the workspace
 sys.path.insert(0, str(TOOLKIT_ROOT))
@@ -75,11 +74,9 @@ from flow_studio_app.database import MEDIA_STORAGE_DIR, PROJECT_ROOT, get_db, in
 from flow_studio_app.flow_worker import (
     _ensure_expressive_tags,
     assemble_project_video,
-    run_cleanup_flow_cloud_worker,
     run_elevenlabs_voice_worker,
     run_project_scenes_worker,
 )
-from flow_studio_app.genre_templates import build_default_style_bible, build_dynamic_scenes
 from viral_cloner.deconstructor import KIT_ROOT, deconstruct_single_video, get_python_executable
 from viral_cloner.harvester import collect_videos_from_inputs
 from viral_cloner.keyword_engine import expand_idea, save_research_profile

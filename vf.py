@@ -47,11 +47,10 @@ import json
 import os
 import re
 import shutil
-import sqlite3
 import subprocess
 import time
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Optional
 
 TOOLKIT_ROOT = Path(__file__).resolve().parent  # the code (this repository); data lives in the workspace
 sys.path.insert(0, str(TOOLKIT_ROOT))
@@ -68,8 +67,6 @@ from flow_studio_app import paths as vf_paths  # noqa: E402
 from flow_studio_app.database import PROJECT_ROOT, get_db, init_db, load_dotenv_file  # noqa: E402
 from flow_studio_app.batch_runner import run_batch
 from flow_studio_app.flow_worker import (
-    CHROME_PROFILE_DIR,
-    _ensure_expressive_tags,
     flow_browser_busy,
     get_active_flow_account_for_user,
     get_user_tracker,
@@ -77,12 +74,8 @@ from flow_studio_app.flow_worker import (
     profile_dir_for,
     refresh_flow_cookie_session_once,
     tracker_key,
-    run_elevenlabs_voice_worker,
     run_project_scenes_worker,
 )
-from viral_cloner.deconstructor import KIT_ROOT, deconstruct_single_video, get_python_executable
-from viral_cloner.flow_generator import parse_cookies_any_format
-from viral_cloner.harvester import collect_videos_from_inputs
 
 PROJECTS_DIR = PROJECT_ROOT / "projects"  # created on demand by `new`
 
@@ -152,6 +145,34 @@ def toolkit_guard(args: argparse.Namespace, command: str) -> Optional[int]:
         )
         return EXIT_INPUT
     return None
+
+
+def cmd_flow_cleanup(args: argparse.Namespace) -> int:
+    """Backup what is on the Google Flow project, then DELETE everything there (irreversible)."""
+    if not args.yes:
+        emit_output(
+            {
+                "ok": False,
+                "command": "flow-cleanup",
+                "summary": "Lệnh này sao lưu media trên Google Flow rồi XOÁ TOÀN BỘ ảnh, video, tệp tải lên và thùng rác trên "
+                           "flow.google.com (không hoàn tác). Chưa làm gì. Chạy lại với --yes nếu chắc chắn.",
+            },
+            as_json=args.json,
+        )
+        return EXIT_INPUT
+    blocked = toolkit_guard(args, "flow-cleanup")
+    if blocked is not None:
+        return blocked
+    init_db()
+    from flow_studio_app import flow_cleanup_tool
+
+    flow_cleanup_tool.run()
+    emit_output(
+        {"ok": True, "command": "flow-cleanup", "summary": "Đã chạy xong tiến trình sao lưu và dọn Google Flow (xem log ở trên).",
+         "backup_dir": str(flow_cleanup_tool.CLOUD_BACKUP_DIR)},
+        as_json=args.json,
+    )
+    return EXIT_OK
 
 
 def cmd_workspace(args: argparse.Namespace) -> int:
@@ -607,6 +628,13 @@ def cmd_plan_validate(args: argparse.Namespace) -> int:
     errors = []
     warnings = []
 
+    try:  # optional packaging hints from the brief; a missing/corrupt brief must not break plan validation
+        brief = read_json(pdir / "01_research" / "brief.json") if (pdir / "01_research" / "brief.json").exists() else {}
+    except InputError:
+        brief = {}
+    sheet_only_tokens = list(brief.get("sheet_only_refs") or ["sheets_ref"])
+    packaging_refs = list(brief.get("packaging_ref_images") or [])
+
     if not scenes:
         errors.append("Danh sách `scenes` trong plan.json đang trống.")
 
@@ -642,10 +670,12 @@ def cmd_plan_validate(args: argparse.Namespace) -> int:
         if ref_img and not (PROJECT_ROOT / ref_img).exists():
             errors.append(f"Cảnh #{idx:02d}: File ảnh tham chiếu `{ref_img}` không tồn tại.")
 
-        # Warn if prompt mentions pouch/bag/packaging but ref_img is sheets-only (without the real pouch packaging)
-        if "sheets_ref" in ref_img and any(w in vid_p.lower() for w in ["pouch", "bag", "túi", "packaging", "pack"]):
+        # Warn if the prompt mentions pouch/bag/packaging but ref_img is a "sheet-only" image (no real packaging front).
+        # brief.json may list `sheet_only_refs` (substrings of such image paths) and `packaging_ref_images`.
+        if any(tok in ref_img for tok in sheet_only_tokens) and any(w in vid_p.lower() for w in ["pouch", "bag", "túi", "packaging", "pack"]):
+            hint = f"`{packaging_refs[0]}`" if packaging_refs else "ảnh có mặt trước bao bì thật"
             warnings.append(
-                f"Cảnh #{idx:02d}: Prompt nhắc tới túi/bao bì nhưng đang gắn `{ref_img}` (chỉ có xấp giấy, dễ làm AI tự bịa bao bì). Đề xuất đổi sang ảnh có mặt trước túi thật (`saiza_pouch_ref.png`)."
+                f"Cảnh #{idx:02d}: Prompt nhắc tới túi/bao bì nhưng đang gắn `{ref_img}` (chỉ có xấp giấy, dễ làm AI tự bịa bao bì). Đề xuất đổi sang {hint}."
             )
 
     ok = len(errors) == 0
@@ -1313,7 +1343,7 @@ def main() -> None:
     p_rt = sub.add_parser("retry", help="Force-regenerate specific scene(s) with updated product reference image & prompt, then re-mux voice & master video")
     p_rt.add_argument("slug", type=str)
     p_rt.add_argument("--scenes", type=str, required=True, help="Comma-separated scene orders to retry (e.g. '4' or '3,4')")
-    p_rt.add_argument("--ref", type=str, default="", help="Optional new reference product image relpath (e.g. 'work_saiza_max_kleen_30s/saiza_pouch_ref.png')")
+    p_rt.add_argument("--ref", type=str, default="", help="Optional new reference product image relpath (e.g. 'reference/product_front.png')")
     p_rt.add_argument("--video-prompt", type=str, default="", help="Optional updated video prompt")
     p_rt.add_argument("--image-prompt", type=str, default="", help="Optional updated image prompt")
     p_rt.add_argument("--speed", type=float, default=1.55)
@@ -1340,6 +1370,11 @@ def main() -> None:
     p_ba.add_argument("--allow-dirty", action="store_true", help="Developers only: run even if tracked toolkit files are modified")
     p_ba.add_argument("--json", action="store_true")
 
+    p_cl = sub.add_parser("flow-cleanup", help="DANGEROUS: back up then delete ALL media on the Google Flow project (needs --yes)")
+    p_cl.add_argument("--yes", action="store_true", help="Confirm the irreversible deletion")
+    p_cl.add_argument("--allow-dirty", action="store_true", help="Developers only: run even if tracked toolkit files are modified")
+    p_cl.add_argument("--json", action="store_true")
+
     p_ws = sub.add_parser("workspace", help="Create / inspect / migrate the workspace folder that holds all data (outside the repo)")
     ws_sub = p_ws.add_subparsers(dest="ws_cmd", required=True)
     w_init = ws_sub.add_parser("init", help="Create a workspace folder with AGENTS.md, .env, vf.cmd, ...")
@@ -1362,7 +1397,7 @@ def main() -> None:
         "new": cmd_new, "status": cmd_status, "flow-doctor": cmd_flow_doctor, "flow-login": cmd_flow_login,
         "flow-rotate": cmd_flow_rotate, "research-add": cmd_research_add, "brief-validate": cmd_brief_validate,
         "plan-validate": cmd_plan_validate, "gen": cmd_gen, "edit": cmd_edit, "retry": cmd_retry,
-        "flow-accounts": cmd_flow_accounts, "batch": cmd_batch, "workspace": cmd_workspace,
+        "flow-accounts": cmd_flow_accounts, "batch": cmd_batch, "workspace": cmd_workspace, "flow-cleanup": cmd_flow_cleanup,
     }
     try:
         code = handlers[args.cmd](args)
