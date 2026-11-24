@@ -90,6 +90,28 @@ class MigrationTests(unittest.TestCase):
                 self.assertEqual(["Old 1", "Old 2"], [c["title"] for c in campaigns_rows])
                 self.assertEqual(4, one("SELECT COUNT(*) AS n FROM scenes")["n"])
 
+    def test_campaigns_made_before_the_auto_flag_are_flagged_once_and_never_reflagged(self) -> None:
+        with H.sandbox():
+            now = time.time()
+            conn = db.get_db()
+            # 1.1.0-style data: an automatic campaign (same instant, same title) and a campaign a person made on purpose
+            conn.execute("INSERT INTO projects (user_id, campaign_id, title, created_at, updated_at) VALUES (1, NULL, 'Auto one', ?, ?)", (now, now))
+            conn.execute("INSERT INTO campaigns (user_id, title, created_at, updated_at) VALUES (1, 'Named', ?, ?)", (now + 5, now + 5))
+            named = conn.execute("SELECT id FROM campaigns WHERE title = 'Named'").fetchone()["id"]
+            conn.execute("INSERT INTO projects (user_id, campaign_id, title, created_at, updated_at) VALUES (1, ?, 'Named', ?, ?)", (named, now + 9, now + 9))
+            conn.execute("DROP TRIGGER trg_projects_default_campaign")
+            conn.execute("ALTER TABLE campaigns DROP COLUMN auto")
+            conn.commit()
+            conn.close()
+
+            db.init_db()
+            flags = {r["title"]: r["auto"] for r in many("SELECT title, auto FROM campaigns")}
+            self.assertEqual({"Auto one": 1, "Named": 0}, flags)
+
+            srv.api_update_campaign(one("SELECT id FROM campaigns WHERE title = 'Auto one'")["id"], srv.UpdateCampaignReq(notes="chosen now"), user=ADMIN)
+            db.init_db()  # a later start must not flag it again
+            self.assertEqual(0, one("SELECT auto FROM campaigns WHERE title = 'Auto one'")["auto"])
+
     def test_projects_inserted_by_code_that_ignores_campaigns_still_get_one(self) -> None:
         with H.sandbox() as sb:
             conn = db.get_db()
@@ -208,6 +230,31 @@ class CampaignApiTests(unittest.TestCase):
             self.assertEqual({""}, {c["first_frame_relpath"] + c["video_clip_relpath"] for c in copies})
             self.assertEqual("a.mp4", many("SELECT video_clip_relpath FROM scenes WHERE project_id = ? LIMIT 1", vid)[0]["video_clip_relpath"])  # original untouched
 
+    def test_overview_lists_video_ids_and_moving_the_only_video_of_an_automatic_campaign_drops_it(self) -> None:
+        """The 'Chuyển' button of a one-video card: the old automatic campaign vanishes, a real one keeps its other videos."""
+        with H.sandbox():
+            solo = new_video(None, "Old single video")  # automatic one-video campaign, as every pre-1.1 video has
+            auto_campaign = one("SELECT campaign_id FROM projects WHERE id = ?", solo)["campaign_id"]
+            target = srv.api_create_campaign(srv.CreateCampaignReq(title="Real campaign"), user=ADMIN)["campaign_id"]
+            keep = new_video(target, "Already there")
+            listed = {c["id"]: c for c in srv.api_list_campaigns(user=ADMIN)["campaigns"]}
+            self.assertEqual([solo], listed[auto_campaign]["video_ids"])
+            self.assertEqual([keep], listed[target]["video_ids"])
+
+            srv.api_update_project(solo, srv.UpdateProjectReq(campaign_id=target), user=ADMIN)
+            listed = {c["id"]: c for c in srv.api_list_campaigns(user=ADMIN)["campaigns"]}
+            self.assertNotIn(auto_campaign, listed)  # emptied automatic campaign removed
+            self.assertEqual({solo, keep}, set(listed[target]["video_ids"]))
+            self.assertEqual(2, listed[target]["video_count"])
+
+    def test_moving_a_video_out_of_a_named_campaign_keeps_that_campaign(self) -> None:
+        with H.sandbox():
+            named = srv.api_create_campaign(srv.CreateCampaignReq(title="Named"), user=ADMIN)["campaign_id"]
+            other = srv.api_create_campaign(srv.CreateCampaignReq(title="Other"), user=ADMIN)["campaign_id"]
+            vid = new_video(named, "Named")  # same title as the campaign, but the campaign was created on purpose
+            srv.api_update_project(vid, srv.UpdateProjectReq(campaign_id=other), user=ADMIN)
+            self.assertEqual(0, srv.api_get_campaign(named, user=ADMIN)["campaign"]["video_count"])
+
     def test_move_video_to_another_campaign(self) -> None:
         with H.sandbox():
             c1 = srv.api_create_campaign(srv.CreateCampaignReq(title="One"), user=ADMIN)["campaign_id"]
@@ -295,6 +342,11 @@ class CampaignUiTests(unittest.TestCase):
         for needle in ("#/campaigns", "#/campaign/", "#/video/", "hashchange"):
             self.assertIn(needle, js)
         self.assertIn("campaign_id: state.newVideoCampaignId", js)  # a new video is always created inside a campaign
+        for needle in ('id="moveVideoModal"', 'data-ui="openMoveVideoFromStudio"', 'id="mvCampaign"'):
+            self.assertIn(needle, html)
+        self.assertIn("campaign_id: Number(target)", js)  # the move dialog uses PUT /api/projects/{id}
+        cards = (self.STATIC / "js" / "campaigns.js").read_text(encoding="utf-8")
+        self.assertEqual(2, cards.count('data-action="move-video"'))  # one-video campaign card + every video row
 
     def test_every_asset_url_uses_one_cache_busting_version(self) -> None:
         import re

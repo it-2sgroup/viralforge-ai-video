@@ -5,7 +5,7 @@
  * hover / scroll / focus.
  */
 
-import { escAttr, escHtml, icon } from "./api.js?v=20261125";
+import { escAttr, escHtml, icon } from "./api.js?v=20261126";
 
 const STATUS = {
   running: ["Đang chạy", "running"],
@@ -77,7 +77,14 @@ function campaignCardHtml(c) {
         <span><strong>${c.scene_total}</strong> cảnh</span>
       </div>
       <div class="mini-bar" title="${c.progress_pct}%"><span style="width:${c.progress_pct}%"></span></div>
-      <div class="camp-foot"><span>${escHtml(c.author_name || "")}</span><span>${timeAgo(c.last_activity)}</span></div>
+      <div class="camp-foot">
+        <span>${escHtml(c.author_name || "")} · ${timeAgo(c.last_activity)}</span>
+        ${
+          c.video_count === 1 && (c.video_ids || []).length
+            ? `<button type="button" class="btn-ghost btn-sm" data-action="move-video" data-video-id="${c.video_ids[0]}" data-video-title="${escAttr(c.title)}" data-campaign-id-from="${c.id}" title="Đưa video này vào chiến dịch khác">${icon("swap")}Chuyển</button>`
+            : ""
+        }
+      </div>
     </article>`;
 }
 
@@ -138,6 +145,7 @@ function videoRowHtml(v) {
       ${pipelineHtml(v.stages)}
       <div class="v-actions">
         ${merged}
+        <button type="button" class="btn-ghost icon-btn btn-sm" data-action="move-video" data-video-title="${escAttr(v.title)}" title="Chuyển sang chiến dịch khác" aria-label="Chuyển sang chiến dịch khác">${icon("swap")}</button>
         <button type="button" class="btn-ghost icon-btn btn-sm" data-action="duplicate-video" title="Nhân bản video (giữ kịch bản, bỏ media)" aria-label="Nhân bản video">${icon("copy")}</button>
         <button type="button" class="btn-primary btn-sm" data-action="open-video">Mở pipeline${icon("chevron-right")}</button>
       </div>

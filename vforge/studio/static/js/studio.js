@@ -3,9 +3,9 @@
  * Connects UI events, modals, multi-account controls, and live parallel scene reconciliation.
  */
 
-import { apiCall, escAttr, escHtml, getAuthToken, icon, setAuthToken, showToast } from "./api.js?v=20261125";
-import { parseRenderingSceneOrders, reconcileQuickGallery, reconcileScenesGrid } from "./dom.js?v=20261125";
-import { renderCampaignDetail, renderCampaignGrid, renderVideoSwitch } from "./campaigns.js?v=20261125";
+import { apiCall, escAttr, escHtml, getAuthToken, icon, setAuthToken, showToast } from "./api.js?v=20261126";
+import { parseRenderingSceneOrders, reconcileQuickGallery, reconcileScenesGrid } from "./dom.js?v=20261126";
+import { renderCampaignDetail, renderCampaignGrid, renderVideoSwitch } from "./campaigns.js?v=20261126";
 
 const state = {
   currentUser: null,
@@ -18,6 +18,7 @@ const state = {
   campaignFilter: "all",
   campaignSearch: "",
   newVideoCampaignId: null,
+  moveVideo: null, // { id, title, fromCampaignId } while the "move video" dialog is open
   routeSeq: 0,
   lastOverviewAt: 0,
   sceneFilter: "all",
@@ -520,6 +521,54 @@ async function deleteCurrentProject() {
   }
 }
 
+/** Dialog to put a video into another (or a brand-new) campaign. */
+async function openMoveVideoModal(video) {
+  const res = await apiCall("/api/campaigns?scope=all");
+  if (!res.ok) return;
+  state.moveVideo = video;
+  document.getElementById("mvVideoLabel").textContent = video.title;
+  const sel = document.getElementById("mvCampaign");
+  const others = (res.campaigns || []).filter((c) => c.id !== video.fromCampaignId);
+  sel.innerHTML =
+    others.map((c) => `<option value="${c.id}">${escHtml(c.title)} · ${c.video_count} video</option>`).join("") +
+    `<option value="new">+ Tạo chiến dịch mới…</option>`;
+  sel.value = others.length ? String(others[0].id) : "new";
+  document.getElementById("mvNewTitle").value = video.title;
+  onMoveTargetChange();
+  openModal("moveVideoModal");
+}
+
+function onMoveTargetChange() {
+  const isNew = document.getElementById("mvCampaign").value === "new";
+  document.getElementById("mvNewWrap").hidden = !isNew;
+}
+
+async function submitMoveVideo() {
+  const mv = state.moveVideo;
+  if (!mv) return;
+  let target = document.getElementById("mvCampaign").value;
+  if (target === "new") {
+    const title = document.getElementById("mvNewTitle").value.trim();
+    if (!title) {
+      showToast("Vui lòng nhập tên chiến dịch mới.", "warning");
+      return;
+    }
+    const created = await apiCall("/api/campaigns", "POST", { title });
+    if (!created.ok) return;
+    target = String(created.campaign_id);
+  }
+  const res = await apiCall(`/api/projects/${mv.id}`, "PUT", { campaign_id: Number(target) });
+  if (!res.ok) return;
+  closeModal("moveVideoModal");
+  state.moveVideo = null;
+  state.currentCampaign = null;
+  showToast("Đã chuyển video sang chiến dịch mới.", "success");
+  const inGrid = document.getElementById("campaignsView").classList.contains("active");
+  if (inGrid) await loadCampaigns();
+  else if (document.getElementById("campaignDetailView").classList.contains("active")) navigate(`#/campaign/${target}`);
+  else await openVideo(mv.id); // studio: reload this video so the breadcrumb shows its new campaign
+}
+
 async function duplicateVideo(videoId) {
   const res = await apiCall(`/api/projects/${videoId}/duplicate`, "POST", {});
   if (res.ok) {
@@ -927,6 +976,14 @@ function bindEvents() {
     deleteCurrentCampaign,
     openNewVideoFromCampaign: () => openNewVideoModal(state.currentCampaign),
     openNewVideoFromStudio: () => openNewVideoModal(state.currentProject && state.currentProject.campaign),
+    openMoveVideoFromStudio: () =>
+      state.currentProject &&
+      openMoveVideoModal({
+        id: state.currentProject.id,
+        title: state.currentProject.title,
+        fromCampaignId: state.currentProject.campaign ? state.currentProject.campaign.id : null,
+      }),
+    submitMoveVideo,
     duplicateCurrentVideo: () => state.currentProject && duplicateVideo(state.currentProject.id),
     deleteCurrentProject,
     openAddSceneModal: () => openModal("addSceneModal"),
@@ -965,6 +1022,16 @@ function bindEvents() {
       campFilter.classList.add("active");
       state.campaignFilter = campFilter.dataset.campFilter;
       renderCampaigns();
+      return;
+    }
+    const moveBtn = ev.target.closest('[data-action="move-video"]');
+    if (moveBtn) {
+      const row = moveBtn.closest(".video-row");
+      await openMoveVideoModal({
+        id: Number(moveBtn.dataset.videoId || (row && row.dataset.videoId)),
+        title: moveBtn.dataset.videoTitle || "",
+        fromCampaignId: Number(moveBtn.dataset.campaignIdFrom || (state.currentCampaign && state.currentCampaign.id) || 0) || null,
+      });
       return;
     }
     const campCard = ev.target.closest(".campaign-card[data-campaign-id]");
@@ -1046,6 +1113,7 @@ function bindEvents() {
   });
 
   // Select & File input change handlers
+  document.getElementById("mvCampaign").addEventListener("change", onMoveTargetChange);
   document.getElementById("videoSwitch").addEventListener("change", (ev) => navigate(`#/video/${ev.target.value}`));
   document.getElementById("campaignScopeSelect").addEventListener("change", (ev) => {
     state.campaignScope = ev.target.value;

@@ -59,12 +59,15 @@ def verify_password(password: str, password_hash: str, salt: str) -> bool:
     return secrets.compare_digest(calc_hash, password_hash)
 
 
-def _migrate_campaigns(conn: sqlite3.Connection) -> None:
+def _migrate_campaigns(conn: sqlite3.Connection, flag_existing_auto: bool = False) -> None:
     """Give every video (`projects` row) a campaign.
 
     * Existing videos without one get their own single-video campaign (nothing is guessed or merged).
     * A trigger does the same for rows created later by code that does not know about campaigns (the `vf` CLI, plan
       import), so `projects.campaign_id` is never NULL in practice and the render/assemble/CLI code needs no change.
+    * Those campaigns are flagged `auto = 1` (nobody chose them): moving their only video elsewhere deletes them.
+      `flag_existing_auto` (first run after the `auto` column was added) flags the ones made before the column existed:
+      one video, same title, no notes, created at the very same instant as the video.
     Idempotent: safe to run on every start.
     """
     cur = conn.cursor()
@@ -72,17 +75,26 @@ def _migrate_campaigns(conn: sqlite3.Connection) -> None:
         "SELECT id, user_id, title, topic_or_product, created_at, updated_at FROM projects WHERE campaign_id IS NULL"
     ).fetchall():
         c = conn.execute(
-            "INSERT INTO campaigns (user_id, title, topic_or_product, created_at, updated_at) VALUES (?, ?, ?, ?, ?)",
+            "INSERT INTO campaigns (user_id, title, topic_or_product, created_at, updated_at, auto) VALUES (?, ?, ?, ?, ?, 1)",
             (row["user_id"], row["title"], row["topic_or_product"], row["created_at"], row["updated_at"]),
         )
         conn.execute("UPDATE projects SET campaign_id = ? WHERE id = ?", (c.lastrowid, row["id"]))
+    if flag_existing_auto:
+        conn.execute(
+            """UPDATE campaigns SET auto = 1
+               WHERE auto = 0 AND notes = ''
+                 AND (SELECT COUNT(*) FROM projects p WHERE p.campaign_id = campaigns.id) = 1
+                 AND EXISTS (SELECT 1 FROM projects p WHERE p.campaign_id = campaigns.id
+                             AND p.title = campaigns.title AND p.created_at = campaigns.created_at)"""
+        )
     cur.executescript("""
-    CREATE TRIGGER IF NOT EXISTS trg_projects_default_campaign
+    DROP TRIGGER IF EXISTS trg_projects_default_campaign;
+    CREATE TRIGGER trg_projects_default_campaign
     AFTER INSERT ON projects
     WHEN NEW.campaign_id IS NULL
     BEGIN
-        INSERT INTO campaigns (user_id, title, topic_or_product, created_at, updated_at)
-        VALUES (NEW.user_id, NEW.title, NEW.topic_or_product, NEW.created_at, NEW.updated_at);
+        INSERT INTO campaigns (user_id, title, topic_or_product, created_at, updated_at, auto)
+        VALUES (NEW.user_id, NEW.title, NEW.topic_or_product, NEW.created_at, NEW.updated_at, 1);
         UPDATE projects SET campaign_id = last_insert_rowid() WHERE id = NEW.id;
     END;
     CREATE INDEX IF NOT EXISTS idx_projects_campaign ON projects(campaign_id);
@@ -139,6 +151,7 @@ def init_db() -> None:
         topic_or_product TEXT NOT NULL DEFAULT '',
         notes TEXT NOT NULL DEFAULT '',
         slug TEXT NOT NULL DEFAULT '',
+        auto INTEGER NOT NULL DEFAULT 0,
         created_at REAL NOT NULL,
         updated_at REAL NOT NULL,
         FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
@@ -196,6 +209,8 @@ def init_db() -> None:
     );
     """)
 
+    had_auto_column = any(r[1] == "auto" for r in cur.execute("PRAGMA table_info(campaigns)").fetchall())
+
     # Safe column migrations for v2.1 (Speed Multiplier 1.5x-1.6x + Reference Video Keyframe Deconstruction)
     for alter_sql in [
         "ALTER TABLE projects ADD COLUMN speed_multiplier REAL NOT NULL DEFAULT 1.55;",
@@ -207,6 +222,8 @@ def init_db() -> None:
         "ALTER TABLE projects ADD COLUMN campaign_id INTEGER REFERENCES campaigns(id) ON DELETE CASCADE;",
         # v2.4: human handle of a campaign for the `vf campaign ...` commands
         "ALTER TABLE campaigns ADD COLUMN slug TEXT NOT NULL DEFAULT '';",
+        # v2.5: 1 = made automatically for a video nobody put in a campaign (deleted when its only video moves away)
+        "ALTER TABLE campaigns ADD COLUMN auto INTEGER NOT NULL DEFAULT 0;",
     ]:
         try:
             cur.execute(alter_sql)
@@ -214,7 +231,7 @@ def init_db() -> None:
         except Exception:
             pass
 
-    _migrate_campaigns(conn)
+    _migrate_campaigns(conn, flag_existing_auto=not had_auto_column)
 
     # Seed default users if empty
     user_count = cur.execute("SELECT COUNT(*) FROM users").fetchone()[0]

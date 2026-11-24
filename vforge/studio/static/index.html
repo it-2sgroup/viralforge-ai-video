@@ -4,8 +4,8 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Flow Studio — Xưởng Video AI</title>
-  <script src="/static/js/theme.js?v=20261125"></script>
-  <link rel="stylesheet" href="/static/styles.css?v=20261125" />
+  <script src="/static/js/theme.js?v=20261126"></script>
+  <link rel="stylesheet" href="/static/styles.css?v=20261126" />
 </head>
 <body>
 
@@ -155,6 +155,7 @@
             <select id="videoSwitch" class="crumb-select" title="Chuyển sang video khác trong chiến dịch"></select>
           </nav>
           <button type="button" class="btn-secondary" data-ui="openNewVideoFromStudio"><svg class="ic"><use href="#i-plus"/></svg>Video mới</button>
+          <button type="button" class="btn-secondary icon-btn" data-ui="openMoveVideoFromStudio" title="Chuyển video này sang chiến dịch khác" aria-label="Chuyển sang chiến dịch khác"><svg class="ic"><use href="#i-swap"/></svg></button>
           <button type="button" class="btn-secondary icon-btn" data-ui="duplicateCurrentVideo" title="Nhân bản video này (giữ kịch bản, bỏ media)" aria-label="Nhân bản video"><svg class="ic"><use href="#i-copy"/></svg></button>
           <button type="button" class="btn-danger icon-btn" data-ui="deleteCurrentProject" title="Xóa video" aria-label="Xóa video"><svg class="ic"><use href="#i-trash"/></svg></button>
         </div>
@@ -373,6 +374,32 @@
       </div>
     </div>
   </section>
+
+  <!-- MODAL 0c: MOVE A VIDEO TO ANOTHER CAMPAIGN -->
+  <div id="moveVideoModal" class="modal-backdrop">
+    <div class="modal">
+      <div class="modal-head">
+        <span class="h-ico"><svg class="ic"><use href="#i-swap"/></svg></span>
+        <div>
+          <h3>Chuyển video sang chiến dịch</h3>
+          <div class="modal-sub">Video: <strong id="mvVideoLabel">-</strong></div>
+        </div>
+      </div>
+      <div class="field-col">
+        <label for="mvCampaign">Chiến dịch đích</label>
+        <select id="mvCampaign"></select>
+      </div>
+      <div class="field-col" id="mvNewWrap" hidden>
+        <label for="mvNewTitle">Tên chiến dịch mới</label>
+        <input type="text" id="mvNewTitle" placeholder="VD: Cà phê ủ lạnh — đợt 12.12" />
+      </div>
+      <div class="note-box">Kịch bản, ảnh, clip và video final đi theo video. Nếu chiến dịch cũ chỉ là chiến dịch tự tạo cho riêng video này thì sẽ được xóa khi trống.</div>
+      <div class="modal-actions">
+        <button type="button" class="btn-ghost" data-close-modal="moveVideoModal">Hủy</button>
+        <button type="button" class="btn-primary" data-ui="submitMoveVideo"><svg class="ic"><use href="#i-swap"/></svg>Chuyển</button>
+      </div>
+    </div>
+  </div>
 
   <!-- MODAL 0a: NEW CAMPAIGN -->
   <div id="newCampaignModal" class="modal-backdrop">
@@ -721,6 +748,6 @@
   <!-- Toasts -->
   <div id="toastStack" class="toast-stack" aria-live="polite"></div>
 
-  <script type="module" src="/static/js/studio.js?v=20261125"></script>
+  <script type="module" src="/static/js/studio.js?v=20261126"></script>
 </body>
 </html>

@@ -4,6 +4,12 @@
 **Hợp đồng công khai** của toolkit gồm: tên lệnh và cờ CLI, endpoint và model của Web Studio, `schemas/*.json`, `layout_version` của workspace.
 Đổi hợp đồng bắt buộc tăng `VERSION`, thêm mục ở đây, rồi chạy `python tests/contract/update_fingerprint.py`.
 
+## [1.2.1] - 2026-11-24
+
+### Thay đổi hợp đồng
+- **Mới (giao diện):** chuyển video sang chiến dịch khác hoặc chiến dịch mới: nút "Chuyển" trên thẻ chiến dịch 1 video, nút trên mỗi hàng video và trên thanh Bàn dựng (dùng `PUT /api/projects/{id}` với `campaign_id`).
+- **Đổi (tương thích ngược):** `GET /api/campaigns` trả thêm `video_ids`. Cột `campaigns.auto` đánh dấu chiến dịch hệ thống tự tạo cho video chưa thuộc chiến dịch nào; chỉ chiến dịch `auto` bị xóa khi video cuối cùng rời đi, chiến dịch do người dùng tạo hoặc đã sửa luôn được giữ (thay cho cách đoán theo tên ở 1.2.0). Dữ liệu cũ được đánh dấu một lần: 1 video, cùng tên, không ghi chú, tạo cùng thời điểm với video.
+
 ## [1.2.0] - 2026-11-24
 
 Đợt 2: lệnh `vf` biết về chiến dịch. Mỗi `projects/<slug>/` vẫn là MỘT video final; chiến dịch gom nhiều video và hiện ở tầng đầu của Web Studio.

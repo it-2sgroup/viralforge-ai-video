@@ -62,8 +62,9 @@ def create(conn, user_id: int, title: str, topic: str = "", notes: str = "", slu
 
 
 def link_project(conn, project_id: int, campaign_id: int) -> None:
-    """Move a video to `campaign_id`. If that empties the campaign it came from AND that campaign was the automatic
-    single-video one (no notes, same title as the video), it is deleted so moves never leave empty husks behind."""
+    """Move a video to `campaign_id`. If that empties the campaign it came from AND nobody chose that campaign
+    (`auto = 1`: made automatically for the video), it is deleted so moves never leave empty husks behind. A campaign a
+    person created or edited (`auto = 0`) is always kept, even when empty."""
     row = conn.execute("SELECT campaign_id, title FROM projects WHERE id = ?", (project_id,)).fetchone()
     if not row:
         return
@@ -72,7 +73,7 @@ def link_project(conn, project_id: int, campaign_id: int) -> None:
     conn.execute("UPDATE projects SET campaign_id = ?, updated_at = ? WHERE id = ?", (campaign_id, now, project_id))
     conn.execute("UPDATE campaigns SET updated_at = ? WHERE id = ?", (now, campaign_id))
     if old_id and old_id != campaign_id:
-        old = conn.execute("SELECT title, notes FROM campaigns WHERE id = ?", (old_id,)).fetchone()
+        old = conn.execute("SELECT auto FROM campaigns WHERE id = ?", (old_id,)).fetchone()
         left = conn.execute("SELECT COUNT(*) AS n FROM projects WHERE campaign_id = ?", (old_id,)).fetchone()["n"]
-        if old and left == 0 and not (old["notes"] or "").strip() and old["title"] == row["title"]:
+        if old and left == 0 and old["auto"]:
             conn.execute("DELETE FROM campaigns WHERE id = ?", (old_id,))

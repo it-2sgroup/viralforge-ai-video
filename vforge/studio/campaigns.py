@@ -189,6 +189,7 @@ def list_campaigns(conn, scope: str = "all", user_id: Optional[int] = None) -> L
         d = _campaign_row_to_dict(c)
         d.update(
             {
+                "video_ids": [v["id"] for v in vids],
                 "video_count": len(vids),
                 "videos_done": done,
                 "videos_running": running,

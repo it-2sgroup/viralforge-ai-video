@@ -963,7 +963,7 @@ def api_update_campaign(campaign_id: int, req: UpdateCampaignReq, user: dict = D
         topic = req.topic_or_product.strip() if req.topic_or_product is not None else row["topic_or_product"]
         notes = req.notes.strip() if req.notes is not None else row["notes"]
         conn.execute(
-            "UPDATE campaigns SET title = ?, topic_or_product = ?, notes = ?, updated_at = ? WHERE id = ?",
+            "UPDATE campaigns SET title = ?, topic_or_product = ?, notes = ?, auto = 0, updated_at = ? WHERE id = ?",
             (title, topic, notes, time.time(), campaign_id),
         )
         conn.commit()
