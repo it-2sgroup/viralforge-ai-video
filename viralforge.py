@@ -213,6 +213,27 @@ def cmd_research_niche(args: argparse.Namespace) -> None:
 # ==============================================================================
 # STAGE 1B: VIRAL VIDEO URL DECONSTRUCTION & GOLDEN KEYFRAME EXTRACTION
 # ==============================================================================
+def build_contact_sheet(kf_dir: Path, out_path: Path, count: int, cols: int = 3) -> bool:
+    """Tile keyframe_01.jpg .. keyframe_NN.jpg into one grid image. Uses ffmpeg's numbered-sequence reader
+    (`keyframe_%02d.jpg`), which works on Windows, unlike `-pattern_type glob`. Returns True when the sheet exists."""
+    if count <= 0 or not (kf_dir / "keyframe_01.jpg").exists():
+        return False
+    rows = (count + cols - 1) // cols
+    try:
+        res = subprocess.run(
+            [
+                "ffmpeg", "-y", "-loglevel", "error",
+                "-framerate", "1", "-start_number", "1", "-i", str(kf_dir / "keyframe_%02d.jpg"),
+                "-vf", f"scale=360:640,tile={cols}x{rows}:padding=8:color=black",
+                "-frames:v", "1", "-q:v", "3", str(out_path),
+            ],
+            capture_output=True,
+        )
+    except OSError:
+        return False
+    return res.returncode == 0 and out_path.exists()
+
+
 def cmd_analyze_url(args: argparse.Namespace) -> None:
     load_dotenv_file()
     init_db()
@@ -298,30 +319,20 @@ def cmd_analyze_url(args: argparse.Namespace) -> None:
         od = shot["scene_order"]
         ts = shot["mid_timestamp_sec"]
         kf_file = kf_dir / f"keyframe_{od:02d}.jpg"
-        subprocess.run(
+        kf_run = subprocess.run(
             ["ffmpeg", "-y", "-ss", str(ts), "-i", str(src_mp4), "-frames:v", "1", "-q:v", "2", str(kf_file)],
             capture_output=True,
         )
+        if kf_run.returncode != 0 or not kf_file.exists():
+            print(f"  ⚠️ [Cảnh #{od:02d}] ffmpeg không trích được khung hình tại {ts}s.")
         shot["keyframe_image_path"] = str(kf_file)
         shot["recommended_ai_duration_sec"] = round(max(3.0, min(5.5, shot["source_duration_sec"] * scale_factor)), 1)
         print(f"  🖼️ [Cảnh #{od:02d}] Đã trích xuất Khung Hình Khóa ({shot['source_start_sec']}s-{shot['source_end_sec']}s @ {ts}s) -> {kf_file.name}")
 
     # Also build a contact sheet grid of the extracted keyframes for quick 1-shot Agent visual inspection
     contact_sheet = kf_dir / "keyframes_contact_sheet.jpg"
-    try:
-        cols = 3
-        rows = (len(merged_shots) + cols - 1) // cols
-        subprocess.run(
-            [
-                "ffmpeg", "-y",
-                "-pattern_type", "glob", "-i", str(kf_dir / "keyframe_*.jpg"),
-                "-vf", f"scale=360:640,tile={cols}x{rows}:padding=8:color=black",
-                str(contact_sheet),
-            ],
-            capture_output=True,
-        )
-    except Exception:
-        pass
+    if not build_contact_sheet(kf_dir, contact_sheet, count=len(merged_shots)):
+        print("  ⚠️ Không tạo được `keyframes_contact_sheet.jpg` (xem từng `keyframe_NN.jpg` thay thế).")
 
     analysis_report = {
         "stage": "01B_VIRAL_VIDEO_DECONSTRUCTION",
