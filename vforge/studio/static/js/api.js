@@ -28,6 +28,11 @@ export function escAttr(str) {
   return escHtml(str).replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 }
 
+/** Inline SVG icon referencing the sprite defined in index.html. */
+export function icon(name, extraClass = "") {
+  return `<svg class="ic ${extraClass}" aria-hidden="true"><use href="#i-${name}"/></svg>`;
+}
+
 export function showToast(message, kind = "info", durationMs = 3600) {
   const stack = document.getElementById("toastStack");
   if (!stack) return;

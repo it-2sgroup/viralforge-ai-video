@@ -6,7 +6,7 @@
  *  - Active scenes in a 5-scene parallel wave highlight live (`rendering` -> `done`).
  */
 
-import { escAttr, escHtml } from "./api.js";
+import { escAttr, escHtml, icon } from "./api.js";
 
 /**
  * Parse `/api/job-status` logs to detect which scene orders (#01..#NN) are currently
@@ -56,7 +56,7 @@ function setFieldIfUnfocused(el, nextVal, isCardDirty) {
 function buildRefSelectOptions(referenceAssets, currentRelpath) {
   const list = referenceAssets || [];
   if (!list.length) {
-    return `<option value="${escAttr(currentRelpath || "")}">📎 Ảnh Sản Phẩm Mặc Định</option>`;
+    return `<option value="${escAttr(currentRelpath || "")}">Ảnh sản phẩm mặc định</option>`;
   }
   const normalizedCurrent = currentRelpath || "";
   let found = false;
@@ -64,10 +64,10 @@ function buildRefSelectOptions(referenceAssets, currentRelpath) {
     const rel = url.replace(/^\/media\//, "");
     const sel = rel === normalizedCurrent ? "selected" : "";
     if (sel) found = true;
-    return `<option value="${escAttr(rel)}" ${sel}>📎 ${escHtml(rel.split("/").pop())}</option>`;
+    return `<option value="${escAttr(rel)}" ${sel}>${escHtml(rel.split("/").pop())}</option>`;
   });
   if (normalizedCurrent && !found) {
-    opts.unshift(`<option value="${escAttr(normalizedCurrent)}" selected>📎 ${escHtml(normalizedCurrent.split("/").pop())}</option>`);
+    opts.unshift(`<option value="${escAttr(normalizedCurrent)}" selected>${escHtml(normalizedCurrent.split("/").pop())}</option>`);
   }
   return opts.join("");
 }
@@ -79,95 +79,95 @@ function createSceneCardSkeleton(scId) {
   card.dataset.sceneId = String(scId);
   card.innerHTML = `
     <div class="scene-top">
-      <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+      <div class="scene-head-left">
         <span class="scene-badge" data-role="badge"></span>
-        <span style="font-size:12px; font-family:Consolas,monospace; color:var(--accent);" data-role="timeline"></span>
+        <span class="scene-timeline" data-role="timeline"></span>
         <span class="scene-state-pill" data-role="statePill"></span>
       </div>
-      <div style="display:flex; gap:5px;">
-        <button type="button" class="btn-outline btn-sm" title="Chuyển cảnh lên" data-action="move-up">⬆️</button>
-        <button type="button" class="btn-outline btn-sm" title="Chuyển cảnh xuống" data-action="move-down">⬇️</button>
-        <button type="button" class="btn-outline btn-sm" title="Nhân bản cảnh này" data-action="duplicate">📋 Nhân bản</button>
-        <button type="button" class="btn-danger btn-sm" title="Xóa cảnh này" data-action="delete">🗑️ Xóa</button>
+      <div class="scene-actions">
+        <button type="button" class="btn-ghost icon-btn btn-sm" title="Chuyển cảnh lên" aria-label="Chuyển cảnh lên" data-action="move-up">${icon("arrow-up")}</button>
+        <button type="button" class="btn-ghost icon-btn btn-sm" title="Chuyển cảnh xuống" aria-label="Chuyển cảnh xuống" data-action="move-down">${icon("arrow-down")}</button>
+        <button type="button" class="btn-ghost icon-btn btn-sm" title="Nhân bản cảnh này" aria-label="Nhân bản cảnh này" data-action="duplicate">${icon("copy")}</button>
+        <button type="button" class="btn-danger icon-btn btn-sm" title="Xóa cảnh này" aria-label="Xóa cảnh này" data-action="delete">${icon("trash")}</button>
       </div>
     </div>
 
     <div class="field-row">
       <div class="field-col">
-        <label>Nhãn Cảnh (Phase):</label>
+        <label for="sc_phase_${scId}">Nhãn cảnh</label>
         <input type="text" id="sc_phase_${scId}" data-field="phase" />
       </div>
       <div class="field-col">
-        <label>Độ dài (s):</label>
+        <label for="sc_dur_${scId}">Độ dài (s)</label>
         <input type="number" step="0.5" min="1" max="15" id="sc_dur_${scId}" data-field="dur" />
       </div>
       <div class="field-col">
-        <label>Chuyển Động Camera:</label>
+        <label for="sc_cam_${scId}">Chuyển động camera</label>
         <input type="text" id="sc_cam_${scId}" data-field="cam" />
       </div>
     </div>
 
     <div class="media-pair">
       <div class="media-slot">
-        <div class="media-slot-head" style="color:#fbbf24;">
-          <span>🔬 KEYFRAME / ẢNH SP</span>
-          <span>Gốc</span>
+        <div class="media-slot-head">
+          <span class="head-l">${icon("scan", "ic-sm")}Keyframe / ảnh SP</span>
+          <span class="tag">Gốc</span>
         </div>
         <div class="media-preview" data-slot="keyframe"></div>
         <div class="ref-picker-bar">
           <img data-role="refThumb" alt="" style="display:none;" />
-          <select id="sc_ref_${scId}" data-action="change-ref"></select>
+          <select id="sc_ref_${scId}" data-action="change-ref" aria-label="Ảnh tham chiếu"></select>
         </div>
       </div>
 
       <div class="media-slot">
         <div class="media-slot-head">
-          <span data-role="imgTitle">🖼️ ẢNH AI</span>
-          <span style="color:#4ade80;">Nano Banana</span>
+          <span class="head-l">${icon("image", "ic-sm")}<span data-role="imgTitle">Ảnh AI</span></span>
+          <span class="tag">Nano Banana</span>
         </div>
         <div class="media-preview" data-slot="image"></div>
-        <button type="button" class="btn-warning btn-sm btn-block" data-action="gen-image">🍌 Tạo Ảnh (+Ảnh SP)</button>
+        <button type="button" class="btn-secondary btn-sm btn-block" data-action="gen-image">${icon("image", "ic-sm")}Tạo ảnh (+ảnh SP)</button>
       </div>
 
       <div class="media-slot">
         <div class="media-slot-head">
-          <span data-role="vidTitle">🎬 VIDEO AI</span>
-          <span style="color:var(--accent);" data-role="vidMeta">Veo 720p</span>
+          <span class="head-l">${icon("video", "ic-sm")}<span data-role="vidTitle">Video AI</span></span>
+          <span class="tag is-accent" data-role="vidMeta">Veo 720p</span>
         </div>
         <div class="media-preview" data-slot="video"></div>
-        <button type="button" class="btn-primary btn-sm btn-block" data-action="retry-video" data-role="retryBtn"></button>
+        <button type="button" class="btn-secondary btn-sm btn-block" data-action="retry-video">${icon("refresh", "ic-sm")}<span data-role="retryLabel"></span></button>
       </div>
     </div>
 
     <div class="field-row-2">
       <div class="field-col">
-        <label>Mô tả hành động cảnh (Tiếng Việt):</label>
+        <label for="sc_desc_${scId}">Mô tả hành động (Tiếng Việt)</label>
         <input type="text" id="sc_desc_${scId}" data-field="desc" placeholder="Mô tả hành động trong cảnh..." />
       </div>
       <div class="field-col">
-        <label>Chữ nổi màn hình (On-Screen Text):</label>
+        <label for="sc_ost_${scId}">Chữ nổi màn hình</label>
         <input type="text" id="sc_ost_${scId}" data-field="ost" placeholder="Chữ hiển thị ngắn gọn (tuỳ chọn)..." />
       </div>
     </div>
 
     <div class="field-col">
-      <label>🎙️ Lời thoại biểu cảm ElevenLabs v3 (Voiceover):</label>
+      <label for="sc_vo_${scId}">${icon("mic", "ic-sm")}Lời thoại biểu cảm ElevenLabs v3</label>
       <input type="text" id="sc_vo_${scId}" data-field="vo" placeholder="VD: [excitedly] Chỉ cần thả nhẹ 1 tờ vào chậu nước..." />
     </div>
 
     <div class="field-col">
-      <label>🖼️ Image Prompt (Nano Banana):</label>
+      <label for="sc_imgp_${scId}">${icon("image", "ic-sm")}Image prompt · Nano Banana</label>
       <textarea id="sc_imgp_${scId}" data-field="imgp"></textarea>
     </div>
 
     <div class="field-col">
-      <label>🎥 Video Motion Prompt (Google Flow Omni / Veo):</label>
+      <label for="sc_vidp_${scId}">${icon("video", "ic-sm")}Video motion prompt · Flow Omni / Veo</label>
       <textarea id="sc_vidp_${scId}" data-field="vidp"></textarea>
     </div>
 
     <div class="scene-footer">
-      <button type="button" class="btn-outline btn-sm" data-action="save-scene" data-role="saveBtn"></button>
-      <button type="button" class="btn-success btn-sm" data-action="gen-both" data-role="bothBtn"></button>
+      <button type="button" class="btn-secondary btn-sm" data-action="save-scene">${icon("save", "ic-sm")}<span data-role="saveLabel"></span></button>
+      <button type="button" class="btn-primary btn-sm" data-action="gen-both">${icon("bolt", "ic-sm")}<span data-role="bothLabel"></span></button>
     </div>
   `;
 
@@ -177,7 +177,7 @@ function createSceneCardSkeleton(scId) {
       const pill = card.querySelector('[data-role="statePill"]');
       if (pill && !card.classList.contains("rendering")) {
         pill.className = "scene-state-pill dirty";
-        pill.textContent = "✏️ Chưa lưu";
+        pill.textContent = "Chưa lưu thay đổi";
       }
     }
   });
@@ -202,37 +202,37 @@ function patchSceneCard(card, sc, project, isRendering, filterMode) {
   else if (filterMode === "done") visible = isDone;
   card.classList.toggle("hidden-by-filter", !visible);
 
-  card.querySelector('[data-role="badge"]').textContent = `CẢNH #${orderPad}`;
+  card.querySelector('[data-role="badge"]').textContent = `CẢNH ${orderPad}`;
   card.querySelector('[data-role="timeline"]').textContent = `${Number(sc.start_time || 0).toFixed(1)}s → ${Number(sc.end_time || 0).toFixed(1)}s`;
 
   const statePill = card.querySelector('[data-role="statePill"]');
   if (isRendering) {
     statePill.className = "scene-state-pill rendering";
-    statePill.textContent = "⏳ Đang render song song...";
+    statePill.textContent = "Đang render song song";
   } else if (isDirty) {
     statePill.className = "scene-state-pill dirty";
-    statePill.textContent = "✏️ Chưa lưu";
+    statePill.textContent = "Chưa lưu thay đổi";
   } else if (isDone) {
     statePill.className = "scene-state-pill done";
-    statePill.textContent = "✅ Đã có Video";
+    statePill.textContent = "Đã có video";
   } else {
     statePill.className = "scene-state-pill";
-    statePill.textContent = "📝 Chưa render";
+    statePill.textContent = "Chưa render";
   }
 
-  card.querySelector('[data-role="imgTitle"]').textContent = `🖼️ ẢNH AI (${project.aspect_ratio})`;
-  card.querySelector('[data-role="vidTitle"]').textContent = `🎬 VIDEO AI (${project.speed_multiplier || 1.55}x)`;
+  card.querySelector('[data-role="imgTitle"]').textContent = `Ảnh AI · ${project.aspect_ratio}`;
+  card.querySelector('[data-role="vidTitle"]').textContent = `Video AI · ${project.speed_multiplier || 1.55}x`;
   card.querySelector('[data-role="vidMeta"]').textContent = sc.video_size_kb ? `${sc.video_size_kb} KB` : "Veo 720p";
-  card.querySelector('[data-role="retryBtn"]').textContent = `🔄 Retry Video Cảnh #${sc.scene_order} (Chuẩn Ảnh SP)`;
-  card.querySelector('[data-role="saveBtn"]').textContent = `💾 Lưu Cảnh #${sc.scene_order}`;
-  card.querySelector('[data-role="bothBtn"]').textContent = `⚡ Tạo Ảnh + Video #${sc.scene_order}`;
+  card.querySelector('[data-role="retryLabel"]').textContent = `Retry video #${sc.scene_order}`;
+  card.querySelector('[data-role="saveLabel"]').textContent = `Lưu cảnh #${sc.scene_order}`;
+  card.querySelector('[data-role="bothLabel"]').textContent = `Tạo ảnh + video #${sc.scene_order}`;
 
   // Patch 3 media slots surgically
   const kfUrl = sc.ref_keyframe_url || sc.ref_image_url || "";
   const kfTitle = sc.ref_keyframe_url ? 'title="Khung hình khóa từ video mẫu"' : 'title="Ảnh sản phẩm tham chiếu"';
-  setSlotMedia(card.querySelector('[data-slot="keyframe"]'), "image", kfUrl, "Chưa có Keyframe / Ảnh mẫu", kfTitle);
-  setSlotMedia(card.querySelector('[data-slot="image"]'), "image", sc.first_frame_url || "", "Chưa có ảnh First-Frame<br/>(Nano Banana · 0đ)");
-  setSlotMedia(card.querySelector('[data-slot="video"]'), "video", sc.video_clip_url || "", `Chưa có Video AI<br/>(Omni/Veo · ${escHtml(project.aspect_ratio)})`);
+  setSlotMedia(card.querySelector('[data-slot="keyframe"]'), "image", kfUrl, `${icon("scan")}Chưa có keyframe / ảnh mẫu`, kfTitle);
+  setSlotMedia(card.querySelector('[data-slot="image"]'), "image", sc.first_frame_url || "", `${icon("image")}Chưa có ảnh first-frame<br/>Nano Banana`);
+  setSlotMedia(card.querySelector('[data-slot="video"]'), "video", sc.video_clip_url || "", `${icon("video")}Chưa có video AI<br/>Omni / Veo · ${escHtml(project.aspect_ratio)}`);
 
   // Reference thumbnail & select options
   const refThumb = card.querySelector('[data-role="refThumb"]');
@@ -271,7 +271,7 @@ function patchSceneCard(card, sc, project, isRendering, filterMode) {
  */
 export function reconcileScenesGrid(container, project, renderingOrders, filterMode = "all") {
   if (!project || !Array.isArray(project.scenes) || project.scenes.length === 0) {
-    container.innerHTML = `<div class="empty-state">Dự án này chưa có phân cảnh nào. Bấm <strong>➕ Thêm Cảnh Mới</strong> để bắt đầu.</div>`;
+    container.innerHTML = `<div class="empty-state">${icon("film")}Dự án này chưa có phân cảnh nào. Bấm <strong>Thêm cảnh</strong> để bắt đầu.</div>`;
     return;
   }
 
@@ -310,7 +310,7 @@ export function reconcileScenesGrid(container, project, renderingOrders, filterM
  */
 export function reconcileQuickGallery(container, items) {
   if (!items || items.length === 0) {
-    container.innerHTML = `<div class="empty-state">Chưa có lịch sử tạo nhanh. Nhập Prompt ở trên để thử nghiệm ảnh Nano Banana hoặc video Veo!</div>`;
+    container.innerHTML = `<div class="empty-state">${icon("zap")}Chưa có lịch sử tạo nhanh. Nhập prompt ở trên để thử ảnh Nano Banana hoặc video Veo.</div>`;
     return;
   }
   const emptyEl = container.querySelector(".empty-state");
@@ -330,12 +330,12 @@ export function reconcileQuickGallery(container, items) {
     let card = existing.get(it.id);
     if (!card) {
       card = document.createElement("div");
-      card.className = "card";
+      card.className = "card quick-card";
       card.dataset.quickId = String(it.id);
       card.innerHTML = `
         <h3 data-role="head"></h3>
-        <div class="media-preview" style="height:280px; margin-bottom:10px;" data-slot="media"></div>
-        <div style="font-size:12px; color:#cbd5e1;" data-role="prompt"></div>
+        <div class="media-preview" style="height:280px; margin-bottom:12px;" data-slot="media"></div>
+        <div class="hint" data-role="prompt"></div>
       `;
     }
     const currentAtIdx = container.children[idx];
@@ -343,14 +343,14 @@ export function reconcileQuickGallery(container, items) {
       container.insertBefore(card, currentAtIdx || null);
     }
     card.querySelector('[data-role="head"]').innerHTML =
-      `<span>#${it.id} · ${escHtml((it.media_type || "").toUpperCase())} (${escHtml(it.aspect_ratio)})</span>` +
-      `<span style="font-size:12px; color:var(--muted);">👤 ${escHtml(it.author_name)}</span>`;
-    card.querySelector('[data-role="prompt"]').innerHTML = `<strong>Prompt:</strong> ${escHtml(it.prompt)}`;
+      `<span class="h-title"><span class="scene-badge">#${it.id}</span>${escHtml((it.media_type || "").toUpperCase())} · ${escHtml(it.aspect_ratio)}</span>` +
+      `<span class="hint">${icon("user", "ic-sm")} ${escHtml(it.author_name)}</span>`;
+    card.querySelector('[data-role="prompt"]').innerHTML = `${escHtml(it.prompt)}`;
     setSlotMedia(
       card.querySelector('[data-slot="media"]'),
       it.media_type === "image" ? "image" : "video",
       it.output_url || "",
-      `⏳ Trạng thái Google Flow: <strong>${escHtml(it.status)}</strong>`,
+      `Trạng thái Google Flow<br/><strong>${escHtml(it.status)}</strong>`,
     );
   });
 }

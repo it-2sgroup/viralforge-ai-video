@@ -1,9 +1,9 @@
 /**
- * FLOW ULTRA STUDIO v2.0 — Main Application Controller (ES Module, Zero-Build).
+ * FLOW STUDIO — Main Application Controller (ES Module, Zero-Build).
  * Connects UI events, modals, multi-account controls, and live parallel scene reconciliation.
  */
 
-import { apiCall, escAttr, escHtml, getAuthToken, setAuthToken, showToast } from "./api.js";
+import { apiCall, escAttr, escHtml, getAuthToken, icon, setAuthToken, showToast } from "./api.js";
 import { parseRenderingSceneOrders, reconcileQuickGallery, reconcileScenesGrid } from "./dom.js";
 
 const state = {
@@ -70,14 +70,19 @@ async function bootstrapApp() {
   state.currentUser = me.user;
   document.getElementById("currentUserName").textContent = state.currentUser.display_name;
   document.getElementById("currentUserRole").textContent = state.currentUser.role.toUpperCase();
+  const avatar = document.getElementById("userAvatar");
+  if (avatar) {
+    const parts = String(state.currentUser.display_name || state.currentUser.username || "?").trim().split(/\s+/);
+    avatar.textContent = ((parts[0] || "?")[0] + (parts.length > 1 ? parts[parts.length - 1][0] : "")).toUpperCase();
+  }
 
   const fb = document.getElementById("flowAccountBadge");
   if (me.flow_account && me.flow_account.cookie_count > 0) {
     fb.className = "pill-flow";
-    fb.textContent = `🟢 ${me.flow_account.label} (${me.flow_account.cookie_count} cookies)`;
+    fb.textContent = `${me.flow_account.label} · ${me.flow_account.cookie_count} cookies`;
   } else {
     fb.className = "pill-flow warn";
-    fb.textContent = "⚠️ Chưa nạp Cookie Flow";
+    fb.textContent = "Chưa nạp cookie Flow";
   }
 
   const gRes = await apiCall("/api/genres", "GET", null, { silentError: true });
@@ -151,7 +156,7 @@ function populateGenresSelect() {
   state.genresList.forEach((g) => {
     const opt = document.createElement("option");
     opt.value = g.id;
-    opt.textContent = g.name;
+    opt.textContent = String(g.name || g.id).replace(/^[^\p{L}\p{N}]+/u, ""); // drop decorative leading emoji
     sel.appendChild(opt);
   });
   onGenreChange();
@@ -164,7 +169,7 @@ function onGenreChange() {
     document.getElementById("npSceneCount").value = g.default_scenes;
     document.getElementById("npDuration").value = g.default_duration;
     document.getElementById("npRatio").value = g.default_ratio;
-    document.getElementById("genreDescNote").textContent = `💡 ${g.description}`;
+    document.getElementById("genreDescNote").textContent = g.description;
   }
 }
 
@@ -188,7 +193,7 @@ async function loadProjectsList(selectId = null) {
   } else {
     state.currentProject = null;
     document.getElementById("scenesContainer").innerHTML =
-      `<div class="empty-state">Chưa có dự án nào. Bấm <strong>➕ Tạo Dự Án Mới</strong> hoặc tạo từ AI Agent (<code>.\\vf new ...</code>).</div>`;
+      `<div class="empty-state">${icon("film")}Chưa có dự án nào. Bấm <strong>Dự án mới</strong> hoặc tạo từ AI Agent (<code>.\\vf new ...</code>).</div>`;
   }
 }
 
@@ -475,7 +480,7 @@ function syncRenderAccountDropdown() {
   const sel = document.getElementById("renderAccountSelect");
   if (!sel) return;
   const prev = sel.value;
-  sel.innerHTML = `<option value="">⚡ Tự động phân tải (${state.flowAccounts.length || 1} TK Flow)</option>`;
+  sel.innerHTML = `<option value="">Tự động phân tải (${state.flowAccounts.length || 1} TK Flow)</option>`;
   state.flowAccounts.forEach((a) => {
     const opt = document.createElement("option");
     opt.value = String(a.id);
@@ -501,14 +506,14 @@ async function loadFlowAccounts() {
       <td>#${a.id}</td>
       <td><strong>${escHtml(a.label)}</strong></td>
       <td>${escHtml(a.owner_name)}</td>
-      <td style="font-family:Consolas,monospace; font-size:12px;">${escHtml((a.project_url || "").slice(0, 54))}</td>
+      <td class="mono hint">${escHtml((a.project_url || "").slice(0, 54))}</td>
       <td><span class="pill-flow ${a.cookie_count > 0 ? "" : "warn"}">${a.cookie_count} cookies</span></td>
-      <td>${a.is_shared ? "🌐 Cả Team" : "🔒 Cá nhân"} · ${a.headless ? "Ngầm" : "Hiện Chrome"}</td>
-      <td style="display:flex; gap:6px; flex-wrap:wrap;">
-        <button type="button" class="btn-success btn-sm" data-action="login-flow-acc">🌐 Login Chrome</button>
-        <button type="button" class="btn-outline btn-sm" data-action="rotate-flow-acc">🔄 Xoay Cookie</button>
-        <button type="button" class="btn-outline btn-sm" data-action="edit-flow-acc">✏️ Sửa Cookie</button>
-      </td>
+      <td>${a.is_shared ? "Cả team" : "Cá nhân"} · ${a.headless ? "Chạy ngầm" : "Hiện Chrome"}</td>
+      <td><div class="cell-actions">
+        <button type="button" class="btn-primary btn-sm" data-action="login-flow-acc">${icon("globe", "ic-sm")}Login Chrome</button>
+        <button type="button" class="btn-secondary btn-sm" data-action="rotate-flow-acc">${icon("refresh", "ic-sm")}Xoay cookie</button>
+        <button type="button" class="btn-ghost btn-sm" data-action="edit-flow-acc">${icon("pencil", "ic-sm")}Sửa</button>
+      </div></td>
     `;
     tb.appendChild(tr);
   });
@@ -522,19 +527,19 @@ async function loadCookieRotationStatus() {
   if (r && r.ok && r.rotation) {
     const rot = r.rotation;
     const badge = rot.last_status === "alive"
-      ? "🟢 ĐANG SỐNG & TỰ XOAY VÒNG"
+      ? "Đang sống & tự xoay vòng"
       : rot.last_status === "expired"
-        ? "🟠 CẦN ĐĂNG NHẬP LẠI 1 LẦN"
-        : "🔵 ĐANG CHỜ CHU KỲ";
+        ? "Cần đăng nhập lại 1 lần"
+        : "Đang chờ chu kỳ";
     banner.innerHTML =
-      `🛡️ <strong>Persistent Chrome Profile + Auto Keep-Alive (${Math.round((rot.interval_sec || 1500) / 60)} phút/lần):</strong> ` +
-      `<span>${badge}</span> · ${escHtml(rot.last_message || "")}`;
+      `${icon("shield", "ic-lg")}<span><strong>Hồ sơ Chrome cố định · keep-alive ${Math.round((rot.interval_sec || 1500) / 60)} phút/lần:</strong> ` +
+      `${badge}${rot.last_message ? " · " + escHtml(rot.last_message) : ""}</span>`;
   }
 }
 
 async function triggerRotateFlowCookieNow(accountId = null) {
   const banner = document.getElementById("cookieRotationBanner");
-  if (banner) banner.innerHTML = "⏳ Đang mở Hồ Sơ Chrome Cố Định ngầm để xoay vòng `__Secure-1PSIDTS` và làm mới Cookie...";
+  if (banner) banner.innerHTML = `${icon("refresh", "ic-lg")}<span>Đang mở hồ sơ Chrome cố định để xoay vòng <code>__Secure-1PSIDTS</code> và làm mới cookie...</span>`;
   const qs = accountId ? `?account_id=${encodeURIComponent(accountId)}` : "";
   const r = await apiCall(`/api/flow-accounts/rotate-now${qs}`, "POST", {});
   if (r.ok) {
@@ -612,9 +617,9 @@ async function loadUsersList() {
       <td>#${u.id}</td>
       <td><code>${escHtml(u.username)}</code></td>
       <td><strong>${escHtml(u.display_name)}</strong></td>
-      <td><span class="scene-badge">${escHtml((u.role || "").toUpperCase())}</span></td>
+      <td><span class="role-chip ${u.role === "admin" ? "admin" : ""}">${escHtml((u.role || "").toUpperCase())}</span></td>
       <td>${u.project_count} dự án</td>
-      <td>${canDelete ? `<button type="button" class="btn-danger btn-sm" data-action="delete-user" data-user-id="${escAttr(u.id)}" data-username="${escAttr(u.username)}">🗑️ Xóa</button>` : ""}</td>
+      <td>${canDelete ? `<button type="button" class="btn-danger btn-sm" data-action="delete-user" data-user-id="${escAttr(u.id)}" data-username="${escAttr(u.username)}">${icon("trash", "ic-sm")}Xóa</button>` : ""}</td>
     `;
     tb.appendChild(tr);
   });

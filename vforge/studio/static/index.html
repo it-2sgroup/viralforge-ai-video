@@ -1,57 +1,112 @@
 <!DOCTYPE html>
-<html lang="vi">
+<html lang="vi" data-theme="dark">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>FLOW ULTRA STUDIO v2.0 — Hệ Thống Tạo Video AI Đa Người Dùng</title>
+  <title>Flow Studio — Xưởng Video AI</title>
+  <script src="/static/js/theme.js"></script>
   <link rel="stylesheet" href="/static/styles.css" />
 </head>
 <body>
 
-  <!-- Top Navigation Bar -->
+  <!-- Icon sprite (Lucide-style, stroke icons) -->
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+    <defs>
+      <symbol id="i-film" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M7 3v18M3 7.5h4M3 12h18M3 16.5h4M17 3v18M17 7.5h4M17 16.5h4"/></symbol>
+      <symbol id="i-zap" viewBox="0 0 24 24"><path d="M13 2 3 14h9l-1 8 10-12h-9z"/></symbol>
+      <symbol id="i-key" viewBox="0 0 24 24"><circle cx="7.5" cy="15.5" r="4.5"/><path d="m10.7 12.3 9.8-9.8M16 7l3 3M14 9l2 2"/></symbol>
+      <symbol id="i-users" viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></symbol>
+      <symbol id="i-plus" viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></symbol>
+      <symbol id="i-trash" viewBox="0 0 24 24"><path d="M3 6h18M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M10 11v6M14 11v6"/></symbol>
+      <symbol id="i-image" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.1-3.1a2 2 0 0 0-2.8 0L6 21"/></symbol>
+      <symbol id="i-video" viewBox="0 0 24 24"><path d="m16 13 5.2 3.5a.5.5 0 0 0 .8-.4V7.9a.5.5 0 0 0-.8-.4L16 10.5"/><rect x="2" y="6" width="14" height="12" rx="2"/></symbol>
+      <symbol id="i-mic" viewBox="0 0 24 24"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2M12 19v3"/></symbol>
+      <symbol id="i-layers" viewBox="0 0 24 24"><path d="m12 2 10 5-10 5L2 7z"/><path d="m2 12 10 5 10-5M2 17l10 5 10-5"/></symbol>
+      <symbol id="i-arrow-up" viewBox="0 0 24 24"><path d="m5 12 7-7 7 7M12 19V5"/></symbol>
+      <symbol id="i-arrow-down" viewBox="0 0 24 24"><path d="M12 5v14m7-7-7 7-7-7"/></symbol>
+      <symbol id="i-copy" viewBox="0 0 24 24"><rect width="14" height="14" x="8" y="8" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></symbol>
+      <symbol id="i-save" viewBox="0 0 24 24"><path d="M15.2 3a2 2 0 0 1 1.4.6l3.8 3.8a2 2 0 0 1 .6 1.4V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z"/><path d="M17 21v-7a1 1 0 0 0-1-1H8a1 1 0 0 0-1 1v7M7 3v4a1 1 0 0 0 1 1h7"/></symbol>
+      <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8M21 3v5h-5M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16M8 16H3v5"/></symbol>
+      <symbol id="i-upload" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M17 8l-5-5-5 5M12 3v12"/></symbol>
+      <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20M2 12h20"/></symbol>
+      <symbol id="i-lock" viewBox="0 0 24 24"><rect width="18" height="11" x="3" y="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></symbol>
+      <symbol id="i-user" viewBox="0 0 24 24"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></symbol>
+      <symbol id="i-logout" viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></symbol>
+      <symbol id="i-swap" viewBox="0 0 24 24"><path d="m16 3 4 4-4 4M20 7H4M8 21l-4-4 4-4M4 17h16"/></symbol>
+      <symbol id="i-palette" viewBox="0 0 24 24"><circle cx="13.5" cy="6.5" r=".6"/><circle cx="17.5" cy="10.5" r=".6"/><circle cx="8.5" cy="7.5" r=".6"/><circle cx="6.5" cy="12.5" r=".6"/><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.9 0 1.6-.7 1.6-1.7 0-.4-.2-.8-.4-1.1-.3-.3-.4-.7-.4-1.1a1.6 1.6 0 0 1 1.7-1.7H16c3 0 5.5-2.5 5.5-5.5C21.5 6 17.5 2 12 2z"/></symbol>
+      <symbol id="i-play" viewBox="0 0 24 24"><path d="M6 3l14 9-14 9z"/></symbol>
+      <symbol id="i-check" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/></symbol>
+      <symbol id="i-pencil" viewBox="0 0 24 24"><path d="M21.2 6.8a1 1 0 0 0-4-4L3.8 16.2a2 2 0 0 0-.5.8L2 21.4a.5.5 0 0 0 .6.6l4.4-1.3a2 2 0 0 0 .8-.5z"/></symbol>
+      <symbol id="i-shield" viewBox="0 0 24 24"><path d="M20 13c0 5-3.5 7.5-7.7 9a1 1 0 0 1-.6 0C7.5 20.500 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.500-1.200 6.200-2.700a1.200 1.200 0 0 1 1.500 0C14.500 3.800 17 5 19 5a1 1 0 0 1 1 1z"/></symbol>
+      <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.700 17.700l1.400 1.400M2 12h2M20 12h2M6.300 17.700l-1.400 1.400M19.100 4.900l-1.400 1.400"/></symbol>
+      <symbol id="i-moon" viewBox="0 0 24 24"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9z"/></symbol>
+      <symbol id="i-paperclip" viewBox="0 0 24 24"><path d="m21.400 11-9.200 9.200a6 6 0 0 1-8.500-8.500l8.600-8.600A4 4 0 1 1 18 8.800l-8.600 8.600a2 2 0 0 1-2.800-2.800l8.500-8.500"/></symbol>
+      <symbol id="i-scan" viewBox="0 0 24 24"><path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2"/><circle cx="12" cy="12" r="3"/></symbol>
+      <symbol id="i-terminal" viewBox="0 0 24 24"><path d="m4 17 6-6-6-6M12 19h8"/></symbol>
+      <symbol id="i-gauge" viewBox="0 0 24 24"><path d="m12 14 4-4"/><path d="M3.300 19a10 10 0 1 1 17.400 0"/></symbol>
+      <symbol id="i-rocket" viewBox="0 0 24 24"><path d="M4.500 16.500c-1.500 1.300-2 5-2 5s3.700-.5 5-2c.7-.8.700-2.100-.1-2.900a2.200 2.200 0 0 0-2.900-.1zM12 15l-3-3a22 22 0 0 1 2-3.950A12.900 12.900 0 0 1 22 2c0 2.700-.8 7.500-6 11a22.400 22.400 0 0 1-4 2z"/><path d="M9 12H4s.55-3 2-4c1.600-1.100 5 0 5 0M12 15v5s3-.55 4-2c1.100-1.600 0-5 0-5"/></symbol>
+      <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/></symbol>
+      <symbol id="i-box" viewBox="0 0 24 24"><path d="M21 8a2 2 0 0 0-1-1.700l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.700l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><path d="m3.300 7 8.700 5 8.700-5M12 22V12"/></symbol>
+      <symbol id="i-bolt" viewBox="0 0 24 24"><path d="M13 2 3 14h9l-1 8 10-12h-9z"/></symbol>
+    </defs>
+  </svg>
+
+  <!-- App header -->
   <nav class="navbar">
     <div class="brand">
-      <span class="brand-logo">FLOW ULTRA STUDIO v2.0</span>
-      <div class="brand-title">Hệ Thống Tạo Video AI Song Song &amp; Đa Tài Khoản</div>
+      <span class="brand-mark"><svg class="ic"><use href="#i-film"/></svg></span>
+      <div class="brand-text">
+        <span class="brand-logo">Flow<em>Studio</em></span>
+        <span class="brand-title">Xưởng video AI đa tài khoản</span>
+      </div>
     </div>
 
-    <div class="nav-tabs">
-      <button type="button" class="nav-tab active" data-view="studioView">🎬 1. Bàn Dựng Dự Án</button>
-      <button type="button" class="nav-tab" data-view="quickView">⚡ 2. Tạo Nhanh (Playground)</button>
-      <button type="button" class="nav-tab" data-view="flowAccountsView">🔑 3. Tài Khoản Google Flow</button>
-      <button type="button" class="nav-tab" data-view="usersView">👥 4. Quản Lý Team</button>
+    <div class="nav-tabs" role="tablist">
+      <button type="button" class="nav-tab active" data-view="studioView" role="tab"><svg class="ic"><use href="#i-film"/></svg>Bàn dựng</button>
+      <button type="button" class="nav-tab" data-view="quickView" role="tab"><svg class="ic"><use href="#i-zap"/></svg>Tạo nhanh</button>
+      <button type="button" class="nav-tab" data-view="flowAccountsView" role="tab"><svg class="ic"><use href="#i-key"/></svg>Tài khoản Flow</button>
+      <button type="button" class="nav-tab" data-view="usersView" role="tab"><svg class="ic"><use href="#i-users"/></svg>Team</button>
     </div>
 
     <div class="user-bar">
-      <span id="flowAccountBadge" class="pill-flow">🟢 Flow ULTRA</span>
+      <span id="flowAccountBadge" class="pill-flow">Flow ULTRA</span>
+      <button type="button" class="btn-ghost icon-btn theme-toggle" data-theme-toggle title="Đổi giao diện sáng / tối" aria-label="Đổi giao diện sáng / tối">
+        <svg class="ic ic-sun"><use href="#i-sun"/></svg><svg class="ic ic-moon"><use href="#i-moon"/></svg>
+      </button>
       <div class="pill-user">
-        <span>👤 <strong id="currentUserName">Chưa đăng nhập</strong> (<span id="currentUserRole">-</span>)</span>
-        <button type="button" class="btn-outline btn-sm" data-ui="openChangePasswordModal" title="Đổi mật khẩu">🔒 Mật khẩu</button>
-        <button type="button" class="btn-outline btn-sm" data-ui="openLoginModal">Đổi User</button>
-        <button type="button" class="btn-danger btn-sm" data-ui="logoutSession" title="Đăng xuất">Thoát</button>
+        <span class="avatar" id="userAvatar">?</span>
+        <div class="user-id">
+          <strong id="currentUserName">Chưa đăng nhập</strong>
+          <span id="currentUserRole">-</span>
+        </div>
+        <div class="user-actions">
+          <button type="button" class="btn-ghost icon-btn btn-sm" data-ui="openChangePasswordModal" title="Đổi mật khẩu" aria-label="Đổi mật khẩu"><svg class="ic"><use href="#i-lock"/></svg></button>
+          <button type="button" class="btn-ghost icon-btn btn-sm" data-ui="openLoginModal" title="Đổi người dùng" aria-label="Đổi người dùng"><svg class="ic"><use href="#i-swap"/></svg></button>
+          <button type="button" class="btn-ghost icon-btn btn-sm" data-ui="logoutSession" title="Đăng xuất" aria-label="Đăng xuất"><svg class="ic"><use href="#i-logout"/></svg></button>
+        </div>
       </div>
     </div>
   </nav>
 
-  <!-- VIEW 1: DYNAMIC MULTI-GENRE VIDEO STUDIO -->
+  <!-- VIEW 1: STUDIO -->
   <section id="studioView" class="view-section active">
     <div class="project-toolbar">
-      <div style="flex:1; min-width:300px;">
+      <div class="toolbar-main">
         <div class="toolbar-row">
           <select id="projectScopeSelect" title="Phạm vi hiển thị dự án">
-            <option value="all">🌐 Tất cả dự án</option>
-            <option value="mine">👤 Dự án của tôi</option>
+            <option value="all">Tất cả dự án</option>
+            <option value="mine">Dự án của tôi</option>
           </select>
-          <select id="projectSelect" style="min-width:340px; font-weight:600;"></select>
-          <button type="button" class="btn-success" data-ui="openNewProjectModal">➕ Tạo Dự Án Mới</button>
-          <button type="button" class="btn-danger btn-sm" data-ui="deleteCurrentProject">🗑️ Xóa</button>
+          <select id="projectSelect" class="select-project"></select>
+          <button type="button" class="btn-primary" data-ui="openNewProjectModal"><svg class="ic"><use href="#i-plus"/></svg>Dự án mới</button>
+          <button type="button" class="btn-danger icon-btn" data-ui="deleteCurrentProject" title="Xóa dự án" aria-label="Xóa dự án"><svg class="ic"><use href="#i-trash"/></svg></button>
         </div>
         <div class="proj-meta">
-          <span>Thể loại: <strong id="metaGenre">-</strong></span>
-          <span>Khung hình: <strong id="metaRatio">-</strong></span>
-          <span>Tiến độ: <strong id="metaSceneCount">-</strong></span>
-          <span>Thời lượng: <strong id="metaDuration">-</strong></span>
-          <span>Người tạo: <strong id="metaAuthor">-</strong></span>
+          <span class="meta-chip">Thể loại <strong id="metaGenre">-</strong></span>
+          <span class="meta-chip">Khung hình <strong id="metaRatio">-</strong></span>
+          <span class="meta-chip is-progress">Tiến độ <strong id="metaSceneCount">-</strong></span>
+          <span class="meta-chip">Thời lượng <strong id="metaDuration">-</strong></span>
+          <span class="meta-chip">Người tạo <strong id="metaAuthor">-</strong></span>
         </div>
       </div>
 
@@ -62,155 +117,170 @@
           <button type="button" class="filter-pill" data-filter="rendering">Đang tạo</button>
           <button type="button" class="filter-pill" data-filter="done">Đã xong</button>
         </div>
-        <button type="button" class="btn-primary" data-ui="openAddSceneModal">➕ Thêm Cảnh</button>
-        <button type="button" class="btn-outline" data-ui="openStyleBibleModal">🎨 Hồ Sơ Đồng Nhất</button>
+        <button type="button" class="btn-secondary" data-ui="openStyleBibleModal"><svg class="ic"><use href="#i-palette"/></svg>Hồ sơ đồng nhất</button>
+        <button type="button" class="btn-secondary" data-ui="openAddSceneModal"><svg class="ic"><use href="#i-plus"/></svg>Thêm cảnh</button>
       </div>
     </div>
 
     <div class="studio-layout">
-      <!-- Left Sidebar -->
+      <!-- Sidebar -->
       <aside class="sidebar">
         <div class="card">
-          <h3>⚡ Tự Động Hóa Song Song (Fire-and-Collect)</h3>
+          <h3>
+            <span class="h-title"><span class="h-ico accent"><svg class="ic"><use href="#i-bolt"/></svg></span>Điều khiển render</span>
+          </h3>
           <div class="stack-sm">
-            <div class="field-col" style="margin-bottom:4px;">
-              <label for="renderAccountSelect">Tài khoản Google Flow thực thi:</label>
+            <div class="field-col">
+              <label for="renderAccountSelect">Tài khoản Google Flow</label>
               <select id="renderAccountSelect">
-                <option value="">⚡ Tự động phân tải (Đa TK Flow)</option>
+                <option value="">Tự động phân tải (đa tài khoản)</option>
               </select>
             </div>
-            <button type="button" class="btn-warning btn-block" data-ui="genAllImages">
-              🍌 1. Tạo Ảnh Tất Cả Cảnh (Nano Banana)
+
+            <button type="button" class="btn-secondary btn-block step-btn" data-ui="genAllImages">
+              <span class="step-num">1</span>Tạo ảnh tất cả cảnh<svg class="ic btn-trail"><use href="#i-image"/></svg>
             </button>
-            <button type="button" class="btn-primary btn-block" data-ui="genAllVideos">
-              🎬 2. Tạo Video Song Song Tất Cả Cảnh (Veo)
+            <button type="button" class="btn-secondary btn-block step-btn" data-ui="genAllVideos">
+              <span class="step-num">2</span>Tạo video song song<svg class="ic btn-trail"><use href="#i-video"/></svg>
             </button>
-            <button type="button" class="btn-success btn-block" data-ui="genAllBoth">
-              🚀 Chạy Khép Kín: Tạo Ảnh + Video Tất Cả Cảnh
+            <button type="button" class="btn-secondary btn-block step-btn" data-ui="genVoice">
+              <span class="step-num">3</span>Giọng đọc ElevenLabs v3<svg class="ic btn-trail"><use href="#i-mic"/></svg>
             </button>
-            <button type="button" class="btn-voice btn-block" data-ui="genVoice">
-              🎙️ 3. Tạo Giọng Đọc Biểu Cảm ElevenLabs v3 &amp; Ghép
+            <button type="button" class="btn-primary btn-block step-btn" data-ui="genAllBoth">
+              <svg class="ic"><use href="#i-rocket"/></svg>Chạy khép kín: ảnh + video
             </button>
-            <button type="button" class="btn-outline btn-block" data-ui="assembleMaster">
-              🎞️ Ghép &amp; Tăng Tốc Video Master
+            <button type="button" class="btn-accent btn-block step-btn" data-ui="assembleMaster">
+              <svg class="ic"><use href="#i-layers"/></svg>Ghép &amp; tăng tốc video master
             </button>
           </div>
 
+          <hr class="divider" />
+
           <div class="sidebar-option-row">
-            <label for="speedMultiplierInput">⚡ Tốc độ hậu kỳ:</label>
-            <select id="speedMultiplierInput" style="padding:4px 8px; font-weight:700; color:var(--accent);">
-              <option value="1.0">1.0x (Gốc)</option>
-              <option value="1.25">1.25x (Nhanh vừa)</option>
-              <option value="1.5">1.50x (Chuẩn TikTok)</option>
-              <option value="1.55" selected>1.55x (Khuyên dùng)</option>
-              <option value="1.6">1.60x (Nhịp nhanh)</option>
-              <option value="1.8">1.80x (Siêu tốc)</option>
+            <label for="speedMultiplierInput"><svg class="ic ic-sm"><use href="#i-gauge"/></svg>Tốc độ hậu kỳ</label>
+            <select id="speedMultiplierInput">
+              <option value="1.0">1.00x · Gốc</option>
+              <option value="1.25">1.25x · Vừa</option>
+              <option value="1.5">1.50x · Chuẩn TikTok</option>
+              <option value="1.55" selected>1.55x · Khuyên dùng</option>
+              <option value="1.6">1.60x · Nhanh</option>
+              <option value="1.8">1.80x · Siêu tốc</option>
             </select>
           </div>
 
-          <label style="display:flex; align-items:center; gap:7px; font-size:12px; color:var(--muted); margin-top:8px; cursor:pointer;">
+          <label class="check-row">
             <input type="checkbox" id="useFirstFrameToggle" checked />
-            Gửi kèm Ảnh Sản Phẩm / First-Frame cùng Prompt
+            <span>Gửi kèm ảnh sản phẩm / first-frame cùng prompt</span>
           </label>
         </div>
 
         <div class="card">
           <h3>
-            <span>📟 Nhật Ký Điều Khiển Flow Live</span>
+            <span class="h-title"><span class="h-ico"><svg class="ic"><use href="#i-terminal"/></svg></span>Nhật ký Flow live</span>
             <span id="jobBadge" class="job-badge">IDLE</span>
           </h3>
           <div class="progress-wrap"><div id="jobProgress" class="progress-fill"></div></div>
           <div id="consoleLogs" class="console-box">
-            <div>[Hệ thống] Sẵn sàng tạo hình ảnh &amp; video song song theo kịch bản động.</div>
+            <div>Sẵn sàng tạo ảnh &amp; video song song theo kịch bản.</div>
           </div>
         </div>
 
         <div class="card">
-          <h3>📺 Video Tổng Hợp Đã Ghép (Master Preview)</h3>
+          <h3><span class="h-title"><span class="h-ico"><svg class="ic"><use href="#i-film"/></svg></span>Video master</span></h3>
           <div class="media-preview" style="height:305px;">
             <video id="masterVideoPlayer" controls loop style="display:none;"></video>
             <div id="masterVideoEmpty" class="media-empty">
-              Chưa có bản ghép. Khi có từ 1 clip trở lên, bấm "Ghép &amp; Tăng Tốc Video Master" để xem.
+              <svg class="ic"><use href="#i-video"/></svg>
+              Chưa có bản ghép. Khi có từ 1 clip, bấm “Ghép &amp; tăng tốc video master”.
             </div>
           </div>
         </div>
 
         <div class="card">
           <h3>
-            <span>📦 Ảnh Mẫu Tham Chiếu (Sản Phẩm)</span>
-            <label class="btn-outline btn-sm" style="cursor:pointer;">
-              📤 Tải Ảnh Lên
-              <input type="file" id="assetUploadInput" accept="image/*" style="display:none;" />
+            <span class="h-title"><span class="h-ico"><svg class="ic"><use href="#i-box"/></svg></span>Ảnh mẫu tham chiếu</span>
+            <label class="btn-secondary btn-sm upload-btn">
+              <svg class="ic"><use href="#i-upload"/></svg>Tải lên
+              <input type="file" id="assetUploadInput" accept="image/*" />
             </label>
           </h3>
           <div id="projectAssetsBox" class="assets-grid"></div>
         </div>
       </aside>
 
-      <!-- Dynamic Keyed Scenes Grid -->
+      <!-- Scenes -->
       <main>
         <div id="scenesContainer" class="scenes-grid"></div>
       </main>
     </div>
   </section>
 
-  <!-- VIEW 2: QUICK SINGLE-PROMPT PLAYGROUND -->
+  <!-- VIEW 2: QUICK PLAYGROUND -->
   <section id="quickView" class="view-section">
+    <div class="view-head">
+      <div>
+        <h2>Tạo nhanh</h2>
+        <p>Một ảnh hoặc một video đơn lẻ — không cần lập kịch bản nhiều cảnh.</p>
+      </div>
+    </div>
     <div class="card" style="margin-bottom:18px;">
-      <h3>⚡ Phòng Tạo Nhanh 1 Ảnh / 1 Video Đơn Lẻ (Không Cần Lập Kịch Bản Nhiều Cảnh)</h3>
       <div class="quick-form-grid">
         <div class="field-col">
-          <label for="quickMediaType">Loại Media:</label>
+          <label for="quickMediaType">Loại media</label>
           <select id="quickMediaType">
-            <option value="image">🍌 Hình Ảnh (Nano Banana)</option>
-            <option value="video">🎬 Video AI (Google Flow Veo)</option>
+            <option value="image">Hình ảnh · Nano Banana</option>
+            <option value="video">Video AI · Google Flow Veo</option>
           </select>
         </div>
         <div class="field-col">
-          <label for="quickAspectRatio">Tỉ lệ khung hình:</label>
+          <label for="quickAspectRatio">Tỉ lệ khung hình</label>
           <select id="quickAspectRatio">
-            <option value="9:16">9:16 (Dọc - TikTok/Reels)</option>
-            <option value="16:9">16:9 (Ngang - YouTube/TVC)</option>
-            <option value="1:1">1:1 (Vuông)</option>
+            <option value="9:16">9:16 · Dọc (TikTok/Reels)</option>
+            <option value="16:9">16:9 · Ngang (YouTube)</option>
+            <option value="1:1">1:1 · Vuông</option>
           </select>
         </div>
         <div class="field-col">
-          <label for="quickPromptInput">Nhập câu lệnh Prompt (Tiếng Anh hoặc Tiếng Việt):</label>
+          <label for="quickPromptInput">Prompt (Anh hoặc Việt)</label>
           <input type="text" id="quickPromptInput" placeholder="VD: Cinematic macro shot of pouring hot espresso over ice cubes in morning sunlight..." />
         </div>
-        <button type="button" class="btn-success" data-ui="submitQuickCreation">🚀 Bấm Tạo Ngay Trên Flow</button>
+        <button type="button" class="btn-primary" data-ui="submitQuickCreation"><svg class="ic"><use href="#i-rocket"/></svg>Tạo ngay</button>
       </div>
     </div>
 
     <div id="quickGalleryGrid" class="scenes-grid"></div>
   </section>
 
-  <!-- VIEW 3: GOOGLE FLOW ACCOUNTS POOL -->
+  <!-- VIEW 3: GOOGLE FLOW ACCOUNTS -->
   <section id="flowAccountsView" class="view-section">
+    <div class="view-head">
+      <div>
+        <h2>Tài khoản Google Flow</h2>
+        <p>Pool tài khoản ULTRA với hồ sơ Chrome cố định và xoay vòng cookie tự động.</p>
+      </div>
+      <div class="toolbar-row">
+        <button type="button" class="btn-secondary" data-ui="interactiveFlowLogin"><svg class="ic"><use href="#i-globe"/></svg>Mở Chrome (TK mặc định)</button>
+        <button type="button" class="btn-secondary" data-ui="rotateFlowCookieNow"><svg class="ic"><use href="#i-refresh"/></svg>Xoay cookie ngay</button>
+        <button type="button" class="btn-danger" data-ui="cleanupFlowCloud"><svg class="ic"><use href="#i-trash"/></svg>Sao lưu &amp; dọn Cloud</button>
+        <button type="button" class="btn-primary" data-ui="openFlowAccountModal"><svg class="ic"><use href="#i-plus"/></svg>Thêm tài khoản</button>
+      </div>
+    </div>
     <div class="card">
-      <h3>
-        <span>🔑 Quản Lý Pool Tài Khoản Google Flow ULTRA &amp; Xoay Vòng Cookie Tự Động</span>
-        <div class="toolbar-row">
-          <button type="button" class="btn-success" data-ui="interactiveFlowLogin">🌐 Mở Chrome Hồ Sơ Cố Định (TK Mặc Định)</button>
-          <button type="button" class="btn-outline" data-ui="rotateFlowCookieNow">🔄 Xoay Cookie Ngay</button>
-          <button type="button" class="btn-danger" data-ui="cleanupFlowCloud">🗑️ Sao Lưu &amp; Dọn Sạch Cloud Flow</button>
-          <button type="button" class="btn-primary" data-ui="openFlowAccountModal">➕ Thêm Tài Khoản Flow Mới</button>
-        </div>
-      </h3>
       <div id="cookieRotationBanner" class="rotation-banner">
-        🛡️ <strong>Hệ thống Xoay Vòng Cookie Kép (Persistent Chrome Profile + Auto Keep-Alive 25 phút/lần):</strong> Đang kiểm tra trạng thái xoay vòng...
+        <svg class="ic ic-lg"><use href="#i-shield"/></svg>
+        <span>Đang kiểm tra trạng thái xoay vòng cookie...</span>
       </div>
       <div class="table-wrap">
         <table class="data-table">
           <thead>
             <tr>
               <th>ID</th>
-              <th>Tên Gợi Nhớ</th>
-              <th>Người Sở Hữu</th>
-              <th>Link Project Google Flow</th>
+              <th>Tên gợi nhớ</th>
+              <th>Người sở hữu</th>
+              <th>Link project Flow</th>
               <th>Cookie</th>
-              <th>Chế Độ</th>
-              <th>Thao Tác</th>
+              <th>Chế độ</th>
+              <th>Thao tác</th>
             </tr>
           </thead>
           <tbody id="flowAccountsTableBody"></tbody>
@@ -219,23 +289,26 @@
     </div>
   </section>
 
-  <!-- VIEW 4: MULTI-USER MANAGEMENT -->
+  <!-- VIEW 4: TEAM -->
   <section id="usersView" class="view-section">
+    <div class="view-head">
+      <div>
+        <h2>Quản lý team</h2>
+        <p>Thành viên, phân quyền và số dự án đã tạo.</p>
+      </div>
+      <button type="button" class="btn-primary" data-ui="openAddUserModal"><svg class="ic"><use href="#i-plus"/></svg>Tạo thành viên</button>
+    </div>
     <div class="card">
-      <h3>
-        <span>👥 Quản Lý Người Dùng &amp; Thành Viên Team</span>
-        <button type="button" class="btn-success" data-ui="openAddUserModal">➕ Tạo Tài Khoản Thành Viên</button>
-      </h3>
       <div class="table-wrap">
         <table class="data-table">
           <thead>
             <tr>
               <th>ID</th>
               <th>Username</th>
-              <th>Tên Hiển Thị</th>
-              <th>Vai Trò (Role)</th>
-              <th>Dự Án Đã Tạo</th>
-              <th>Thao Tác</th>
+              <th>Tên hiển thị</th>
+              <th>Vai trò</th>
+              <th>Dự án đã tạo</th>
+              <th>Thao tác</th>
             </tr>
           </thead>
           <tbody id="usersTableBody"></tbody>
@@ -244,107 +317,119 @@
     </div>
   </section>
 
-  <!-- MODAL 1: CREATE NEW DYNAMIC PROJECT -->
+  <!-- MODAL 1: NEW PROJECT -->
   <div id="newProjectModal" class="modal-backdrop">
     <div class="modal">
-      <h3>✨ Tạo Dự Án Video Mới (Đa Thể Loại &amp; Co Giãn Số Cảnh Tự Do)</h3>
-      <div class="field-col">
-        <label for="npTitle">1. Tên dự án:</label>
-        <input type="text" id="npTitle" placeholder="VD: TVC Máy Pha Cà Phê Mini / Phim Ngắn / Review Sản Phẩm..." />
+      <div class="modal-head">
+        <span class="h-ico"><svg class="ic"><use href="#i-film"/></svg></span>
+        <div>
+          <h3>Tạo dự án video mới</h3>
+          <div class="modal-sub">Đa thể loại, số cảnh co giãn tự do.</div>
+        </div>
       </div>
-      <div style="display:grid; grid-template-columns: 1fr 150px; gap:12px;">
+      <div class="field-col">
+        <label for="npTitle">Tên dự án</label>
+        <input type="text" id="npTitle" placeholder="VD: TVC máy pha cà phê mini / Phim ngắn / Review sản phẩm..." />
+      </div>
+      <div class="grid-ratio">
         <div class="field-col">
-          <label for="npGenre">2. Chọn Thể Loại / Định Dạng Video:</label>
+          <label for="npGenre">Thể loại / định dạng</label>
           <select id="npGenre"></select>
         </div>
         <div class="field-col">
-          <label for="npRatio">3. Khung hình:</label>
+          <label for="npRatio">Khung hình</label>
           <select id="npRatio">
-            <option value="9:16">9:16 (Dọc - Reels/TikTok)</option>
-            <option value="16:9">16:9 (Ngang - YouTube/Phim)</option>
-            <option value="1:1">1:1 (Vuông)</option>
+            <option value="9:16">9:16 · Dọc</option>
+            <option value="16:9">16:9 · Ngang</option>
+            <option value="1:1">1:1 · Vuông</option>
             <option value="4:3">4:3</option>
             <option value="3:4">3:4</option>
           </select>
         </div>
       </div>
-      <div id="genreDescNote" style="font-size:12px; color:var(--accent); background:rgba(56,189,248,0.08); padding:8px 12px; border-radius:8px;"></div>
+      <div id="genreDescNote" class="note-box"></div>
 
-      <div style="display:grid; grid-template-columns: 1fr 150px 150px; gap:12px;">
+      <div class="grid-topic">
         <div class="field-col">
-          <label for="npTopic">4. Chủ đề / Nhân vật / Sản phẩm chính:</label>
-          <input type="text" id="npTopic" placeholder="VD: Bình giữ nhiệt inox 304 / Máy xay sinh tố cầm tay..." />
+          <label for="npTopic">Chủ đề / nhân vật / sản phẩm chính</label>
+          <input type="text" id="npTopic" placeholder="VD: Bình giữ nhiệt inox 304..." />
         </div>
         <div class="field-col">
-          <label for="npSceneCount">5. Số cảnh:</label>
+          <label for="npSceneCount">Số cảnh</label>
           <input type="number" id="npSceneCount" min="1" max="30" value="5" />
         </div>
         <div class="field-col">
-          <label for="npDuration">6. Thời lượng (giây):</label>
+          <label for="npDuration">Thời lượng (giây)</label>
           <input type="number" id="npDuration" min="3" max="180" value="20" />
         </div>
       </div>
 
       <div class="field-col">
-        <label for="npCustomScript">7. [Tuỳ chọn A] Nhập kịch bản tự do từng dòng (mỗi dòng tự tạo 1 cảnh):</label>
+        <label for="npCustomScript">Kịch bản tự do <span class="hint">(tuỳ chọn · mỗi dòng 1 cảnh)</span></label>
         <textarea id="npCustomScript" style="height:95px;" placeholder="Cảnh 1: Toàn cảnh bàn làm việc buổi sáng nắng ấm&#10;Cảnh 2: Cận cảnh mở nắp sản phẩm&#10;Cảnh 3: Trải nghiệm thực tế..."></textarea>
       </div>
 
       <div class="field-col">
-        <label for="npViralUrl">8. [Tuỳ chọn B] Dán Link Video Viral (TikTok / Reels / Shorts) để tự tách Keyframes:</label>
+        <label for="npViralUrl">Link video viral mẫu <span class="hint">(tuỳ chọn · TikTok / Reels / Shorts)</span></label>
         <input type="text" id="npViralUrl" placeholder="https://www.tiktok.com/... hoặc https://www.facebook.com/share/r/..." />
       </div>
 
       <div class="modal-actions">
-        <button type="button" class="btn-outline" data-close-modal="newProjectModal">Hủy</button>
-        <button type="button" class="btn-success" data-ui="submitNewProject">🚀 Khởi Tạo Dự Án</button>
+        <button type="button" class="btn-ghost" data-close-modal="newProjectModal">Hủy</button>
+        <button type="button" class="btn-primary" data-ui="submitNewProject"><svg class="ic"><use href="#i-rocket"/></svg>Khởi tạo dự án</button>
       </div>
     </div>
   </div>
 
-  <!-- MODAL 2: ADD SINGLE SCENE -->
+  <!-- MODAL 2: ADD SCENE -->
   <div id="addSceneModal" class="modal-backdrop">
     <div class="modal">
-      <h3>➕ Thêm Cảnh Mới Vào Dự Án</h3>
+      <div class="modal-head">
+        <span class="h-ico"><svg class="ic"><use href="#i-plus"/></svg></span>
+        <div>
+          <h3>Thêm cảnh mới</h3>
+          <div class="modal-sub">Cảnh sẽ được thêm vào cuối timeline.</div>
+        </div>
+      </div>
       <div class="field-row">
         <div class="field-col">
-          <label for="asPhase">Nhãn phân đoạn (Phase):</label>
+          <label for="asPhase">Nhãn phân đoạn</label>
           <input type="text" id="asPhase" value="SCENE" />
         </div>
         <div class="field-col">
-          <label for="asDuration">Độ dài (s):</label>
+          <label for="asDuration">Độ dài (s)</label>
           <input type="number" id="asDuration" step="0.5" value="3.0" />
         </div>
         <div class="field-col">
-          <label for="asCamera">Chuyển động Camera:</label>
+          <label for="asCamera">Chuyển động camera</label>
           <input type="text" id="asCamera" value="push 1.00>1.12" />
         </div>
       </div>
       <div class="field-row-2">
         <div class="field-col">
-          <label for="asDesc">Mô tả cảnh quay (Tiếng Việt):</label>
+          <label for="asDesc">Mô tả cảnh quay (Tiếng Việt)</label>
           <input type="text" id="asDesc" placeholder="VD: Cận cảnh mở hộp sản phẩm dưới nắng sớm..." />
         </div>
         <div class="field-col">
-          <label for="asOst">Chữ nổi màn hình (On-Screen Text):</label>
+          <label for="asOst">Chữ nổi màn hình</label>
           <input type="text" id="asOst" placeholder="Tuỳ chọn..." />
         </div>
       </div>
       <div class="field-col">
-        <label for="asVo">Lời thoại Voiceover (Tiếng Việt):</label>
+        <label for="asVo">Lời thoại voiceover (Tiếng Việt)</label>
         <input type="text" id="asVo" placeholder="VD: [excitedly] Điểm ăn tiền nhất nằm ngay ở đây..." />
       </div>
       <div class="field-col">
-        <label for="asImgPrompt">Image Prompt (để trống sẽ tự sinh từ Style Bible):</label>
+        <label for="asImgPrompt">Image prompt <span class="hint">(để trống sẽ tự sinh từ Style Bible)</span></label>
         <textarea id="asImgPrompt"></textarea>
       </div>
       <div class="field-col">
-        <label for="asVidPrompt">Video Motion Prompt (để trống sẽ tự sinh):</label>
+        <label for="asVidPrompt">Video motion prompt <span class="hint">(để trống sẽ tự sinh)</span></label>
         <textarea id="asVidPrompt"></textarea>
       </div>
       <div class="modal-actions">
-        <button type="button" class="btn-outline" data-close-modal="addSceneModal">Hủy</button>
-        <button type="button" class="btn-primary" data-ui="submitAddScene">➕ Thêm Cảnh Vào Cuối Timeline</button>
+        <button type="button" class="btn-ghost" data-close-modal="addSceneModal">Hủy</button>
+        <button type="button" class="btn-primary" data-ui="submitAddScene"><svg class="ic"><use href="#i-plus"/></svg>Thêm cảnh</button>
       </div>
     </div>
   </div>
@@ -352,47 +437,58 @@
   <!-- MODAL 3: STYLE BIBLE -->
   <div id="styleBibleModal" class="modal-backdrop">
     <div class="modal">
-      <h3>🎨 Hồ Sơ Đồng Nhất Hình Ảnh (Visual Continuity Bible)</h3>
-      <p style="font-size:12px; color:var(--muted);">Các mô tả khóa cố định giúp mọi cảnh trong dự án giữ nguyên cùng một nhân vật, sản phẩm, bối cảnh và ánh sáng:</p>
+      <div class="modal-head">
+        <span class="h-ico accent"><svg class="ic"><use href="#i-palette"/></svg></span>
+        <div>
+          <h3>Hồ sơ đồng nhất hình ảnh</h3>
+          <div class="modal-sub">Các mô tả khóa giúp mọi cảnh giữ cùng nhân vật, sản phẩm, bối cảnh và ánh sáng.</div>
+        </div>
+      </div>
       <div class="field-col">
-        <label for="sbProduct">Sản phẩm / Chủ thể chính (Product / Subject Anchor):</label>
+        <label for="sbProduct">Sản phẩm / chủ thể chính</label>
         <textarea id="sbProduct"></textarea>
       </div>
       <div class="field-col">
-        <label for="sbEnv">Bối cảnh không gian (Environment Anchor):</label>
+        <label for="sbEnv">Bối cảnh không gian</label>
         <textarea id="sbEnv"></textarea>
       </div>
       <div class="field-col">
-        <label for="sbChar">Nhân vật / Bàn tay (Character Anchor):</label>
+        <label for="sbChar">Nhân vật / bàn tay</label>
         <textarea id="sbChar"></textarea>
       </div>
       <div class="field-col">
-        <label for="sbCam">Phong cách ống kính &amp; Ánh sáng (Camera &amp; Lighting):</label>
+        <label for="sbCam">Ống kính &amp; ánh sáng</label>
         <textarea id="sbCam"></textarea>
       </div>
       <div class="modal-actions">
-        <button type="button" class="btn-outline" data-close-modal="styleBibleModal">Đóng</button>
-        <button type="button" class="btn-primary" data-ui="saveStyleBible">💾 Lưu Hồ Sơ Đồng Nhất</button>
+        <button type="button" class="btn-ghost" data-close-modal="styleBibleModal">Đóng</button>
+        <button type="button" class="btn-primary" data-ui="saveStyleBible"><svg class="ic"><use href="#i-save"/></svg>Lưu hồ sơ</button>
       </div>
     </div>
   </div>
 
-  <!-- MODAL 4: LOGIN / SWITCH USER -->
+  <!-- MODAL 4: LOGIN -->
   <div id="loginModal" class="modal-backdrop">
     <div class="modal modal-sm">
-      <h3>👤 Đăng Nhập Hệ Thống</h3>
-      <p style="font-size:12px; color:var(--muted);">Nhập tài khoản của bạn. Mật khẩu <code>admin</code> lần đầu nằm trong biến <code>VF_ADMIN_PASSWORD</code> hoặc file <code>.initial_admin_password</code> trong Workspace.</p>
+      <div class="modal-head">
+        <span class="h-ico"><svg class="ic"><use href="#i-user"/></svg></span>
+        <div>
+          <h3>Đăng nhập</h3>
+          <div class="modal-sub">Chào mừng quay lại Flow Studio.</div>
+        </div>
+      </div>
+      <p class="hint">Mật khẩu <code>admin</code> lần đầu nằm trong biến <code>VF_ADMIN_PASSWORD</code> hoặc file <code>.initial_admin_password</code> trong Workspace.</p>
       <div class="field-col">
-        <label for="loginUsername">Tên đăng nhập (Username):</label>
+        <label for="loginUsername">Tên đăng nhập</label>
         <input type="text" id="loginUsername" value="" autocomplete="username" />
       </div>
       <div class="field-col">
-        <label for="loginPassword">Mật khẩu (Password):</label>
+        <label for="loginPassword">Mật khẩu</label>
         <input type="password" id="loginPassword" value="" autocomplete="current-password" />
       </div>
       <div class="modal-actions">
-        <button type="button" class="btn-outline" data-close-modal="loginModal">Đóng</button>
-        <button type="button" class="btn-primary" data-ui="submitLogin">Đăng Nhập</button>
+        <button type="button" class="btn-ghost" data-close-modal="loginModal">Đóng</button>
+        <button type="button" class="btn-primary" data-ui="submitLogin">Đăng nhập</button>
       </div>
     </div>
   </div>
@@ -400,18 +496,24 @@
   <!-- MODAL 5: CHANGE PASSWORD -->
   <div id="changePasswordModal" class="modal-backdrop">
     <div class="modal modal-sm">
-      <h3>🔒 Đổi Mật Khẩu Cá Nhân</h3>
+      <div class="modal-head">
+        <span class="h-ico"><svg class="ic"><use href="#i-lock"/></svg></span>
+        <div>
+          <h3>Đổi mật khẩu</h3>
+          <div class="modal-sub">Tối thiểu 8 ký tự.</div>
+        </div>
+      </div>
       <div class="field-col">
-        <label for="cpOldPassword">Mật khẩu hiện tại:</label>
+        <label for="cpOldPassword">Mật khẩu hiện tại</label>
         <input type="password" id="cpOldPassword" value="" autocomplete="current-password" />
       </div>
       <div class="field-col">
-        <label for="cpNewPassword">Mật khẩu mới (tối thiểu 8 ký tự):</label>
+        <label for="cpNewPassword">Mật khẩu mới</label>
         <input type="password" id="cpNewPassword" value="" autocomplete="new-password" />
       </div>
       <div class="modal-actions">
-        <button type="button" class="btn-outline" data-close-modal="changePasswordModal">Hủy</button>
-        <button type="button" class="btn-primary" data-ui="submitChangePassword">💾 Cập Nhật Mật Khẩu</button>
+        <button type="button" class="btn-ghost" data-close-modal="changePasswordModal">Hủy</button>
+        <button type="button" class="btn-primary" data-ui="submitChangePassword"><svg class="ic"><use href="#i-save"/></svg>Cập nhật</button>
       </div>
     </div>
   </div>
@@ -419,56 +521,68 @@
   <!-- MODAL 6: ADD USER -->
   <div id="addUserModal" class="modal-backdrop">
     <div class="modal modal-sm">
-      <h3>➕ Tạo Tài Khoản Thành Viên Mới</h3>
+      <div class="modal-head">
+        <span class="h-ico"><svg class="ic"><use href="#i-users"/></svg></span>
+        <div>
+          <h3>Tạo thành viên mới</h3>
+          <div class="modal-sub">Cấp tài khoản và phân quyền cho team.</div>
+        </div>
+      </div>
       <div class="field-col">
-        <label for="nuUsername">Tên đăng nhập (Username):</label>
+        <label for="nuUsername">Tên đăng nhập</label>
         <input type="text" id="nuUsername" placeholder="VD: editor_minh" />
       </div>
       <div class="field-col">
-        <label for="nuDisplayName">Tên hiển thị:</label>
+        <label for="nuDisplayName">Tên hiển thị</label>
         <input type="text" id="nuDisplayName" placeholder="VD: Minh (Video Editor)" />
       </div>
       <div class="field-col">
-        <label for="nuPassword">Mật khẩu khởi tạo:</label>
+        <label for="nuPassword">Mật khẩu khởi tạo</label>
         <input type="password" id="nuPassword" value="" autocomplete="new-password" />
       </div>
       <div class="field-col">
-        <label for="nuRole">Phân quyền (Role):</label>
+        <label for="nuRole">Phân quyền</label>
         <select id="nuRole">
-          <option value="member">Member (Tạo &amp; Quản lý dự án của mình)</option>
-          <option value="admin">Admin (Toàn quyền quản lý Team &amp; Hệ thống)</option>
+          <option value="member">Member · quản lý dự án của mình</option>
+          <option value="admin">Admin · toàn quyền team &amp; hệ thống</option>
         </select>
       </div>
       <div class="modal-actions">
-        <button type="button" class="btn-outline" data-close-modal="addUserModal">Hủy</button>
-        <button type="button" class="btn-success" data-ui="submitAddUser">➕ Tạo User</button>
+        <button type="button" class="btn-ghost" data-close-modal="addUserModal">Hủy</button>
+        <button type="button" class="btn-primary" data-ui="submitAddUser"><svg class="ic"><use href="#i-plus"/></svg>Tạo user</button>
       </div>
     </div>
   </div>
 
-  <!-- MODAL 7: ADD / UPDATE GOOGLE FLOW ACCOUNT -->
+  <!-- MODAL 7: FLOW ACCOUNT -->
   <div id="flowAccountModal" class="modal-backdrop">
     <div class="modal">
-      <h3>🔑 Thêm / Cập Nhật Tài Khoản Google Flow ULTRA</h3>
+      <div class="modal-head">
+        <span class="h-ico accent"><svg class="ic"><use href="#i-key"/></svg></span>
+        <div>
+          <h3>Tài khoản Google Flow ULTRA</h3>
+          <div class="modal-sub">Thêm mới hoặc cập nhật cookie của tài khoản.</div>
+        </div>
+      </div>
       <input type="hidden" id="faId" value="" />
       <div class="field-col">
-        <label for="faLabel">Tên gợi nhớ tài khoản:</label>
+        <label for="faLabel">Tên gợi nhớ</label>
         <input type="text" id="faLabel" value="" placeholder="VD: Google Flow ULTRA #2" />
       </div>
       <div class="field-col">
-        <label for="faUrl">Link Dự Án Google Flow:</label>
+        <label for="faUrl">Link project Google Flow</label>
         <input type="text" id="faUrl" value="https://flow.google.com" />
       </div>
-      <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
+      <div class="grid-2">
         <div class="field-col">
-          <label for="faShared">Quyền sử dụng:</label>
+          <label for="faShared">Quyền sử dụng</label>
           <select id="faShared">
-            <option value="true">Chia sẻ cho cả Team cùng tạo Video</option>
-            <option value="false">Chỉ mình tôi sử dụng</option>
+            <option value="true">Chia sẻ cho cả team</option>
+            <option value="false">Chỉ mình tôi</option>
           </select>
         </div>
         <div class="field-col">
-          <label for="faHeadless">Chế độ trình duyệt tự động:</label>
+          <label for="faHeadless">Chế độ trình duyệt tự động</label>
           <select id="faHeadless">
             <option value="true">Chạy ngầm (Headless)</option>
             <option value="false">Hiển thị cửa sổ Chrome</option>
@@ -476,17 +590,17 @@
         </div>
       </div>
       <div class="field-col">
-        <label for="faCookies">Dán Cookie JSON (Cookie-Editor trên flow.google.com — hoặc để trống rồi bấm "Login Chrome"):</label>
-        <textarea id="faCookies" style="height:140px; font-family:Consolas,monospace;" placeholder="Để trống nếu muốn đăng nhập trực tiếp qua nút '🌐 Login Chrome', hoặc dán JSON Cookie vào đây..."></textarea>
+        <label for="faCookies">Cookie JSON <span class="hint">(Cookie-Editor trên flow.google.com — hoặc để trống rồi dùng “Login Chrome”)</span></label>
+        <textarea id="faCookies" class="mono" style="height:140px;" placeholder="Để trống nếu muốn đăng nhập trực tiếp qua Chrome, hoặc dán JSON cookie vào đây..."></textarea>
       </div>
       <div class="modal-actions">
-        <button type="button" class="btn-outline" data-close-modal="flowAccountModal">Hủy</button>
-        <button type="button" class="btn-primary" data-ui="submitFlowAccount">💾 Lưu Tài Khoản Google Flow</button>
+        <button type="button" class="btn-ghost" data-close-modal="flowAccountModal">Hủy</button>
+        <button type="button" class="btn-primary" data-ui="submitFlowAccount"><svg class="ic"><use href="#i-save"/></svg>Lưu tài khoản</button>
       </div>
     </div>
   </div>
 
-  <!-- Non-blocking Toast Stack -->
+  <!-- Toasts -->
   <div id="toastStack" class="toast-stack" aria-live="polite"></div>
 
   <script type="module" src="/static/js/studio.js"></script>
