@@ -438,13 +438,14 @@ def run_project_scenes_worker(
                             else:
                                 idle_render_streaks = 0
 
-                            cur_cards = _extract_all_video_urls_on_page(page, max_cards=max(15, len(wave) * 3))
-                            unclaimed_cards = [c for c in cur_cards if c.get("src") and c["src"] not in known_vids]
+                            cur_cards = _extract_all_video_urls_on_page(page, max_cards=max(len(wave) + 2, 6))
+                            unclaimed_cards = [
+                                c for c in cur_cards
+                                if c.get("src") and c["src"] not in known_vids and int(c.get("card_index", 0)) < len(wave) + 2
+                            ]
 
                             all_settled = (
-                                len(unclaimed_cards) >= len(pending_map)
-                                or len(pending_map) == 1
-                                or idle_render_streaks >= 2
+                                (rendering_cnt == 0 and (len(unclaimed_cards) >= len(pending_map) or idle_render_streaks >= 2))
                                 or (time.time() - t0 >= wave_timeout - 15)
                             )
 
