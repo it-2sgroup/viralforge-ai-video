@@ -5,7 +5,7 @@
  * hover / scroll / focus.
  */
 
-import { escAttr, escHtml, fmtClock, fmtDuration, fmtFull, icon } from "./api.js?v=20261202";
+import { escAttr, escHtml, fmtClock, fmtDuration, fmtFull, icon } from "./api.js?v=20261203";
 
 const STATUS = {
   running: ["Đang chạy", "running"],

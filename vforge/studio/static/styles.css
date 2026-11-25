@@ -1347,3 +1347,7 @@ details[open] > summary > .rp-chev .ic { transform: rotate(180deg); }
 .scene-model-pill[hidden] { display: none; }
 .scene-card.is-key { border-color: var(--accent-line); }
 .meta-chip.is-warn { color: var(--danger); }
+
+/* ---------- Flow session badge ---------- */
+.pill-flow.is-dead { color: var(--danger); background: var(--danger-soft); border-color: var(--danger); cursor: pointer; font-weight: 700; }
+.pill-flow.is-dead:hover { filter: brightness(1.1); }

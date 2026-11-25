@@ -31,9 +31,9 @@ class FlowProjectError(RuntimeError):
 
 
 def dashboard_url(acc: Optional[dict]) -> str:
-    """The Flow project list of the account (`https://flow.google.com/u/<n>/`), taken from the account's saved URL."""
+    """The Flow project list of the account (`https://flow.google.com/u/0/`; `https://flow.google.com/` without a saved URL)."""
     m = _ROOT_RE.match(((acc or {}).get("project_url") or "").strip())
-    return m.group(1) if m else "https://flow.google.com/"
+    return "https://flow.google.com/u/0/" if m else "https://flow.google.com/"  # a dedicated profile is always account index 0
 
 
 def is_project_url(url: str) -> bool:

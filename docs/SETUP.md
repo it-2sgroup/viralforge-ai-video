@@ -164,7 +164,7 @@ Nhờ đã bật `--set-default` khi khởi tạo Workspace, bạn có thể b�
 **Thông tin đăng nhập lần đầu trên máy mới:**
 - Tên đăng nhập: `admin`
 - Mật khẩu: Nếu bạn không đặt sẵn `VF_ADMIN_PASSWORD` trong `.env`, hệ thống tự sinh mật khẩu ngẫu nhiên an toàn và lưu tại file `<workspace>\.initial_admin_password`. Mở file đó để lấy mật khẩu đăng nhập rồi đổi mật khẩu ngay trên Web Studio (và xoá file `.initial_admin_password`).
-- Khi Web Studio đang chạy nền, luồng tự động xoay cookie (`keep-alive daemon`) sẽ đánh thức hồ sơ Chrome ngầm mỗi 25 phút để giữ phiên Google Flow luôn sống.
+- Khi Web Studio đang chạy nền, luồng tự động xoay cookie (`keep-alive daemon`) sẽ đánh thức hồ sơ Chrome ngầm mỗi 15 phút để giữ phiên Google Flow luôn sống.
 
 ---
 

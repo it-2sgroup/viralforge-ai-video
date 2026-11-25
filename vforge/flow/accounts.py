@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import os
+import re
 from pathlib import Path
 from typing import List
 from typing import Optional
@@ -61,7 +62,11 @@ def flow_url_for(acc: Optional[dict]) -> str:
     if not acc or int(acc.get("id") or 0) == default_account_id():
         url = os.environ.get("FLOW_PROJECT_URL") or url
     url = url or FLOW_BASE_URL
-    return "https://flow.google.com/" if "YOUR_PROJECT_ID" in url else url
+    if "YOUR_PROJECT_ID" in url:
+        return "https://flow.google.com/"
+    # A dedicated Chrome profile holds ONE signed-in Google account: it is always index 0. A pasted `/u/3/` (the index in
+    # the user's everyday browser) sent the login window to Google's account chooser every time.
+    return re.sub(r"^(https://flow\.google\.com)/u/\d+/", r"\g<1>/u/0/", url)
 
 
 def get_active_flow_account_for_user(user_id: int, account_id: Optional[int] = None) -> Optional[dict]:

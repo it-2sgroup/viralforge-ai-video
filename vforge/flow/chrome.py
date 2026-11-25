@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import re
 import os
 import shutil
 import socket
@@ -24,7 +25,7 @@ from vforge.flow import lock as flow_lock
 
 _COOKIE_ROTATION_STATE: Dict[str, object] = {
     "daemon_started": False,
-    "interval_sec": 1500,
+    "interval_sec": 900,
     "last_check_ts": 0.0,
     "last_check_iso": "",
     "last_status": "idle",
@@ -35,7 +36,24 @@ _COOKIE_ROTATION_STATE: Dict[str, object] = {
 
 
 def get_cookie_rotation_state() -> dict:
-    return dict(_COOKIE_ROTATION_STATE)
+    state = dict(_COOKIE_ROTATION_STATE)
+    per = state.get("per_account") or {}
+    dead = sorted(k for k, v in per.items() if isinstance(v, dict) and v.get("last_status") == "expired")
+    state["needs_login"] = bool(dead)  # a keep-alive found the session logged out: only a person can sign in again
+    state["needs_login_accounts"] = dead
+    return state
+
+
+def record_rotation(key: str, alive: bool, base: dict) -> dict:
+    """Store one keep-alive outcome for an account: consecutive failures, when it last worked, and whether it needs a login."""
+    per = _COOKIE_ROTATION_STATE.setdefault("per_account", {})
+    prev = per.get(key, {}) if isinstance(per, dict) else {}
+    state = dict(base)
+    state["consecutive_failures"] = 0 if alive else int(prev.get("consecutive_failures", 0)) + 1
+    state["last_ok_ts"] = base.get("last_check_ts") if alive else prev.get("last_ok_ts", 0.0)
+    _COOKIE_ROTATION_STATE.update(state)
+    per[key] = state  # type: ignore[index]
+    return state
 
 
 def _cleanup_stale_profile_processes(profile_dir: Optional[Path] = None) -> None:
@@ -104,20 +122,89 @@ def open_persistent_flow_context(
         except Exception:
             last_seed_ts = 0.0
 
-    # Only clear & inject cookies when new cookies were pasted/updated externally
+    # Cookies pasted/updated outside the profile are MERGED in, never replacing a fresher cookie the profile rotated
+    # itself (the old code cleared the whole profile first, so a stale snapshot could overwrite newer rotation tokens).
     if pw_cookies and (cookies_updated_at <= 0 or cookies_updated_at > last_seed_ts + 0.5):
         try:
-            context.clear_cookies()
-        except Exception:
-            pass
-        try:
-            context.add_cookies(pw_cookies)
+            to_add = cookies_to_inject(context.cookies(), pw_cookies)
+            if to_add:
+                context.add_cookies(to_add)
             seed_marker.write_text(str(max(time.time(), cookies_updated_at)), encoding="utf-8")
         except Exception:
             pass
 
+    if headless:
+        normalize_headless_identity(context)
     page = context.pages[0] if len(context.pages) > 0 else context.new_page()
+    if headless:
+        _apply_identity(context, page)
     return context, page
+
+
+def _cookie_id(c: dict) -> tuple:
+    return (c.get("name"), c.get("domain"), c.get("path", "/"))
+
+
+def _expiry(c: dict) -> float:
+    exp = c.get("expires", c.get("expirationDate", -1))
+    try:
+        exp = float(exp)
+    except (TypeError, ValueError):
+        exp = -1.0
+    return exp if exp > 0 else 0.0  # session cookies count as 0
+
+
+def cookies_to_inject(existing: List[dict], incoming: List[dict]) -> List[dict]:
+    """The incoming cookies worth adding: those the profile does not have, or that expire LATER than its copy (a newer
+    issue). A cookie the profile holds with an equal or later expiry is kept: it is at least as fresh as the snapshot."""
+    have = {_cookie_id(c): _expiry(c) for c in existing}
+    out: List[dict] = []
+    for c in incoming:
+        cur = have.get(_cookie_id(c))
+        if cur is None or _expiry(c) > cur + 1.0:
+            out.append(c)
+    return out
+
+
+def _real_chrome_identity(user_agent: str) -> Optional[dict]:
+    """User agent + client hints of a normal Chrome for a `HeadlessChrome` one, or None when it is not headless."""
+    if "HeadlessChrome" not in (user_agent or ""):
+        return None
+    ua = user_agent.replace("HeadlessChrome", "Chrome")
+    m = re.search(r"Chrome/(\d+)\.(\d+\.\d+\.\d+)", ua)
+    major, rest = (m.group(1), m.group(2)) if m else ("0", "0.0.0")
+    full = f"{major}.{rest}"
+    brands = [{"brand": "Chromium", "version": major}, {"brand": "Google Chrome", "version": major}, {"brand": "Not.A/Brand", "version": "24"}]
+    full_list = [{"brand": "Chromium", "version": full}, {"brand": "Google Chrome", "version": full}, {"brand": "Not.A/Brand", "version": "24.0.0.0"}]
+    return {
+        "userAgent": ua,
+        "userAgentMetadata": {
+            "brands": brands, "fullVersionList": full_list, "fullVersion": full, "platform": "Windows",
+            "platformVersion": "10.0.0", "architecture": "x86", "model": "", "mobile": False, "bitness": "64", "wow64": False,
+        },
+    }
+
+
+def _apply_identity(context, page) -> bool:
+    """Make one page of a headless Chrome present itself as a normal Chrome (UA and Sec-CH-UA brands)."""
+    try:
+        ua = page.evaluate("navigator.userAgent")
+        identity = _real_chrome_identity(ua)
+        if not identity:
+            return False
+        session = context.new_cdp_session(page)
+        session.send("Emulation.setUserAgentOverride", identity)
+        return True
+    except Exception:
+        return False
+
+
+def normalize_headless_identity(context) -> None:
+    """Pages opened later in a headless context get the same normal-Chrome identity."""
+    try:
+        context.on("page", lambda pg: _apply_identity(context, pg))
+    except Exception:
+        pass
 
 
 def persist_rotated_cookies(context, acc_id: Optional[int] = None) -> int:
@@ -177,7 +264,7 @@ def refresh_flow_cookie_session_once(
     user_id: int = 1, interactive_login: bool = False, wait_login_sec: int = 240, account_id: Optional[int] = None
 ) -> dict:
     """Open Google Flow with an account's Persistent Chrome Profile to either:
-    - Headlessly ping & rotate `__Secure-1PSIDTS` every 25 minutes (`interactive_login=False`), or
+    - Headlessly ping & rotate `__Secure-1PSIDTS` every 15 minutes (`interactive_login=False`), or
     - Open a visible Chrome window (`interactive_login=True`) so the user can log in once permanently.
 
     Never touches a profile while another process/thread is rendering with it: the background
@@ -437,8 +524,7 @@ def _refresh_flow_cookie_session_impl(
                 "cookie_count": saved_count,
                 "psidts_rotated": has_psidts,
             }
-            _COOKIE_ROTATION_STATE.update(state)
-            _COOKIE_ROTATION_STATE.setdefault("per_account", {})[key] = state  # type: ignore[union-attr]
+            record_rotation(key, alive, state)
             return {
                 "ok": alive,
                 "alive": alive,
@@ -463,8 +549,8 @@ def _refresh_flow_cookie_session_impl(
             return {"ok": False, "alive": False, "error": str(e), "checked_at": iso}
 
 
-def start_cookie_keepalive_daemon(interval_sec: int = 1500) -> None:
-    """Start a background daemon thread that wakes up every 25 minutes (1500s), visits `flow.google.com`
+def start_cookie_keepalive_daemon(interval_sec: int = 900) -> None:
+    """Start a background daemon thread that wakes up every 15 minutes (900s), visits `flow.google.com`
     with EACH usable account's own persistent Chrome profile (skipping accounts that are rendering),
     rotates `__Secure-1PSIDTS`, and saves fresh cookies to `flow_studio.db` (+ `flow_cookies.txt` for account #1)."""
     if _COOKIE_ROTATION_STATE.get("daemon_started"):

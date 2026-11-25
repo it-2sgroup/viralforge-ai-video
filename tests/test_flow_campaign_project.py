@@ -88,7 +88,7 @@ ACC = {"id": 1, "label": "Flow #1", "project_url": "https://flow.google.com/u/3/
 
 class UrlTests(unittest.TestCase):
     def test_dashboard_and_project_urls(self) -> None:
-        self.assertEqual("https://flow.google.com/u/3/", cp.dashboard_url(ACC))
+        self.assertEqual("https://flow.google.com/u/0/", cp.dashboard_url(ACC))
         self.assertEqual("https://flow.google.com/", cp.dashboard_url({"project_url": "https://flow.google.com/u/0/project/YOUR_PROJECT_ID".replace("u/0/project/YOUR_PROJECT_ID", "")}))
         self.assertTrue(cp.is_project_url(URL_A))
         self.assertFalse(cp.is_project_url("https://flow.google.com/u/3/"))
@@ -125,7 +125,7 @@ class OpenCampaignProjectTests(unittest.TestCase):
             page, logs = FakePage(created_url=URL_B), []
             url = cp.open_campaign_project(page, ACC, cid, logs.append)
             self.assertEqual(URL_B, url)
-            self.assertEqual(["https://flow.google.com/u/3/"], page.visited)  # opened the list, NOT the shared project
+            self.assertEqual(["https://flow.google.com/u/0/"], page.visited)  # opened the list, NOT the shared project
             self.assertNotIn(ACC["project_url"], page.visited)
             self.assertIn("VF · SAIZA Max-Kleen", page.typed)  # named after the campaign
             conn = db.get_db()

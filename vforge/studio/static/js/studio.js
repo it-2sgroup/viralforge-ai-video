@@ -3,10 +3,10 @@
  * Connects UI events, modals, multi-account controls, and live parallel scene reconciliation.
  */
 
-import { apiCall, escAttr, escHtml, fmtClock, fmtDuration, fmtFull, getAuthToken, icon, setAuthToken, showToast } from "./api.js?v=20261202";
-import { parseRenderingSceneOrders, reconcileQuickGallery, reconcileScenesGrid } from "./dom.js?v=20261202";
-import { renderCampaignDetail, renderCampaignGrid, renderVideoSwitch, stageTime } from "./campaigns.js?v=20261202";
-import { renderResearch } from "./research.js?v=20261202";
+import { apiCall, escAttr, escHtml, fmtClock, fmtDuration, fmtFull, getAuthToken, icon, setAuthToken, showToast } from "./api.js?v=20261203";
+import { parseRenderingSceneOrders, reconcileQuickGallery, reconcileScenesGrid } from "./dom.js?v=20261203";
+import { renderCampaignDetail, renderCampaignGrid, renderVideoSwitch, stageTime } from "./campaigns.js?v=20261203";
+import { renderResearch } from "./research.js?v=20261203";
 
 const state = {
   currentUser: null,
@@ -32,6 +32,9 @@ const state = {
   lastCompletedSteps: 0,
   renderingOrders: new Set(),
   pollTimer: null,
+  flowSessionTimer: null,
+  flowDeadNotified: false,
+  flowBadgeBase: null,
 };
 
 /* ---------- Modal & View Navigation ---------- */
@@ -98,6 +101,15 @@ async function bootstrapApp() {
     fb.className = "pill-flow warn";
     fb.textContent = "Chưa nạp cookie Flow";
   }
+  state.flowBadgeBase = { className: fb.className, text: fb.textContent };
+  if (!fb.dataset.bound) {
+    fb.dataset.bound = "1";
+    fb.addEventListener("click", () => {
+      if (fb.dataset.dead === "1") triggerInteractiveFlowLogin();
+    });
+  }
+  pollFlowSession();
+  if (!state.flowSessionTimer) state.flowSessionTimer = window.setInterval(pollFlowSession, 60000);
 
   const gRes = await apiCall("/api/genres", "GET", null, { silentError: true });
   state.genresList = gRes.genres || [];
@@ -925,6 +937,33 @@ async function loadFlowAccounts() {
   await loadCookieRotationStatus();
 }
 
+/** The header badge shows whether the Google Flow session is really alive (the keep-alive logs the account out of the
+ *  "28 cookies" count otherwise): red and clickable when a keep-alive found it logged out, with a one-time toast. */
+async function pollFlowSession() {
+  const fb = document.getElementById("flowAccountBadge");
+  if (!fb || !getAuthToken()) return;
+  const r = await apiCall("/api/flow-accounts/rotation-status", "GET", null, { silentError: true });
+  if (!r || !r.ok || !r.rotation) return;
+  const rot = r.rotation;
+  if (rot.needs_login) {
+    fb.className = "pill-flow warn is-dead";
+    fb.textContent = "Phiên Flow đã hết · bấm để đăng nhập lại";
+    fb.title = rot.last_message || "Google Flow đã đăng xuất tài khoản này";
+    fb.dataset.dead = "1";
+    if (!state.flowDeadNotified) {
+      state.flowDeadNotified = true;
+      showToast("Phiên Google Flow đã hết hạn: bấm vào huy hiệu đỏ ở đầu trang để đăng nhập lại (tạo ảnh và video đang bị chặn).", "error", 20000);
+    }
+  } else if (fb.dataset.dead === "1" && state.flowBadgeBase) {
+    fb.className = state.flowBadgeBase.className;
+    fb.textContent = state.flowBadgeBase.text;
+    fb.title = "";
+    fb.dataset.dead = "";
+    state.flowDeadNotified = false;
+    showToast("Phiên Google Flow đã sống lại.", "success", 4000);
+  }
+}
+
 async function loadCookieRotationStatus() {
   const banner = document.getElementById("cookieRotationBanner");
   if (!banner) return;
@@ -937,7 +976,7 @@ async function loadCookieRotationStatus() {
         ? "Cần đăng nhập lại 1 lần"
         : "Đang chờ chu kỳ";
     banner.innerHTML =
-      `${icon("shield", "ic-lg")}<span><strong>Hồ sơ Chrome cố định · keep-alive ${Math.round((rot.interval_sec || 1500) / 60)} phút/lần:</strong> ` +
+      `${icon("shield", "ic-lg")}<span><strong>Hồ sơ Chrome cố định · keep-alive ${Math.round((rot.interval_sec || 900) / 60)} phút/lần:</strong> ` +
       `${badge}${rot.last_message ? " · " + escHtml(rot.last_message) : ""}</span>`;
   }
 }

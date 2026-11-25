@@ -54,7 +54,7 @@ from vforge.research.deconstructor import deconstruct_single_video
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     init_db()
-    start_cookie_keepalive_daemon(interval_sec=1500)
+    start_cookie_keepalive_daemon(interval_sec=900)
     yield
 
 

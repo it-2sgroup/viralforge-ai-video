@@ -4,6 +4,17 @@
 **Hợp đồng công khai** của toolkit gồm: tên lệnh và cờ CLI, endpoint và model của Web Studio, `schemas/*.json`, `layout_version` của workspace.
 Đổi hợp đồng bắt buộc tăng `VERSION`, thêm mục ở đây, rồi chạy `python tests/contract/update_fingerprint.py`.
 
+## [1.7.2] - 2026-11-25
+
+Giữ phiên Google Flow sống lâu hơn và báo ngay khi phiên chết (gói giảm thiểu; nguyên nhân Google thu hồi phiên chưa xác định được).
+
+### Thay đổi hợp đồng
+- **Đổi hành vi:** Chrome ngầm dùng để xoay cookie khai mình là Chrome thật (bỏ `HeadlessChrome` khỏi user agent và Sec-CH-UA, qua CDP `Emulation.setUserAgentOverride`) thay vì `HeadlessChrome/...`; cửa sổ đăng nhập (có giao diện) không đổi.
+- **Đổi hành vi:** cookie nạp từ ngoài (`flow_cookies.txt`, dán Cookie-Editor) được **gộp** vào hồ sơ Chrome thay vì xoá sạch hồ sơ rồi nạp lại: không bao giờ ghi đè cookie hồ sơ đang giữ nếu nó hết hạn muộn hơn hoặc bằng bản nạp (tránh bản chụp cũ đè token xoay vòng mới).
+- **Đổi hành vi:** chu kỳ xoay vòng mặc định 15 phút (trước đây 25 phút).
+- **Đổi hành vi:** `flow_url_for` luôn dùng chỉ số tài khoản Google `/u/0/` (hồ sơ Chrome riêng chỉ có một tài khoản); `/u/3/` dán từ trình duyệt thường làm cửa sổ đăng nhập rơi vào trang chọn tài khoản mỗi lần.
+- **API/Giao diện:** `GET /api/flow-accounts/rotation-status` trả thêm `needs_login`, `needs_login_accounts` và mỗi tài khoản có `consecutive_failures`, `last_ok_ts`; huy hiệu Flow trên đầu trang kiểm tra mỗi phút, chuyển đỏ "Phiên Flow đã hết · bấm để đăng nhập lại" kèm một thông báo, và tự trở lại bình thường khi phiên sống lại (trước đây chỉ hiện số cookie lưu trong DB nên vẫn xanh khi phiên đã chết).
+
 ## [1.7.1] - 2026-11-25
 
 Nút **Mở editor** chạy OpenCut bằng bản build sản xuất thay vì `next dev`.

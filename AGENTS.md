@@ -144,7 +144,7 @@ vf plan-validate <slug> --json
    ```powershell
    vf flow-doctor --json
    ```
-   - Hồ sơ Chrome cố định (`studio_storage/chrome_flow_profile`) giữ IndexedDB, LocalStorage và token dài hạn; tiến trình ngầm của Web Studio (`flow_web_studio.py`, hoặc `vf flow-rotate --daemon-interval 1500`) đánh thức hồ sơ mỗi 25 phút để xoay `__Secure-1PSIDTS` và ghi ngược vào `flow_cookies.txt` + `flow_studio.db` của workspace.
+   - Hồ sơ Chrome cố định (`studio_storage/chrome_flow_profile`) giữ IndexedDB, LocalStorage và token dài hạn; tiến trình ngầm của Web Studio (`flow_web_studio.py`, hoặc `vf flow-rotate --daemon-interval 900`) đánh thức hồ sơ mỗi 15 phút để xoay `__Secure-1PSIDTS` và ghi ngược vào `flow_cookies.txt` + `flow_studio.db` của workspace.
    - Nếu `google_flow_cookie_alive: false`: chạy `vf flow-login` (đăng nhập 1 lần trong cửa sổ Chrome cố định) hoặc dán JSON Cookie-Editor mới vào `<workspace>\flow_cookies.txt` rồi `vf flow-doctor`.
 
 2. **Chạy tuần tự:**
