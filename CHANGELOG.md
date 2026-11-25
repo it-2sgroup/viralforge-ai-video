@@ -4,6 +4,16 @@
 **Hợp đồng công khai** của toolkit gồm: tên lệnh và cờ CLI, endpoint và model của Web Studio, `schemas/*.json`, `layout_version` của workspace.
 Đổi hợp đồng bắt buộc tăng `VERSION`, thêm mục ở đây, rồi chạy `python tests/contract/update_fingerprint.py`.
 
+## [1.7.1] - 2026-11-25
+
+Nút **Mở editor** chạy OpenCut bằng bản build sản xuất thay vì `next dev`.
+
+### Thay đổi hợp đồng
+- **Đổi hành vi:** `POST /api/editor/start` mặc định (`mode: "build"` trong `editor.json`, hoặc biến `OPENCUT_MODE`) chạy `next build` khi chưa có bản build hoặc bản build cũ hơn trang `studio-import` / `next.config.ts`, rồi `next start`. `mode: "dev"` giữ cách cũ (`next dev`). Chỉ một lần build tại một thời điểm (bấm hai lần không build hai lần).
+- **Đổi hành vi:** `GET /api/editor/status` trả thêm `mode`, `built`, `building`, `needs_build`; giao diện báo "đang build (1 đến 3 phút)" khi cần.
+- **Mới:** `integrations/opencut/opencut-classic-build.patch` (thêm hai hàm bị thiếu `isShortcutKey`, `isActionWithOptionalArgs`; cho phép build bỏ qua lỗi kiểu còn lại) và hướng dẫn cài thêm `drizzle-orm`, `postgres`, `pg` trong README.
+- **Phát hiện:** `opencut-classic` ở thời điểm này không qua được `next build` nếu không vá (15 lỗi kiểu), trong đó có lỗi chạy thật: lưu và đọc phím tắt gọi hàm không tồn tại.
+
 ## [1.7.0] - 2026-11-25
 
 Nút **Mở editor**: mở video đã tạo xong trong trình chỉnh sửa OpenCut (chạy trên máy bạn), các clip tự nạp sẵn theo thứ tự cảnh.

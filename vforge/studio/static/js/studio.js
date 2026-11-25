@@ -721,7 +721,11 @@ async function openEditor(videoId) {
   if (!st.ok) return fail("Không hỏi được trạng thái editor từ Web Studio.");
   if (!st.configured || !st.installed) return fail(st.hint || "Editor chưa được cài.");
   if (!st.running) {
-    showToast("Đang khởi động editor (lần đầu có thể mất vài chục giây)...", "info", 12000);
+    showToast(
+      st.needs_build ? "Đang build editor (lần đầu hoặc sau khi cập nhật, khoảng 1 đến 3 phút)..." : "Đang khởi động editor (vài chục giây)...",
+      "info",
+      15000,
+    );
     const started = await apiCall("/api/editor/start", "POST", {}, { silentError: true });
     if (!started.ok || !started.running) return fail(started.error || "Không khởi động được editor.");
     st = started;

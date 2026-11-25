@@ -116,8 +116,14 @@ class ManifestTests(unittest.TestCase):
 
 
 class StatusAndStartTests(unittest.TestCase):
+    def setUp(self) -> None:
+        # a real OpenCut may be listening on the default port of the machine running the tests
+        patcher = mock.patch.object(eb, "_port_open", return_value=False)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
     def test_unconfigured_editor_explains_the_setup_and_never_starts(self) -> None:
-        with H.sandbox(), mock.patch.dict(os.environ, {}, clear=False):
+        with H.sandbox(), mock.patch.dict(os.environ, {}, clear=False), mock.patch.object(eb, "_port_open", return_value=False):
             os.environ.pop("OPENCUT_DIR", None)
             st = eb.status()
             self.assertEqual((False, False), (st["configured"], st["installed"]))
@@ -146,6 +152,7 @@ class StatusAndStartTests(unittest.TestCase):
             self.assertEqual((False, 3100), (eb.status()["configured"], eb.status()["port"]))
 
     def test_running_is_detected_by_the_port(self) -> None:
+        mock.patch.stopall()  # this one needs the real socket check
         with H.sandbox() as sb:
             srv_sock = socket.socket()
             srv_sock.bind(("127.0.0.1", 0))
@@ -165,8 +172,9 @@ class StatusAndStartTests(unittest.TestCase):
             app = sb.root / "oc" / "apps" / "web" / "node_modules" / "next" / "dist" / "bin"
             app.mkdir(parents=True)
             (app / "next").write_text("// stub", encoding="utf-8")
-            (sb.root / "editor.json").write_text(json.dumps({"opencut_dir": str(sb.root / "oc"), "port": 45871}), encoding="utf-8")
+            (sb.root / "editor.json").write_text(json.dumps({"opencut_dir": str(sb.root / "oc"), "port": 45871, "mode": "dev"}), encoding="utf-8")
             os.environ.pop("OPENCUT_DIR", None)
+            os.environ.pop("OPENCUT_MODE", None)
             self.assertTrue(eb.status()["installed"])
             calls = {}
 
@@ -184,6 +192,100 @@ class StatusAndStartTests(unittest.TestCase):
             self.assertEqual(["dev", "--turbopack", "-p", "45871"], calls["cmd"][2:])
             self.assertTrue(str(calls["kw"]["cwd"]).endswith(os.path.join("apps", "web")))
             self.assertTrue((sb.root / "debug" / "opencut.log").exists())
+
+    def _installed_editor(self, sb, port, **extra):
+        app = sb.root / "oc" / "apps" / "web"
+        (app / "node_modules" / "next" / "dist" / "bin").mkdir(parents=True)
+        (app / "node_modules" / "next" / "dist" / "bin" / "next").write_text("// stub", encoding="utf-8")
+        (app / "src" / "app" / "studio-import").mkdir(parents=True)
+        page = app / "src" / "app" / "studio-import" / "page.tsx"
+        page.write_text("// page", encoding="utf-8")
+        (sb.root / "editor.json").write_text(json.dumps({"opencut_dir": str(sb.root / "oc"), "port": port, **extra}), encoding="utf-8")
+        for k in ("OPENCUT_DIR", "OPENCUT_PORT", "OPENCUT_MODE"):
+            os.environ.pop(k, None)
+        return app, page
+
+    def test_default_mode_is_a_production_build_and_needs_one_when_missing(self) -> None:
+        with H.sandbox() as sb:
+            app, _page = self._installed_editor(sb, 45873)
+            st = eb.status()
+            self.assertEqual(("build", False, True), (st["mode"], st["built"], st["needs_build"]))
+            (app / ".next").mkdir()
+            (app / ".next" / "BUILD_ID").write_text("x", encoding="utf-8")
+            st = eb.status()
+            self.assertEqual((True, False), (st["built"], st["needs_build"]))
+            with mock.patch.dict(os.environ, {"OPENCUT_MODE": "dev"}):
+                self.assertEqual("dev", eb.status()["mode"])
+                self.assertFalse(eb.status()["needs_build"])  # dev mode never needs a build
+            (sb.root / "editor.json").write_text(json.dumps({"opencut_dir": str(sb.root / "oc"), "mode": "nonsense"}), encoding="utf-8")
+            self.assertEqual("build", eb.status()["mode"])
+
+    def test_a_build_older_than_the_import_page_is_stale(self) -> None:
+        with H.sandbox() as sb:
+            app, page = self._installed_editor(sb, 45874)
+            (app / ".next").mkdir()
+            marker = app / ".next" / "BUILD_ID"
+            marker.write_text("x", encoding="utf-8")
+            os.utime(marker, (1000, 1000))
+            os.utime(page, (2000, 2000))
+            self.assertTrue(eb.status()["needs_build"])
+            os.utime(marker, (3000, 3000))
+            self.assertFalse(eb.status()["needs_build"])
+
+    def test_start_builds_first_then_runs_next_start(self) -> None:
+        with H.sandbox() as sb:
+            app, _page = self._installed_editor(sb, 45875)
+            calls = {"run": [], "popen": []}
+
+            def fake_run(cmd, **kw):
+                calls["run"].append(cmd)
+                (app / ".next").mkdir(exist_ok=True)
+                (app / ".next" / "BUILD_ID").write_text("new", encoding="utf-8")
+                return mock.Mock(returncode=0)
+
+            ports = iter([False, False, True, True, True, True])
+            with mock.patch.object(eb.subprocess, "run", side_effect=fake_run),                     mock.patch.object(eb.subprocess, "Popen", side_effect=lambda cmd, **kw: calls["popen"].append(cmd) or mock.Mock()),                     mock.patch.object(eb, "_port_open", side_effect=lambda p: next(ports)),                     mock.patch.object(eb.time, "sleep"), mock.patch.object(eb.shutil, "which", return_value="node"):
+                res = eb.start()
+            self.assertTrue(res["started"], res)
+            self.assertTrue(res["built_now"])
+            self.assertEqual("build", calls["run"][0][-1])
+            self.assertEqual(["start", "-p", "45875"], calls["popen"][0][2:])
+            self.assertTrue((sb.root / "debug" / "opencut-build.log").exists())
+
+    def test_an_up_to_date_build_is_not_rebuilt(self) -> None:
+        with H.sandbox() as sb:
+            app, _page = self._installed_editor(sb, 45876)
+            (app / ".next").mkdir()
+            (app / ".next" / "BUILD_ID").write_text("x", encoding="utf-8")
+            ports = iter([False, True, True, True])
+            with mock.patch.object(eb.subprocess, "run") as run,                     mock.patch.object(eb.subprocess, "Popen", return_value=mock.Mock()),                     mock.patch.object(eb, "_port_open", side_effect=lambda p: next(ports)),                     mock.patch.object(eb.time, "sleep"), mock.patch.object(eb.shutil, "which", return_value="node"):
+                res = eb.start()
+            run.assert_not_called()
+            self.assertEqual((True, False), (res["started"], res["built_now"]))
+
+    def test_a_failed_build_is_reported_and_nothing_is_started(self) -> None:
+        with H.sandbox() as sb:
+            self._installed_editor(sb, 45877)
+            with mock.patch.object(eb.subprocess, "run", return_value=mock.Mock(returncode=1)),                     mock.patch.object(eb.subprocess, "Popen") as popen,                     mock.patch.object(eb, "_port_open", return_value=False), mock.patch.object(eb.shutil, "which", return_value="node"):
+                res = eb.start()
+            popen.assert_not_called()
+            self.assertFalse(res["started"])
+            self.assertIn("Build OpenCut thất bại", res["error"])
+            self.assertFalse(eb.status()["building"])  # the lock is released after a failure
+
+    def test_two_clicks_do_not_build_twice(self) -> None:
+        with H.sandbox() as sb:
+            self._installed_editor(sb, 45878)
+            self.assertTrue(eb._BUILD_LOCK.acquire(blocking=False))
+            try:
+                self.assertTrue(eb.status()["building"])
+                with mock.patch.object(eb.shutil, "which", return_value="node"), mock.patch.object(eb.subprocess, "run") as run:
+                    res = eb.build()
+                run.assert_not_called()
+                self.assertFalse(res["built"])
+                self.assertIn("đang được build", res["error"])
+            finally:
+                eb._BUILD_LOCK.release()
 
     def test_start_reports_a_missing_node(self) -> None:
         with H.sandbox() as sb:
