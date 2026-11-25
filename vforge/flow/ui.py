@@ -17,8 +17,11 @@ def _configure_flow_settings_dynamic(
     aspect_ratio: str = "9:16",
     use_frames_mode: bool = False,
     fixed_model_name: str = "",
+    model_pattern=None,
 ) -> str:
-    """Configure Google Flow settings and lock a fixed AI model across all scenes."""
+    """Configure Google Flow settings and lock an AI model. `model_pattern` (a compiled regex) picks the model option
+    by its text instead of `fixed_model_name`; the return value is the model Flow actually shows afterwards, so the
+    caller can tell when the requested model could not be selected."""
     selected_model = fixed_model_name
     trig = page.locator("button.settings-trigger-button")
     if trig.count() == 0:
@@ -66,14 +69,18 @@ def _configure_flow_settings_dynamic(
         model_select = overlay.locator("mat-select, button.model-select, [role='combobox']").first
         if model_select.count() > 0:
             cur_model_txt = (model_select.inner_text() or "").strip().replace("\n", " ")
-            if fixed_model_name and fixed_model_name.lower() not in cur_model_txt.lower():
+            already = bool(model_pattern.search(cur_model_txt)) if model_pattern is not None else fixed_model_name.lower() in cur_model_txt.lower()
+            if (fixed_model_name or model_pattern is not None) and not already:
                 model_select.click()
                 page.wait_for_timeout(500)
-                opt = page.locator("mat-option, [role='option']").filter(has_text=fixed_model_name).first
+                opt = page.locator("mat-option, [role='option']").filter(has_text=model_pattern if model_pattern is not None else fixed_model_name).first
                 if opt.count() > 0:
                     opt.click()
                     page.wait_for_timeout(500)
-                    selected_model = fixed_model_name
+                    try:
+                        selected_model = (model_select.inner_text() or "").strip().replace("\n", " ") or fixed_model_name
+                    except Exception:
+                        selected_model = fixed_model_name
                 else:
                     page.keyboard.press("Escape")
                     page.wait_for_timeout(300)

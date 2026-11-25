@@ -6,7 +6,7 @@
  *  - Active scenes in a 5-scene parallel wave highlight live (`rendering` -> `done`).
  */
 
-import { escAttr, escHtml, fmtClock, fmtFull, icon } from "./api.js?v=20261130";
+import { escAttr, escHtml, fmtClock, fmtFull, icon } from "./api.js?v=20261201";
 
 /**
  * Parse `/api/job-status` logs to detect which scene orders (#01..#NN) are currently
@@ -83,6 +83,7 @@ function createSceneCardSkeleton(scId) {
         <span class="scene-badge" data-role="badge"></span>
         <span class="scene-timeline" data-role="timeline"></span>
         <span class="scene-state-pill" data-role="statePill"></span>
+        <span class="scene-model-pill" data-role="modelPill" hidden></span>
       </div>
       <div class="scene-actions">
         <button type="button" class="btn-ghost icon-btn btn-sm" title="Chuyển cảnh lên" aria-label="Chuyển cảnh lên" data-action="move-up">${icon("arrow-up")}</button>
@@ -137,6 +138,14 @@ function createSceneCardSkeleton(scId) {
         </div>
         <div class="media-preview" data-slot="video"></div>
         <div class="slot-time" data-role="vidTime"></div>
+        <div class="model-picker">
+          <label for="sc_model_${scId}">${icon("bolt", "ic-sm")}Model tạo video</label>
+          <select id="sc_model_${scId}" data-field="vmodel" aria-label="Model tạo video của cảnh"></select>
+          <label class="key-check" title="Cảnh quyết định video viral (hook, khoảnh khắc chứng minh, cảnh sản phẩm rõ bao bì): tự dùng Veo 3 Quality khi model để Tự động">
+            <input type="checkbox" id="sc_key_${scId}" data-field="key" /><span>Cảnh quan trọng (viral)</span>
+          </label>
+          <div class="model-used" data-role="modelUsed" hidden></div>
+        </div>
         <button type="button" class="btn-secondary btn-sm btn-block" data-action="retry-video">${icon("refresh", "ic-sm")}<span data-role="retryLabel"></span></button>
       </div>
     </div>
@@ -174,7 +183,7 @@ function createSceneCardSkeleton(scId) {
   `;
 
   card.addEventListener("input", (ev) => {
-    if (ev.target && ev.target.matches("input, textarea")) {
+    if (ev.target && ev.target.matches("input, textarea, select")) {
       card.classList.add("dirty");
       const pill = card.querySelector('[data-role="statePill"]');
       if (pill && !card.classList.contains("rendering")) {
@@ -185,6 +194,37 @@ function createSceneCardSkeleton(scId) {
   });
 
   return card;
+}
+
+/** Model combobox + "key scene" checkbox + the pill in the header; never overwrites unsaved edits of the card. */
+function patchModelPicker(card, sc, project, isDirty) {
+  const sel = card.querySelector('[data-field="vmodel"]');
+  const key = card.querySelector('[data-field="key"]');
+  const models = project.video_models || [];
+  const sig = models.map((m) => m.key).join("|");
+  if (sel && sel.dataset.sig !== sig) {
+    sel.dataset.sig = sig;
+    sel.innerHTML = models.map((m) => `<option value="${escAttr(m.key)}" title="${escAttr(m.hint || "")}">${escHtml(m.label)}</option>`).join("");
+  }
+  if (!isDirty) {
+    if (sel && sel.value !== (sc.video_model || "auto")) sel.value = sc.video_model || "auto";
+    if (key) key.checked = Boolean(sc.key_scene);
+  }
+  const eff = sc.video_model_effective || "omni-flash";
+  const premium = eff === "veo3-quality";
+  const pill = card.querySelector('[data-role="modelPill"]');
+  if (pill) {
+    pill.hidden = !premium;
+    pill.textContent = premium ? `★ ${sc.video_model_effective_label || "Veo 3 Quality"}` : "";
+    pill.title = premium ? (sc.key_reason ? `Cảnh quan trọng: ${sc.key_reason}` : "Cảnh này render bằng model cao cấp") : "";
+  }
+  card.classList.toggle("is-key", premium);
+  const used = card.querySelector('[data-role="modelUsed"]');
+  if (used) {
+    const text = sc.video_model_used ? `Clip hiện tại tạo bằng: ${sc.video_model_used}` : "";
+    used.hidden = !text;
+    if (used.textContent !== text) used.textContent = text;
+  }
 }
 
 function setSlotTime(el, ts, label) {
@@ -237,6 +277,7 @@ function patchSceneCard(card, sc, project, isRendering, filterMode) {
   card.querySelector('[data-role="saveLabel"]').textContent = `Lưu cảnh #${sc.scene_order}`;
   card.querySelector('[data-role="bothLabel"]').textContent = `Tạo ảnh + video #${sc.scene_order}`;
 
+  patchModelPicker(card, sc, project, isDirty);
   setSlotTime(card.querySelector('[data-role="imgTime"]'), sc.first_frame_at, "Ảnh tạo lúc");
   setSlotTime(card.querySelector('[data-role="vidTime"]'), sc.video_clip_at, "Video tạo lúc");
 

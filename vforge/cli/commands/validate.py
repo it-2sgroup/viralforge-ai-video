@@ -111,6 +111,12 @@ def cmd_plan_validate(args: argparse.Namespace) -> int:
                 f"Cảnh #{idx:02d}: Prompt nhắc tới túi/bao bì nhưng đang gắn `{ref_img}` (chỉ có xấp giấy, dễ làm AI tự bịa bao bì). Đề xuất đổi sang {hint}."
             )
 
+    from vforge.flow import video_models
+
+    model_errors, model_warnings = video_models.check_plan_scenes(scenes)
+    errors.extend(model_errors)
+    warnings.extend(model_warnings)
+
     if not getattr(args, "skip_depth_check", False):
         from vforge.cli.commands.deep_research import started_at
         from vforge.research import evidence

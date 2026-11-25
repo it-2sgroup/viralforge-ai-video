@@ -371,12 +371,12 @@ def duplicate_video(conn, project_id: int, user_id: int, title: str = "") -> Opt
             """INSERT INTO scenes
                (project_id, scene_order, phase_label, duration_sec, framing, camera_move, transition_type, description_vi,
                 voiceover_vi, on_screen_text, image_prompt, video_prompt, ref_image_relpath, ref_keyframe_relpath,
-                first_frame_relpath, video_clip_relpath, status, updated_at)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', '', 'draft', ?)""",
+                first_frame_relpath, video_clip_relpath, status, video_model, key_scene, key_reason, updated_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', '', 'draft', ?, ?, ?, ?)""",
             (
                 new_id, s["scene_order"], s["phase_label"], s["duration_sec"], s["framing"], s["camera_move"],
                 s["transition_type"], s["description_vi"], s["voiceover_vi"], s["on_screen_text"], s["image_prompt"],
-                s["video_prompt"], s["ref_image_relpath"], s["ref_keyframe_relpath"], now,
+                s["video_prompt"], s["ref_image_relpath"], s["ref_keyframe_relpath"], s["video_model"], s["key_scene"], s["key_reason"], now,
             ),
         )
     conn.execute("UPDATE campaigns SET updated_at = ? WHERE id = ?", (now, src["campaign_id"]))

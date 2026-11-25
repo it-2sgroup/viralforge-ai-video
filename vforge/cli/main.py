@@ -35,6 +35,7 @@ Commands (All non-interactive, support `--json`, clear exit codes):
   python vf.py research-add <slug> --urls <url1> <url2> [--scenes 9] [--json]
   python vf.py brief-validate <slug> [--json]
   python vf.py plan-validate <slug> [--sync-db] [--json]
+  python vf.py scene-model <slug> [--scenes 1,8 --key --reason "..." | --model auto|omni-flash|veo3-quality]   # key scenes render with Veo 3 Quality
   python vf.py gen <slug> --step <images|videos|voice|all> [--scenes 1,2,3] [--json]
   python vf.py edit <slug> [--speed 1.55] [--json]
 ==============================================================================
@@ -56,6 +57,7 @@ from vforge.cli.commands.project import cmd_new, cmd_status
 from vforge.cli.commands.research import cmd_research_add
 from vforge.cli.commands.step import cmd_step
 from vforge.cli.commands.retry import cmd_retry
+from vforge.cli.commands.scene_model import cmd_scene_model
 from vforge.cli.commands.validate import cmd_brief_validate, cmd_plan_validate
 from vforge.cli.commands.workspace_cmd import cmd_flow_cleanup, cmd_workspace
 from vforge.cli.legacy import LEGACY_HANDLERS, add_legacy_subparsers
@@ -98,6 +100,15 @@ def main() -> None:
     c_fp.add_argument("--set", dest="set_url", type=str, default="", help="Bind an existing Flow project URL (https://flow.google.com/u/<n>/project/<id>) instead of creating a new one")
     c_fp.add_argument("--forget", action="store_true", help="Forget the binding: the next render creates a fresh Flow project (the old one stays in Flow)")
     c_fp.add_argument("--json", action="store_true")
+
+    p_sm = sub.add_parser("scene-model", help="Choose the Flow video model per scene / mark key scenes (Veo 3 Quality); no flags = show the current choice")
+    p_sm.add_argument("slug", type=str)
+    p_sm.add_argument("--scenes", type=str, default="", help="Scene numbers to change, e.g. 1,8,14")
+    p_sm.add_argument("--model", type=str, default=None, help="auto (by key scene) | omni-flash | veo3-quality")
+    p_sm.add_argument("--key", action="store_true", help="Mark the scenes as key scenes (rendered with Veo 3 Quality unless a model is forced)")
+    p_sm.add_argument("--no-key", action="store_true", help="Unmark the scenes")
+    p_sm.add_argument("--reason", type=str, default=None, help="Why this scene decides whether the video goes viral")
+    p_sm.add_argument("--json", action="store_true")
 
     p_sp = sub.add_parser("step", help="Report a research step of projects/<slug>/ (sources, analysis, brief, plan, validate) so the Web Studio shows it live; no step = list them")
     p_sp.add_argument("slug", type=str)
@@ -263,7 +274,7 @@ def main() -> None:
         "new": cmd_new, "campaign": cmd_campaign, "research-plan": cmd_research_plan, "source": cmd_source, "research-check": cmd_research_check, "step": cmd_step, "status": cmd_status, "flow-doctor": cmd_flow_doctor, "flow-login": cmd_flow_login,
         "flow-rotate": cmd_flow_rotate, "research-add": cmd_research_add, "brief-validate": cmd_brief_validate,
         "plan-validate": cmd_plan_validate, "gen": cmd_gen, "edit": cmd_edit, "retry": cmd_retry,
-        "flow-accounts": cmd_flow_accounts, "batch": cmd_batch, "workspace": cmd_workspace, "flow-cleanup": cmd_flow_cleanup,
+        "flow-accounts": cmd_flow_accounts, "scene-model": cmd_scene_model, "batch": cmd_batch, "workspace": cmd_workspace, "flow-cleanup": cmd_flow_cleanup,
         **LEGACY_HANDLERS,
     }
     try:

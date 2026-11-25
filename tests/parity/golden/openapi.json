@@ -441,10 +441,13 @@
         "duration_sec": "anyOf",
         "framing": "anyOf",
         "image_prompt": "anyOf",
+        "key_reason": "anyOf",
+        "key_scene": "anyOf",
         "on_screen_text": "anyOf",
         "phase_label": "anyOf",
         "ref_image_relpath": "anyOf",
         "transition_type": "anyOf",
+        "video_model": "anyOf",
         "video_prompt": "anyOf",
         "voiceover_vi": "anyOf"
       },

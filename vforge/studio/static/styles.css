@@ -1335,3 +1335,15 @@ details[open] > summary > .rp-chev .ic { transform: rotate(180deg); }
 .st-row.is-total { margin-top: 4px; border-top: 1px solid var(--line); border-bottom: 0; padding-top: 7px; font-weight: 700; }
 .st-row.is-total .st-name, .st-row.is-total .st-at { color: var(--text-1, var(--text-2)); }
 .meta-chip.is-ok { color: var(--ok); }
+
+/* ---------- Video model per scene ---------- */
+.model-picker { display: flex; flex-direction: column; gap: 6px; padding: 6px 2px 2px; }
+.model-picker label:not(.key-check) { display: inline-flex; align-items: center; gap: 6px; font-size: 11px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: var(--text-3); }
+.model-picker select { width: 100%; }
+.key-check { display: inline-flex; align-items: center; gap: 7px; font-size: 12.5px; color: var(--text-2); cursor: pointer; }
+.key-check input { width: auto; margin: 0; }
+.model-used { font-size: 11px; color: var(--text-3); }
+.scene-model-pill { display: inline-flex; align-items: center; padding: 3px 9px; border-radius: 999px; font-size: 11px; font-weight: 700; color: var(--accent); background: var(--accent-soft); border: 1px solid var(--accent-line); }
+.scene-model-pill[hidden] { display: none; }
+.scene-card.is-key { border-color: var(--accent-line); }
+.meta-chip.is-warn { color: var(--danger); }

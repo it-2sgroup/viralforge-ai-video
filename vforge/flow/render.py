@@ -24,6 +24,7 @@ from vforge.flow import matching as flow_matching
 from vforge.flow import tracker as flow_tracker
 from vforge.flow import campaign_project as flow_campaign_project
 from vforge.flow import ui as flow_ui
+from vforge.flow import video_models
 from vforge.media import assemble as media_assemble
 
 
@@ -353,12 +354,6 @@ def run_project_scenes_worker(
 
                 # STEP 2: PARALLEL VIDEO GENERATION (Veo 720p - Fire-and-Collect) WITH REFERENCE IMAGE
                 if gen_mode in ("video", "both"):
-                    locked_vid_model = flow_ui._configure_flow_settings_dynamic(
-                        page, media_type="video", aspect_ratio=aspect_ratio, use_frames_mode=False, fixed_model_name="Omni 1.2 Flash"
-                    ) or "Omni 1.2 Flash (Veo 720p)"
-                    tracker.log(
-                        f"🔒 [KHÓA MODEL VIDEO CỐ ĐỊNH]: {locked_vid_model} · Chế độ Bắn Song Song {parallel_window} cảnh/lô · Thành phần Tham Chiếu · {aspect_ratio} · 720p · x1"
-                    )
                     existing_vids = _extract_all_video_urls_on_page(page, max_cards=max(15, parallel_window * 3))
                     known_vids = {v["src"] for v in existing_vids if v.get("src")}
 
@@ -377,101 +372,118 @@ def run_project_scenes_worker(
                         else:
                             todo_vid_scenes.append(fresh_sc)
 
-                    total_waves = (len(todo_vid_scenes) + parallel_window - 1) // parallel_window
-                    for w_idx in range(0, len(todo_vid_scenes), parallel_window):
-                        wave = todo_vid_scenes[w_idx : w_idx + parallel_window]
-                        wave_num = (w_idx // parallel_window) + 1
-                        wave_lbl = ", ".join(f"#{s['scene_order']:02d}" for s in wave)
+                    groups = video_models.group_scenes(todo_vid_scenes)
+                    if groups:
+                        tracker.log("🎬 Model video theo cảnh: " + " · ".join(
+                            f"{video_models.label(k)} → " + ", ".join(f"#{s['scene_order']:02d}" for s in g) for k, g in groups
+                        ))
+                    for model_key, group_scenes in groups:
+                        locked_vid_model = flow_ui._configure_flow_settings_dynamic(
+                            page, media_type="video", aspect_ratio=aspect_ratio, use_frames_mode=False,
+                            fixed_model_name=video_models.label(model_key), model_pattern=video_models.option_pattern(model_key),
+                        ) or video_models.label(model_key)
                         tracker.log(
-                            f"⚡ [Lô Video Song Song {wave_num}/{total_waves}] Đang bắn liên hoàn {len(wave)} cảnh ({wave_lbl}) lên cụm GPU Google Flow Veo..."
+                            f"🔒 [MODEL VIDEO]: {locked_vid_model} cho cảnh {', '.join('#%02d' % s['scene_order'] for s in group_scenes)} · Bắn Song Song {parallel_window} cảnh/lô · Thành phần Tham Chiếu · {aspect_ratio} · 720p · x1"
                         )
-
-                        # PHASE 1: Rapid-Fire Submit all scenes in the parallel wave (~3-4s per scene)
-                        for sc in wave:
-                            ff_rel = sc.get("first_frame_relpath") or ""
-                            ref_rel = sc.get("ref_image_relpath") or ""
-                            attach_imgs = _resolve_scene_ref_images(ref_rel, None)
-                            if not attach_imgs and use_first_frame and ff_rel and (_under_root(ff_rel)).exists():
-                                attach_imgs = [_under_root(ff_rel)]
-                            elif not attach_imgs and default_ref_path and default_ref_path.exists():
-                                attach_imgs = [default_ref_path]
-
-                            flow_ui._submit_scene_to_flow_composer(page, sc, "video", attach_imgs, sniffer, tracker)
-
-                        # PHASE 2: Concurrent Poll & Collect all scenes in the wave as they render in parallel
-                        pending_map: Dict[int, dict] = {int(sc["id"]): sc for sc in wave}
-                        t0 = time.time()
-                        wave_timeout = 240 + 25 * max(0, len(wave) - 1)
-                        idle_render_streaks = 0
-
-                        while pending_map and time.time() - t0 < wave_timeout:
-                            page.wait_for_timeout(6000)
-                            if page.is_closed():
-                                raise RuntimeError("Trình duyệt Google Flow đã bị đóng giữa chừng khi đang render song song.")
-                            if "/about" in page.url or "accounts.google.com" in page.url:
-                                raise RuntimeError("Phiên Google Flow bị đăng xuất khi đang render song song.")
-
-                            # Remove any scene that Google Flow explicitly reported as FAILED/FILTERED in network RPC
-                            for fail_sid, fail_reason in list(sniffer.failed_scenes.items()):
-                                if fail_sid in pending_map:
-                                    f_sc = pending_map.pop(fail_sid)
-                                    tracker.log(f"⚠️ [Cảnh #{f_sc['scene_order']:02d}] Google Flow báo lỗi render ({fail_reason}).")
-                                    tracker.completed_steps += 1
-
-                            if not pending_map:
-                                break
-
-                            rendering_cnt = _count_rendering_cards_on_page(page)
-                            if rendering_cnt == 0 and time.time() - t0 > 18:
-                                idle_render_streaks += 1
-                            else:
-                                idle_render_streaks = 0
-
-                            cur_cards = _extract_all_video_urls_on_page(page, max_cards=max(len(wave) + 2, 6))
-                            unclaimed_cards = [
-                                c for c in cur_cards
-                                if c.get("src") and c["src"] not in known_vids and int(c.get("card_index", 0)) < len(wave) + 2
-                            ]
-
-                            all_settled = (
-                                (rendering_cnt == 0 and (len(unclaimed_cards) >= len(pending_map) or idle_render_streaks >= 2))
-                                or (time.time() - t0 >= wave_timeout - 15)
-                            )
-
-                            pending_list = [sc for sc in wave if int(sc["id"]) in pending_map]
-                            matched_urls = flow_matching.match_completed_cards_to_scenes(
-                                pending_scenes=pending_list,
-                                unclaimed_cards=unclaimed_cards,
-                                sniffer=sniffer,
-                                all_wave_settled=all_settled,
-                            )
-
-                            elapsed = int(time.time() - t0)
-                            rem_lbl = ", ".join(f"#{s['scene_order']:02d}" for s in pending_list)
+                        if not video_models.text_matches(model_key, locked_vid_model):
+                            tracker.log(f"⚠️ Không chọn được model «{video_models.label(model_key)}» trong Google Flow (đang là «{locked_vid_model}»); các cảnh này sẽ render bằng model đang chọn.")
+                        known_vids |= {v["src"] for v in _extract_all_video_urls_on_page(page, max_cards=max(15, parallel_window * 3)) if v.get("src")}
+                        total_waves = (len(group_scenes) + parallel_window - 1) // parallel_window
+                        for w_idx in range(0, len(group_scenes), parallel_window):
+                            wave = group_scenes[w_idx : w_idx + parallel_window]
+                            wave_num = (w_idx // parallel_window) + 1
+                            wave_lbl = ", ".join(f"#{s['scene_order']:02d}" for s in wave)
                             tracker.log(
-                                f"   ⏳ [Lô {wave_num}/{total_waves}] Đang render song song {len(pending_map)} cảnh ({rem_lbl})... "
-                                f"({elapsed}s · Đang xoay: {rendering_cnt} thẻ · Mới xong: {len(unclaimed_cards)} clip)"
+                                f"⚡ [Lô Video Song Song {wave_num}/{total_waves}] Đang bắn liên hoàn {len(wave)} cảnh ({wave_lbl}) lên cụm GPU Google Flow Veo..."
                             )
 
-                            saved_any_in_tick = False
-                            for sid, v_url in matched_urls.items():
-                                sc_obj = pending_map.get(sid)
-                                if not sc_obj:
-                                    continue
-                                known_vids.add(v_url)
-                                if _save_completed_scene_video(context, proj_dir, sc_obj, v_url, force_regenerate, len(scenes), tracker):
-                                    pending_map.pop(sid, None)
-                                    tracker.completed_steps += 1
-                                    saved_any_in_tick = True
+                            # PHASE 1: Rapid-Fire Submit all scenes in the parallel wave (~3-4s per scene)
+                            for sc in wave:
+                                ff_rel = sc.get("first_frame_relpath") or ""
+                                ref_rel = sc.get("ref_image_relpath") or ""
+                                attach_imgs = _resolve_scene_ref_images(ref_rel, None)
+                                if not attach_imgs and use_first_frame and ff_rel and (_under_root(ff_rel)).exists():
+                                    attach_imgs = [_under_root(ff_rel)]
+                                elif not attach_imgs and default_ref_path and default_ref_path.exists():
+                                    attach_imgs = [default_ref_path]
 
-                            if saved_any_in_tick:
-                                media_assemble.assemble_project_video(project_id)
+                                flow_ui._submit_scene_to_flow_composer(page, sc, "video", attach_imgs, sniffer, tracker)
 
-                        for sid, leftover_sc in list(pending_map.items()):
-                            tracker.log(f"⚠️ [Cảnh #{leftover_sc['scene_order']:02d}] Hết thời gian chờ render video trong lô song song.")
-                            tracker.completed_steps += 1
+                            # PHASE 2: Concurrent Poll & Collect all scenes in the wave as they render in parallel
+                            pending_map: Dict[int, dict] = {int(sc["id"]): sc for sc in wave}
+                            t0 = time.time()
+                            wave_timeout = 240 + 25 * max(0, len(wave) - 1)
+                            idle_render_streaks = 0
 
-                        flow_chrome.persist_rotated_cookies(context, acc["id"])
+                            while pending_map and time.time() - t0 < wave_timeout:
+                                page.wait_for_timeout(6000)
+                                if page.is_closed():
+                                    raise RuntimeError("Trình duyệt Google Flow đã bị đóng giữa chừng khi đang render song song.")
+                                if "/about" in page.url or "accounts.google.com" in page.url:
+                                    raise RuntimeError("Phiên Google Flow bị đăng xuất khi đang render song song.")
+
+                                # Remove any scene that Google Flow explicitly reported as FAILED/FILTERED in network RPC
+                                for fail_sid, fail_reason in list(sniffer.failed_scenes.items()):
+                                    if fail_sid in pending_map:
+                                        f_sc = pending_map.pop(fail_sid)
+                                        tracker.log(f"⚠️ [Cảnh #{f_sc['scene_order']:02d}] Google Flow báo lỗi render ({fail_reason}).")
+                                        tracker.completed_steps += 1
+
+                                if not pending_map:
+                                    break
+
+                                rendering_cnt = _count_rendering_cards_on_page(page)
+                                if rendering_cnt == 0 and time.time() - t0 > 18:
+                                    idle_render_streaks += 1
+                                else:
+                                    idle_render_streaks = 0
+
+                                cur_cards = _extract_all_video_urls_on_page(page, max_cards=max(len(wave) + 2, 6))
+                                unclaimed_cards = [
+                                    c for c in cur_cards
+                                    if c.get("src") and c["src"] not in known_vids and int(c.get("card_index", 0)) < len(wave) + 2
+                                ]
+
+                                all_settled = (
+                                    (rendering_cnt == 0 and (len(unclaimed_cards) >= len(pending_map) or idle_render_streaks >= 2))
+                                    or (time.time() - t0 >= wave_timeout - 15)
+                                )
+
+                                pending_list = [sc for sc in wave if int(sc["id"]) in pending_map]
+                                matched_urls = flow_matching.match_completed_cards_to_scenes(
+                                    pending_scenes=pending_list,
+                                    unclaimed_cards=unclaimed_cards,
+                                    sniffer=sniffer,
+                                    all_wave_settled=all_settled,
+                                )
+
+                                elapsed = int(time.time() - t0)
+                                rem_lbl = ", ".join(f"#{s['scene_order']:02d}" for s in pending_list)
+                                tracker.log(
+                                    f"   ⏳ [Lô {wave_num}/{total_waves}] Đang render song song {len(pending_map)} cảnh ({rem_lbl})... "
+                                    f"({elapsed}s · Đang xoay: {rendering_cnt} thẻ · Mới xong: {len(unclaimed_cards)} clip)"
+                                )
+
+                                saved_any_in_tick = False
+                                for sid, v_url in matched_urls.items():
+                                    sc_obj = pending_map.get(sid)
+                                    if not sc_obj:
+                                        continue
+                                    known_vids.add(v_url)
+                                    if _save_completed_scene_video(context, proj_dir, sc_obj, v_url, force_regenerate, len(scenes), tracker):
+                                        _record_model_used(sid, locked_vid_model)
+                                        pending_map.pop(sid, None)
+                                        tracker.completed_steps += 1
+                                        saved_any_in_tick = True
+
+                                if saved_any_in_tick:
+                                    media_assemble.assemble_project_video(project_id)
+
+                            for sid, leftover_sc in list(pending_map.items()):
+                                tracker.log(f"⚠️ [Cảnh #{leftover_sc['scene_order']:02d}] Hết thời gian chờ render video trong lô song song.")
+                                tracker.completed_steps += 1
+
+                            flow_chrome.persist_rotated_cookies(context, acc["id"])
 
                 flow_chrome.persist_rotated_cookies(context, acc["id"])
                 context.close()
@@ -484,6 +496,17 @@ def run_project_scenes_worker(
                 tracker.finish(False, f"❌ Lỗi thực thi Google Flow: {e}")
             else:
                 tracker.log(f"❌ Lỗi trên tài khoản #{acc.get('id')}: {e}")
+
+
+def _record_model_used(scene_id: int, model_text: str) -> None:
+    """Remember which model Flow actually rendered a scene's clip with (shown in the Web Studio)."""
+    try:
+        c = core_db.get_db()
+        c.execute("UPDATE scenes SET video_model_used = ? WHERE id = ?", (str(model_text or "")[:80], int(scene_id)))
+        c.commit()
+        c.close()
+    except Exception:
+        pass
 
 
 def run_quick_playground_worker(user_id: int, creation_id: int) -> None:

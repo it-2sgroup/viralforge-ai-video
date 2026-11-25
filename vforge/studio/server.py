@@ -44,6 +44,7 @@ from vforge.studio import campaigns as campaign_store
 from vforge.studio import research_content
 from vforge.studio.genre_templates import VIDEO_GENRES, build_default_style_bible, build_dynamic_scenes
 from vforge.flow.common import parse_cookies_any_format
+from vforge.flow import video_models
 from vforge.research.harvester import collect_videos_from_inputs
 from vforge.research.deconstructor import deconstruct_single_video
 
@@ -244,6 +245,9 @@ class UpdateSceneReq(BaseModel):
     image_prompt: Optional[str] = None
     video_prompt: Optional[str] = None
     ref_image_relpath: Optional[str] = None
+    video_model: Optional[str] = None  # `auto` | `omni-flash` | `veo3-quality`
+    key_scene: Optional[bool] = None
+    key_reason: Optional[str] = None
 
 
 class MoveSceneReq(BaseModel):
@@ -861,8 +865,14 @@ def api_get_project_detail(project_id: int, user: dict = Depends(get_current_use
             sc["video_size_kb"] = 0
             sc["video_clip_at"] = None
 
+        sc["video_model"] = sc.get("video_model") or "auto"
+        sc["key_scene"] = bool(sc.get("key_scene"))
+        sc["video_model_effective"] = video_models.resolve(sc)
+        sc["video_model_effective_label"] = video_models.label(sc["video_model_effective"])
         scenes_out.append(sc)
 
+    p_dict["video_models"] = video_models.catalog()
+    p_dict["premium_budget"] = video_models.premium_budget(len(scenes_out))
     p_dict["target_duration"] = round(t_cursor, 2)
     p_dict["scenes"] = scenes_out
     p_dict["full_voiceover"] = " ".join(s["voiceover_vi"] for s in scenes_out if s.get("voiceover_vi"))
@@ -1160,6 +1170,10 @@ def api_update_scene(scene_id: int, req: UpdateSceneReq, user: dict = Depends(ge
         conn.close()
         raise HTTPException(status_code=404, detail="Không tìm thấy cảnh.")
 
+    if req.video_model is not None and not video_models.is_valid(req.video_model):
+        conn.close()
+        raise HTTPException(status_code=400, detail=f"Model video không hợp lệ: {req.video_model}. Chọn một trong: auto, {', '.join(video_models.MODELS)}.")
+    new_model = sc["video_model"] if req.video_model is None else ("" if video_models.normalize(req.video_model) == video_models.AUTO else video_models.normalize(req.video_model))
     fields = {
         "phase_label": req.phase_label if req.phase_label is not None else sc["phase_label"],
         "duration_sec": float(req.duration_sec) if req.duration_sec is not None else sc["duration_sec"],
@@ -1172,12 +1186,16 @@ def api_update_scene(scene_id: int, req: UpdateSceneReq, user: dict = Depends(ge
         "image_prompt": req.image_prompt if req.image_prompt is not None else sc["image_prompt"],
         "video_prompt": req.video_prompt if req.video_prompt is not None else sc["video_prompt"],
         "ref_image_relpath": req.ref_image_relpath if req.ref_image_relpath is not None else sc["ref_image_relpath"],
+        "video_model": new_model,
+        "key_scene": (1 if req.key_scene else 0) if req.key_scene is not None else sc["key_scene"],
+        "key_reason": req.key_reason.strip() if req.key_reason is not None else sc["key_reason"],
     }
     conn.execute(
         """UPDATE scenes
            SET phase_label = ?, duration_sec = ?, framing = ?, camera_move = ?,
                transition_type = ?, description_vi = ?, voiceover_vi = ?,
-               on_screen_text = ?, image_prompt = ?, video_prompt = ?, ref_image_relpath = ?, updated_at = ?
+               on_screen_text = ?, image_prompt = ?, video_prompt = ?, ref_image_relpath = ?,
+               video_model = ?, key_scene = ?, key_reason = ?, updated_at = ?
            WHERE id = ?""",
         (*fields.values(), time.time(), scene_id),
     )
@@ -1232,8 +1250,8 @@ def api_duplicate_scene(scene_id: int, user: dict = Depends(get_current_user)):
            (project_id, scene_order, phase_label, duration_sec, framing, camera_move,
             transition_type, description_vi, voiceover_vi, on_screen_text,
             image_prompt, video_prompt, ref_image_relpath, ref_keyframe_relpath, first_frame_relpath,
-            video_clip_relpath, status, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', 'draft', ?)""",
+            video_clip_relpath, status, video_model, key_scene, key_reason, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', 'draft', ?, ?, ?, ?)""",
         (
             sc["project_id"],
             sc["scene_order"] + 1,
@@ -1250,6 +1268,9 @@ def api_duplicate_scene(scene_id: int, user: dict = Depends(get_current_user)):
             sc["ref_image_relpath"],
             sc["ref_keyframe_relpath"],
             sc["first_frame_relpath"],
+            sc["video_model"],
+            sc["key_scene"],
+            sc["key_reason"],
             time.time(),
         ),
     )

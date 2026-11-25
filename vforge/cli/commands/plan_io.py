@@ -72,11 +72,33 @@ def export_project_to_plan_json(project_id: int, out_json_path: Path) -> dict:
             "ref_keyframe_relpath": s_dict.get("ref_keyframe_relpath", ""),
             "image_prompt": sanitize_veo_prompt(s_dict["image_prompt"]),
             "video_prompt": sanitize_veo_prompt(s_dict["video_prompt"]),
+            "key_scene": bool(s_dict.get("key_scene")),
+            "key_reason": s_dict.get("key_reason", ""),
+            "video_model": s_dict.get("video_model") or "auto",
         })
 
     out_json_path.parent.mkdir(parents=True, exist_ok=True)
     out_json_path.write_text(json.dumps(plan, ensure_ascii=False, indent=2), encoding="utf-8")
     return plan
+
+
+def _sync_model_fields(cur, pid: int, sc_order: int, sc: dict) -> None:
+    """Video model / key-scene fields of a plan scene -> DB. Only the keys the plan actually has are written, so a
+    re-sync of a plan that never mentions them keeps what was chosen in the Web Studio."""
+    from vforge.flow import video_models
+
+    sets, vals = [], []
+    if "video_model" in sc:
+        sets.append("video_model = ?")
+        vals.append("" if video_models.normalize(sc.get("video_model")) == video_models.AUTO else video_models.normalize(sc.get("video_model")))
+    if "key_scene" in sc:
+        sets.append("key_scene = ?")
+        vals.append(1 if sc.get("key_scene") else 0)
+    if "key_reason" in sc:
+        sets.append("key_reason = ?")
+        vals.append(str(sc.get("key_reason") or ""))
+    if sets:
+        cur.execute(f"UPDATE scenes SET {', '.join(sets)} WHERE project_id = ? AND scene_order = ?", (*vals, pid, sc_order))
 
 
 def import_plan_json_to_db(plan_json_path: Path, campaign_id: int = 0) -> int:
@@ -197,6 +219,8 @@ def import_plan_json_to_db(plan_json_path: Path, campaign_id: int = 0) -> int:
                     now,
                 ),
             )
+
+        _sync_model_fields(cur, pid, sc_order, sc)
 
     campaign_helpers.backfill_slugs(conn)  # a one-video campaign made by the DB trigger gets its slug now
     conn.commit()

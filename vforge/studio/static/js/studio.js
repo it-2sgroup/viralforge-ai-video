@@ -3,10 +3,10 @@
  * Connects UI events, modals, multi-account controls, and live parallel scene reconciliation.
  */
 
-import { apiCall, escAttr, escHtml, fmtClock, fmtDuration, fmtFull, getAuthToken, icon, setAuthToken, showToast } from "./api.js?v=20261130";
-import { parseRenderingSceneOrders, reconcileQuickGallery, reconcileScenesGrid } from "./dom.js?v=20261130";
-import { renderCampaignDetail, renderCampaignGrid, renderVideoSwitch, stageTime } from "./campaigns.js?v=20261130";
-import { renderResearch } from "./research.js?v=20261130";
+import { apiCall, escAttr, escHtml, fmtClock, fmtDuration, fmtFull, getAuthToken, icon, setAuthToken, showToast } from "./api.js?v=20261201";
+import { parseRenderingSceneOrders, reconcileQuickGallery, reconcileScenesGrid } from "./dom.js?v=20261201";
+import { renderCampaignDetail, renderCampaignGrid, renderVideoSwitch, stageTime } from "./campaigns.js?v=20261201";
+import { renderResearch } from "./research.js?v=20261201";
 
 const state = {
   currentUser: null,
@@ -450,6 +450,14 @@ function renderCurrentProject() {
   document.getElementById("metaAuthor").textContent = p.author_name || "Admin";
 
   renderStageTimes(p);
+  const premiumChip = document.getElementById("metaPremiumChip");
+  if (premiumChip) {
+    const n = (p.scenes || []).filter((s) => s.video_model_effective === "veo3-quality").length;
+    const budget = p.premium_budget || 0;
+    document.getElementById("metaPremium").textContent = `${n}/${budget}`;
+    premiumChip.classList.toggle("is-warn", n > budget);
+    premiumChip.title = n > budget ? "Vượt mức khuyến nghị: Veo 3 Quality tốn nhiều credit Flow" : "Số cảnh dùng Veo 3 Quality / mức khuyến nghị";
+  }
 
   const speedSel = document.getElementById("speedMultiplierInput");
   if (speedSel && p.speed_multiplier && document.activeElement !== speedSel) {
@@ -504,6 +512,8 @@ function renderCurrentProject() {
 async function saveScene(scId, { reload = true, toast = true } = {}) {
   const refEl = document.getElementById(`sc_ref_${scId}`);
   const ostEl = document.getElementById(`sc_ost_${scId}`);
+  const modelEl = document.getElementById(`sc_model_${scId}`);
+  const keyEl = document.getElementById(`sc_key_${scId}`);
   const res = await apiCall(`/api/scenes/${scId}`, "PUT", {
     phase_label: document.getElementById(`sc_phase_${scId}`).value,
     duration_sec: parseFloat(document.getElementById(`sc_dur_${scId}`).value || "3"),
@@ -514,6 +524,8 @@ async function saveScene(scId, { reload = true, toast = true } = {}) {
     image_prompt: document.getElementById(`sc_imgp_${scId}`).value,
     video_prompt: document.getElementById(`sc_vidp_${scId}`).value,
     ref_image_relpath: refEl ? refEl.value : undefined,
+    video_model: modelEl ? modelEl.value : undefined,
+    key_scene: keyEl ? keyEl.checked : undefined,
   });
   if (res.ok) {
     const card = document.getElementById(`scene-card-${scId}`);

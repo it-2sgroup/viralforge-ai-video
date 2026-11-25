@@ -4,6 +4,17 @@
 **Hợp đồng công khai** của toolkit gồm: tên lệnh và cờ CLI, endpoint và model của Web Studio, `schemas/*.json`, `layout_version` của workspace.
 Đổi hợp đồng bắt buộc tăng `VERSION`, thêm mục ở đây, rồi chạy `python tests/contract/update_fingerprint.py`.
 
+## [1.6.0] - 2026-11-25
+
+Chọn model tạo video theo từng cảnh: cảnh quan trọng quyết định video viral dùng Veo 3 Quality, các cảnh còn lại dùng Omni 1.2 Flash.
+
+### Thay đổi hợp đồng
+- **Mới:** trường cảnh `key_scene` (bool), `key_reason` (vì sao cảnh quyết định video viral) và `video_model` (`auto` | `omni-flash` | `veo3-quality`) trong `plan.json` (schema `plan.schema.json`, tuỳ chọn) và cột DB cùng tên trong bảng `scenes` (thêm `video_model_used` = model Flow thực sự đã dùng cho clip hiện tại). Thứ tự quyết định: `video_model` chọn rõ một model thì dùng model đó; không thì cảnh `key_scene` dùng Veo 3 Quality; còn lại Omni 1.2 Flash. `plan-validate` chỉ ghi các trường có trong plan nên không xoá lựa chọn đã đặt trên Web Studio.
+- **Mới:** `vf scene-model <slug> [--scenes 1,8,14] [--key | --no-key] [--reason "..."] [--model auto|omni-flash|veo3-quality]` (không cờ = xem lựa chọn hiện tại; ghi vào `plan.json` và DB, không cần `plan-validate` lại).
+- **Đổi hành vi:** `plan-validate` báo lỗi nếu `video_model` không hợp lệ; cảnh báo khi video từ 5 cảnh trở lên chưa có cảnh quan trọng nào, cảnh 1 (hook) chưa dùng Veo 3 Quality, cảnh quan trọng thiếu `key_reason`, hoặc số cảnh Veo 3 Quality vượt mức khuyến nghị (một phần tư số cảnh, tối thiểu 2) vì tốn nhiều credit Flow.
+- **Đổi hành vi:** `gen`, `retry`, `batch` và các nút tạo video của Web Studio nhóm cảnh theo model: render lần lượt từng nhóm (Omni 1.2 Flash trước), chọn đúng model trong Google Flow trước mỗi nhóm; không chọn được model yêu cầu thì ghi cảnh báo rõ và dùng model đang chọn (kết quả thật ghi ở `video_model_used`).
+- **API/Giao diện:** `PUT /api/scenes/{id}` nhận `video_model`, `key_scene`, `key_reason` (400 nếu model sai); `GET /api/projects/{id}` trả thêm `video_models`, `premium_budget` và mỗi cảnh có `video_model_effective`; thẻ cảnh có hộp chọn "Model tạo video" và ô "Cảnh quan trọng (viral)", nhãn ★ ở cảnh dùng Veo 3 Quality, dòng "Clip hiện tại tạo bằng: ...", thanh đầu trang có "Cảnh Veo 3 Quality n/mức khuyến nghị".
+
 ## [1.5.0] - 2026-11-25
 
 Mỗi chiến dịch tạo ảnh và video trong dự án Google Flow RIÊNG của nó. Trước đây mọi chiến dịch dùng chung một dự án Flow nên ảnh tải lên của các sản phẩm nằm lẫn nhau và video của sản phẩm này có thể chứa bao bì của sản phẩm kia (ví dụ túi ZENSIP trong video SAIZA).

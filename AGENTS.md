@@ -125,6 +125,12 @@ Dựa trên `brief.json` và các ảnh Keyframe đã nhìn, viết **`projects/
 
 4. **Bám ý được chọn:** cảnh 1 thực hiện đúng `hook` của ý trong `concepts.json`; lời thoại dùng `phrases` nguyên văn của khách khi hợp; mỗi cảnh phục vụ một nỗi đau hoặc phản đối trong `insights.json`. Điểm đột biến (`twist`) phải nhìn thấy được trên hình, không chỉ nằm trong lời.
 
+5. **Cảnh quan trọng và model video (`key_scene`):** phần lớn cảnh là cảnh thường, render bằng Omni 1.2 Flash (nhanh, rẻ). Chỉ một số ít cảnh **quyết định video có viral hay không** mới dùng Veo 3 Quality (chi tiết cao, chuyển động ổn định, chữ trên bao bì đọc được, nhưng tốn nhiều credit Flow). Đánh dấu `"key_scene": true` kèm `"key_reason": "..."` cho đúng các cảnh sau, theo thứ tự ưu tiên:
+   1. **Cảnh hook** (cảnh 1, 3 giây đầu quyết định người xem dừng lại): bắt buộc, trừ khi ý tưởng không có hook thị giác.
+   2. **Cảnh chứng minh điểm đột biến** (`twist` trong `concepts.json`): khoảnh khắc nhìn thấy kết quả hoặc bằng chứng sản phẩm (nước tan, sàn khô không dấu chân, trước/sau).
+   3. **Cảnh sản phẩm hero / CTA cuối**: bao bì phải đọc rõ chữ và logo.
+   Tối đa **một phần tư số cảnh (tối thiểu 2)**; cảnh chuyển, cảnh đệm, cảnh người đi lại thì để mặc định. Đặt/đổi nhanh: `vf scene-model <slug> --scenes 1,8,15 --key --reason "..."`; ép một cảnh dùng model khác: `--model omni-flash|veo3-quality`. Người dùng cũng đổi được model từng cảnh bằng hộp chọn "Model tạo video" trên Web Studio. `plan-validate` cảnh báo khi thiếu cảnh quan trọng, cảnh 1 chưa là cảnh quan trọng, thiếu `key_reason` hoặc dùng Veo 3 Quality quá nhiều.
+
 Kiểm tra và đồng bộ vào Database Web Studio (`--no-sync-db` nếu chỉ muốn kiểm tra). Khi dự án đã có `research_plan.json`, `plan-validate` **chặn** nếu độ sâu nghiên cứu chưa đạt (`--skip-depth-check` chỉ khi người dùng yêu cầu rõ):
 ```powershell
 vf plan-validate <slug> --json

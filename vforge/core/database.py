@@ -259,6 +259,11 @@ def init_db() -> None:
         "ALTER TABLE campaigns ADD COLUMN auto INTEGER NOT NULL DEFAULT 0;",
         # v2.6: folder name `projects/<slug>/` of a video made with `vf` (research content is read from there)
         "ALTER TABLE projects ADD COLUMN slug TEXT NOT NULL DEFAULT '';",
+        # v2.7: video model per scene (`auto` = by key_scene) and the premium "key scene" flag; `video_model_used` = what Flow really rendered with
+        "ALTER TABLE scenes ADD COLUMN video_model TEXT NOT NULL DEFAULT '';",
+        "ALTER TABLE scenes ADD COLUMN key_scene INTEGER NOT NULL DEFAULT 0;",
+        "ALTER TABLE scenes ADD COLUMN key_reason TEXT NOT NULL DEFAULT '';",
+        "ALTER TABLE scenes ADD COLUMN video_model_used TEXT NOT NULL DEFAULT '';",
     ]:
         try:
             cur.execute(alter_sql)

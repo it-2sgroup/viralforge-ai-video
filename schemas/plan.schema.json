@@ -33,7 +33,10 @@
           "ref_image_relpath": {"type": "string", "description": "Ảnh sản phẩm của cảnh, đường dẫn tính từ gốc workspace (ví dụ reference/ten-anh.png)."},
           "ref_keyframe_relpath": {"type": "string"},
           "image_prompt": {"type": "string", "minLength": 1},
-          "video_prompt": {"type": "string", "minLength": 1}
+          "video_prompt": {"type": "string", "minLength": 1},
+          "key_scene": {"type": "boolean", "description": "Cảnh quyết định video viral (hook, khoảnh khắc chứng minh điểm đột biến, cảnh sản phẩm rõ bao bì): render bằng Veo 3 Quality. Mức khuyến nghị: tối đa một phần tư số cảnh (tối thiểu 2)."},
+          "key_reason": {"type": "string", "description": "Vì sao cảnh này quyết định video viral (bắt buộc khi key_scene = true)."},
+          "video_model": {"type": "string", "enum": ["auto", "omni-flash", "veo3-quality"], "description": "auto = theo key_scene (cảnh quan trọng dùng veo3-quality, còn lại omni-flash); đặt rõ một model để ép."}
         }
       }
     }
