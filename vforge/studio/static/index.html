@@ -4,8 +4,8 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Flow Studio — Xưởng Video AI</title>
-  <script src="/static/js/theme.js?v=20261203"></script>
-  <link rel="stylesheet" href="/static/styles.css?v=20261203" />
+  <script src="/static/js/theme.js?v=20261204"></script>
+  <link rel="stylesheet" href="/static/styles.css?v=20261204" />
 </head>
 <body>
 
@@ -170,6 +170,7 @@
           <span class="meta-chip">Thời lượng <strong id="metaDuration">-</strong></span>
           <span class="meta-chip">Người tạo <strong id="metaAuthor">-</strong></span>
           <span class="meta-chip" id="metaPremiumChip">Cảnh Veo 3 Quality <strong id="metaPremium">-</strong></span>
+          <span class="meta-chip" id="metaEditReqChip" hidden>Dựng bằng AI <strong id="metaEditReq">-</strong></span>
           <span class="meta-chip" id="metaCreatedChip" hidden>Tạo lúc <strong id="metaCreated">-</strong></span>
           <span class="meta-chip is-ok" id="metaFinishedChip" hidden>Hoàn thành lúc <strong id="metaFinished">-</strong></span>
         </div>
@@ -185,6 +186,7 @@
         <button type="button" class="btn-secondary" data-ui="openStyleBibleModal"><svg class="ic"><use href="#i-palette"/></svg>Hồ sơ đồng nhất</button>
         <button type="button" class="btn-secondary" data-ui="openAddSceneModal"><svg class="ic"><use href="#i-plus"/></svg>Thêm cảnh</button>
         <button type="button" class="btn-primary" id="openEditorBtn" data-ui="openEditorFromStudio" disabled title="Cần đủ clip cho mọi cảnh"><svg class="ic"><use href="#i-pencil"/></svg>Mở editor</button>
+        <button type="button" class="btn-accent" id="askEditBtn" data-ui="askAgentEdit" disabled title="Cần đủ clip cho mọi cảnh"><svg class="ic"><use href="#i-zap"/></svg><span id="askEditLabel">Nhờ AI dựng</span></button>
       </div>
     </div>
 
@@ -547,6 +549,26 @@
   </div>
 
   <!-- MODAL 2: ADD SCENE -->
+  <div id="askEditModal" class="modal-backdrop">
+    <div class="modal">
+      <div class="modal-head">
+        <span class="h-ico"><svg class="ic"><use href="#i-zap"/></svg></span>
+        <div>
+          <h3>Nhờ AI dựng video</h3>
+          <div class="modal-sub">Gửi yêu cầu cho Agent (Claude hoặc Agent khác đang mở phiên làm việc). Agent đọc video này, lập kế hoạch dựng theo short-video-kit, rồi báo kết quả. Bạn xem trạng thái ngay trên trang này.</div>
+        </div>
+      </div>
+      <div class="field-col">
+        <label for="askEditNote">Yêu cầu thêm (không bắt buộc)</label>
+        <textarea id="askEditNote" rows="4" placeholder="Ví dụ: nhạc nền sôi động, phụ đề tiếng Việt cỡ lớn, hook 3 giây đầu mạnh hơn, giữ nguyên chữ nổi cảnh 1..."></textarea>
+      </div>
+      <div class="modal-actions">
+        <button type="button" class="btn-ghost" data-close-modal="askEditModal">Hủy</button>
+        <button type="button" class="btn-primary" data-ui="submitEditRequest"><svg class="ic"><use href="#i-zap"/></svg>Gửi yêu cầu</button>
+      </div>
+    </div>
+  </div>
+
   <div id="addSceneModal" class="modal-backdrop">
     <div class="modal">
       <div class="modal-head">
@@ -768,6 +790,6 @@
   <!-- Toasts -->
   <div id="toastStack" class="toast-stack" aria-live="polite"></div>
 
-  <script type="module" src="/static/js/studio.js?v=20261203"></script>
+  <script type="module" src="/static/js/studio.js?v=20261204"></script>
 </body>
 </html>

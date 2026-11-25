@@ -4,6 +4,17 @@
 **Hợp đồng công khai** của toolkit gồm: tên lệnh và cờ CLI, endpoint và model của Web Studio, `schemas/*.json`, `layout_version` của workspace.
 Đổi hợp đồng bắt buộc tăng `VERSION`, thêm mục ở đây, rồi chạy `python tests/contract/update_fingerprint.py`.
 
+## [1.8.0] - 2026-11-25
+
+Nút **Nhờ AI dựng**: người dùng bấm một nút trên trang video, Agent nhận yêu cầu và bắt đầu lên kế hoạch dựng video đó theo `short-video-kit`.
+
+### Thay đổi hợp đồng
+- **Mới:** bảng DB `edit_requests` (trạng thái `pending` → `claimed` → `done` | `failed`, hoặc `cancelled` khi chưa ai nhận) và brief Markdown `<workspace>/edit_requests/request_<id>_<slug>.md` (thông tin video, yêu cầu thêm, việc cần làm, bảng các cảnh, đường dẫn kit).
+- **Mới:** `vf edit-request list|watch|show|claim|done|fail` (`watch` in một dòng cho mỗi yêu cầu mới để chạy làm tiến trình nền trong phiên của Agent; `--once`, `--interval`, `--timeout`).
+- **Mới:** `POST /api/projects/{id}/edit-request` (409 nếu chưa đủ clip hoặc đã có yêu cầu đang mở), `GET /api/projects/{id}/edit-request`, `POST /api/edit-requests/{id}/cancel` (chỉ khi chưa có Agent nhận); `GET /api/projects/{id}` trả thêm `edit_request` (yêu cầu mới nhất).
+- **Giao diện:** nút "Nhờ AI dựng" (bật khi đủ clip cho mọi cảnh) với hộp thoại nhập yêu cầu thêm; khi đã gửi thì nút thành "Hủy yêu cầu dựng", khi Agent nhận thì "Agent đang dựng...". Huy hiệu "Dựng bằng AI" hiện trạng thái và ghi chú kết quả, tự cập nhật mỗi 6 giây kèm thông báo khi Agent nhận, xong hoặc báo lỗi.
+- **Tài liệu:** mục "Yêu cầu dựng từ nút Nhờ AI dựng" trong `AGENTS.md` hướng dẫn Agent theo dõi, nhận, làm và báo kết quả.
+
 ## [1.7.3] - 2026-11-25
 
 `vf edit` xuất gói cho `short-video-kit` đúng định dạng và đúng lệnh của kit hiện tại (trước đây `plan_to_project.py` luôn báo lỗi).

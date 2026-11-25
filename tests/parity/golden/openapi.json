@@ -94,6 +94,13 @@
         "path:project_id:req"
       ]
     },
+    "GET /api/projects/{project_id}/edit-request": {
+      "body": null,
+      "params": [
+        "header:authorization:opt",
+        "path:project_id:req"
+      ]
+    },
     "GET /api/projects/{project_id}/editor-manifest": {
       "body": null,
       "params": [
@@ -152,6 +159,13 @@
         "header:authorization:opt"
       ]
     },
+    "POST /api/edit-requests/{request_id}/cancel": {
+      "body": null,
+      "params": [
+        "header:authorization:opt",
+        "path:request_id:req"
+      ]
+    },
     "POST /api/editor/start": {
       "body": null,
       "params": [
@@ -199,6 +213,13 @@
     },
     "POST /api/projects/{project_id}/duplicate": {
       "body": null,
+      "params": [
+        "header:authorization:opt",
+        "path:project_id:req"
+      ]
+    },
+    "POST /api/projects/{project_id}/edit-request": {
+      "body": "#/components/schemas/EditRequestReq",
       "params": [
         "header:authorization:opt",
         "path:project_id:req"
@@ -350,6 +371,12 @@
     "DuplicateVideoReq": {
       "properties": {
         "title": "string"
+      },
+      "required": []
+    },
+    "EditRequestReq": {
+      "properties": {
+        "note": "string"
       },
       "required": []
     },

@@ -36,6 +36,7 @@ Commands (All non-interactive, support `--json`, clear exit codes):
   python vf.py brief-validate <slug> [--json]
   python vf.py plan-validate <slug> [--sync-db] [--json]
   python vf.py scene-model <slug> [--scenes 1,8 --key --reason "..." | --model auto|omni-flash|veo3-quality]   # key scenes render with Veo 3 Quality
+  python vf.py edit-request list|watch|show|claim|done|fail ...   # requests from the "Nhờ AI dựng" button of the Web Studio
   python vf.py gen <slug> --step <images|videos|voice|all> [--scenes 1,2,3] [--json]
   python vf.py edit <slug> [--speed 1.55] [--json]
 ==============================================================================
@@ -50,6 +51,7 @@ from vforge.cli.commands.batch import cmd_batch
 from vforge.cli.commands.campaign import cmd_campaign
 from vforge.cli.commands.deep_research import cmd_research_check, cmd_research_plan, cmd_source
 from vforge.cli.commands.edit import cmd_edit
+from vforge.cli.commands.edit_request import cmd_edit_request
 from vforge.cli.commands.flow_accounts import cmd_flow_accounts
 from vforge.cli.commands.flow_auth import cmd_flow_doctor, cmd_flow_login, cmd_flow_rotate
 from vforge.cli.commands.generate import cmd_gen
@@ -109,6 +111,28 @@ def main() -> None:
     p_sm.add_argument("--no-key", action="store_true", help="Unmark the scenes")
     p_sm.add_argument("--reason", type=str, default=None, help="Why this scene decides whether the video goes viral")
     p_sm.add_argument("--json", action="store_true")
+
+    p_er = sub.add_parser("edit-request", help='Requests from the "Nhờ AI dựng" button: an agent lists / watches them, claims one, plans the edit with short-video-kit and reports done')
+    er_sub = p_er.add_subparsers(dest="er_cmd", required=True)
+    e_list = er_sub.add_parser("list", help="List edit requests")
+    e_list.add_argument("--status", choices=["open", "pending", "claimed", "done", "failed", "cancelled"], default="")
+    e_list.add_argument("--json", action="store_true")
+    e_watch = er_sub.add_parser("watch", help="Print one line per NEW pending request (run it as a background monitor so a button click wakes the agent)")
+    e_watch.add_argument("--once", action="store_true", help="Exit after the first new request")
+    e_watch.add_argument("--interval", type=float, default=3.0, help="Seconds between checks")
+    e_watch.add_argument("--timeout", type=int, default=0, help="Stop after N seconds without a new request (0 = never)")
+    e_show = er_sub.add_parser("show", help="A request with its brief (what to do, the scenes)")
+    e_show.add_argument("id", type=str)
+    e_show.add_argument("--json", action="store_true")
+    e_claim = er_sub.add_parser("claim", help="Take a pending request (the Studio then shows the agent is editing)")
+    e_claim.add_argument("id", type=str)
+    e_claim.add_argument("--agent", type=str, default="", help="Name of the agent, e.g. Claude")
+    e_claim.add_argument("--json", action="store_true")
+    for name, text in (("done", "Mark a request finished"), ("fail", "Mark a request failed")):
+        e_end = er_sub.add_parser(name, help=text)
+        e_end.add_argument("id", type=str)
+        e_end.add_argument("--note", type=str, default="", help="What was made and where (done) or why not (fail)")
+        e_end.add_argument("--json", action="store_true")
 
     p_sp = sub.add_parser("step", help="Report a research step of projects/<slug>/ (sources, analysis, brief, plan, validate) so the Web Studio shows it live; no step = list them")
     p_sp.add_argument("slug", type=str)
@@ -274,7 +298,7 @@ def main() -> None:
         "new": cmd_new, "campaign": cmd_campaign, "research-plan": cmd_research_plan, "source": cmd_source, "research-check": cmd_research_check, "step": cmd_step, "status": cmd_status, "flow-doctor": cmd_flow_doctor, "flow-login": cmd_flow_login,
         "flow-rotate": cmd_flow_rotate, "research-add": cmd_research_add, "brief-validate": cmd_brief_validate,
         "plan-validate": cmd_plan_validate, "gen": cmd_gen, "edit": cmd_edit, "retry": cmd_retry,
-        "flow-accounts": cmd_flow_accounts, "scene-model": cmd_scene_model, "batch": cmd_batch, "workspace": cmd_workspace, "flow-cleanup": cmd_flow_cleanup,
+        "flow-accounts": cmd_flow_accounts, "scene-model": cmd_scene_model, "edit-request": cmd_edit_request, "batch": cmd_batch, "workspace": cmd_workspace, "flow-cleanup": cmd_flow_cleanup,
         **LEGACY_HANDLERS,
     }
     try:

@@ -21,6 +21,11 @@
       "type": "table"
     },
     {
+      "name": "edit_requests",
+      "sql": "CREATE TABLE edit_requests ( id INTEGER PRIMARY KEY AUTOINCREMENT, project_id INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'pending', note TEXT NOT NULL DEFAULT '', requested_by TEXT NOT NULL DEFAULT '', agent TEXT NOT NULL DEFAULT '', result_note TEXT NOT NULL DEFAULT '', brief_relpath TEXT NOT NULL DEFAULT '', created_at REAL NOT NULL, claimed_at REAL, finished_at REAL, FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE )",
+      "type": "table"
+    },
+    {
       "name": "flow_accounts",
       "sql": "CREATE TABLE flow_accounts ( id INTEGER PRIMARY KEY AUTOINCREMENT, owner_user_id INTEGER NOT NULL, label TEXT NOT NULL, project_url TEXT NOT NULL, cookies_raw TEXT NOT NULL, cookie_count INTEGER NOT NULL DEFAULT 0, is_shared INTEGER NOT NULL DEFAULT 1, headless INTEGER NOT NULL DEFAULT 1, status TEXT NOT NULL DEFAULT 'active', updated_at REAL NOT NULL, profile_dir TEXT NOT NULL DEFAULT '', FOREIGN KEY (owner_user_id) REFERENCES users(id) ON DELETE CASCADE )",
       "type": "table"
@@ -69,6 +74,7 @@
   "row_counts": {
     "campaign_flow_projects": 0,
     "campaigns": 0,
+    "edit_requests": 0,
     "flow_accounts": 1,
     "projects": 0,
     "quick_creations": 0,

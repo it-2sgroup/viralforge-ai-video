@@ -182,6 +182,26 @@ vf edit <slug> --speed 1.55 --json
 
 ---
 
+### 🎛️ YÊU CẦU DỰNG TỪ NÚT "Nhờ AI dựng" (`vf edit-request`)
+
+Trên trang video của Web Studio, người dùng bấm **"Nhờ AI dựng"** (nút chỉ bật khi mọi cảnh đã có clip) để nhờ Agent lập kế hoạch dựng video đó theo `short-video-kit`. Studio chỉ ghi yêu cầu và viết một **brief** Markdown vào `<workspace>\edit_requests\`; Agent là người làm. Không có mô hình AI nào chạy trong toolkit.
+
+```powershell
+vf edit-request list --status open          # yêu cầu đang chờ hoặc đang làm
+vf edit-request watch                       # chạy NỀN trong phiên của bạn: mỗi yêu cầu mới in ra một dòng "EDIT-REQUEST #n ..."
+vf edit-request show <id>                   # brief: thông tin video, yêu cầu thêm của người dùng, việc cần làm, bảng các cảnh
+vf edit-request claim <id> --agent "<tên>"  # nhận việc: Studio hiện "<tên> đang dựng"
+vf edit-request done <id> --note "..."      # xong: đã làm gì, file kết quả nằm đâu
+vf edit-request fail <id> --note "..."      # không làm được và vì sao
+```
+
+Quy trình bắt buộc khi có yêu cầu:
+1. **Mở phiên là kiểm tra** `vf edit-request list --status open`; muốn được báo ngay khi người dùng bấm nút thì chạy `vf edit-request watch` làm tiến trình nền (ví dụ bằng công cụ Monitor) và xử lý từng dòng mới.
+2. `claim`, rồi đọc brief (`show`) và `skill/short-video-editing/SKILL.md` + `CLAUDE.md` trong `short-video-kit` (đường dẫn có trong brief; kit được tìm ở `<workspace>\tools\short-video-kit` hoặc biến `SVK_ROOT`).
+3. `vf edit <slug>` xuất gói dựng (xem Giai đoạn 4), rồi làm theo quy trình của skill: phân tích, chọn playbook, viết kế hoạch dựng và chạy các checker. Ghi mọi tệp kết quả vào `projects/<slug>/04_edit/svk/`; **không sửa file nào trong toolkit**, không tạo lại ảnh hoặc clip trên Google Flow.
+4. **Hỏi người dùng trước** khi cài npm/Chromium cho Remotion, tải file hoặc dùng giọng ElevenLabs.
+5. Kết thúc luôn bằng `done` hoặc `fail` kèm ghi chú rõ để người dùng thấy kết quả trên Studio. Người dùng chỉ hủy được yêu cầu chưa có Agent nhận.
+
 ### 🔄 GIAI ĐOẠN 5: Kiểm Tra Chất Lượng Thị Giác & Retry Cảnh Lỗi (`vf retry`)
 
 Sau Giai đoạn 3 & 4, **BẮT BUỘC** dùng `read_file` xem toàn bộ `projects/<slug>/03_assets/images/scene_01_first_frame.jpg` .. `scene_NN_first_frame.jpg`. Nếu **cảnh nào sai bao bì sản phẩm** (AI tự vẽ bao bì khác vì ảnh đính kèm chỉ có phụ kiện):

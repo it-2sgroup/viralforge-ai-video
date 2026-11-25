@@ -47,6 +47,7 @@ from vforge.studio.genre_templates import VIDEO_GENRES, build_default_style_bibl
 from vforge.flow.common import parse_cookies_any_format
 from vforge.flow import video_models
 from vforge.studio import editor_bridge
+from vforge.core import edit_requests
 from vforge.research.harvester import collect_videos_from_inputs
 from vforge.research.deconstructor import deconstruct_single_video
 
@@ -814,6 +815,7 @@ def api_get_project_detail(project_id: int, user: dict = Depends(get_current_use
     p_dict["campaign"] = {"id": camp["id"], "title": camp["title"]} if camp else None
     rs = campaign_store.research_summary(conn, p_dict, len(scenes_rows))
     p_dict["research"] = {"tracked": rs["tracked"], "phase": rs["phase"], "running": rs["running"], "current": rs["current"]}
+    p_dict["edit_request"] = edit_requests.latest_for_project(conn, project_id)
     conn.close()
     pipe = campaign_store.video_pipeline(p_dict, [dict(r) for r in scenes_rows], rs)
     p_dict["pipeline"] = {"stages": pipe["stages"], "timing": pipe["timing"], "status": pipe["status"], "progress_pct": pipe["progress_pct"]}
@@ -895,6 +897,52 @@ def api_editor_manifest(project_id: int, user: dict = Depends(get_current_user))
     if manifest is None:
         raise HTTPException(status_code=404, detail="Không tìm thấy video.")
     return {"ok": True, "manifest": manifest}
+
+
+class EditRequestReq(BaseModel):
+    note: str = ""
+
+
+@app.post("/api/projects/{project_id}/edit-request")
+def api_create_edit_request(project_id: int, req: EditRequestReq, user: dict = Depends(get_current_user)):
+    """The "Nhờ AI dựng" button: record a request for an agent to plan and run the edit of this video with short-video-kit."""
+    _require_project_write(project_id, user)
+    conn = get_db()
+    try:
+        created = edit_requests.create(conn, project_id, req.note, user.get("display_name") or user.get("username") or "")
+    except edit_requests.EditRequestError as exc:
+        conn.close()
+        raise HTTPException(status_code=409, detail=str(exc))
+    conn.close()
+    return {"ok": True, "request": created}
+
+
+@app.get("/api/projects/{project_id}/edit-request")
+def api_get_edit_request(project_id: int, user: dict = Depends(get_current_user)):
+    conn = get_db()
+    try:
+        latest = edit_requests.latest_for_project(conn, project_id)
+        ready = edit_requests.readiness(conn, project_id)
+    finally:
+        conn.close()
+    return {"ok": True, "request": latest, "ready": ready["ok"], "clips": ready["clips"], "scenes": ready["scenes"]}
+
+
+@app.post("/api/edit-requests/{request_id}/cancel")
+def api_cancel_edit_request(request_id: int, user: dict = Depends(get_current_user)):
+    conn = get_db()
+    try:
+        req = edit_requests.get(conn, request_id)
+        if not req:
+            raise HTTPException(status_code=404, detail="Không tìm thấy yêu cầu.")
+        _require_project_write(req["project_id"], user)
+        try:
+            res = edit_requests.cancel(conn, request_id)
+        except edit_requests.EditRequestError as exc:
+            raise HTTPException(status_code=409, detail=str(exc))
+    finally:
+        conn.close()
+    return {"ok": True, "request": res}
 
 
 @app.get("/api/editor/status")

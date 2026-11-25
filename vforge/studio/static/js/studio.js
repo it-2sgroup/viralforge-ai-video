@@ -3,10 +3,10 @@
  * Connects UI events, modals, multi-account controls, and live parallel scene reconciliation.
  */
 
-import { apiCall, escAttr, escHtml, fmtClock, fmtDuration, fmtFull, getAuthToken, icon, setAuthToken, showToast } from "./api.js?v=20261203";
-import { parseRenderingSceneOrders, reconcileQuickGallery, reconcileScenesGrid } from "./dom.js?v=20261203";
-import { renderCampaignDetail, renderCampaignGrid, renderVideoSwitch, stageTime } from "./campaigns.js?v=20261203";
-import { renderResearch } from "./research.js?v=20261203";
+import { apiCall, escAttr, escHtml, fmtClock, fmtDuration, fmtFull, getAuthToken, icon, setAuthToken, showToast } from "./api.js?v=20261204";
+import { parseRenderingSceneOrders, reconcileQuickGallery, reconcileScenesGrid } from "./dom.js?v=20261204";
+import { renderCampaignDetail, renderCampaignGrid, renderVideoSwitch, stageTime } from "./campaigns.js?v=20261204";
+import { renderResearch } from "./research.js?v=20261204";
 
 const state = {
   currentUser: null,
@@ -33,6 +33,7 @@ const state = {
   renderingOrders: new Set(),
   pollTimer: null,
   flowSessionTimer: null,
+  editReqTimer: null,
   flowDeadNotified: false,
   flowBadgeBase: null,
 };
@@ -468,6 +469,7 @@ function renderCurrentProject() {
   document.getElementById("metaAuthor").textContent = p.author_name || "Admin";
 
   renderStageTimes(p);
+  renderEditRequest(p.edit_request, p.scenes.length > 0 && doneCount === p.scenes.length, doneCount, p.scenes.length);
   const premiumChip = document.getElementById("metaPremiumChip");
   if (premiumChip) {
     const n = (p.scenes || []).filter((s) => s.video_model_effective === "veo3-quality").length;
@@ -720,6 +722,93 @@ async function submitMoveVideo() {
   if (inGrid) await loadCampaigns();
   else if (document.getElementById("campaignDetailView").classList.contains("active")) navigate(`#/campaign/${target}`);
   else await openVideo(mv.id); // studio: reload this video so the breadcrumb shows its new campaign
+}
+
+/* ---------- "Nhờ AI dựng": a request to an agent, shown as a button + a status chip ---------- */
+
+const EDIT_REQ_TEXT = { pending: "đã gửi, chờ Agent nhận", claimed: "Agent đang dựng", done: "xong", failed: "lỗi", cancelled: "đã hủy" };
+
+function renderEditRequest(req, ready, clips, total) {
+  state.editRequest = req || null;
+  const btn = document.getElementById("askEditBtn");
+  const label = document.getElementById("askEditLabel");
+  const chip = document.getElementById("metaEditReqChip");
+  const val = document.getElementById("metaEditReq");
+  if (!btn || !label || !chip || !val) return;
+  const status = req ? req.status : "";
+  btn.classList.toggle("is-cancel", status === "pending");
+  if (status === "pending") {
+    btn.disabled = false;
+    label.textContent = "Hủy yêu cầu dựng";
+    btn.title = "Agent chưa nhận: bấm để hủy yêu cầu";
+  } else if (status === "claimed") {
+    btn.disabled = true;
+    label.textContent = "Agent đang dựng...";
+    btn.title = `${req.agent || "Agent"} đang lập kế hoạch và dựng video này`;
+  } else {
+    btn.disabled = !ready;
+    label.textContent = "Nhờ AI dựng";
+    btn.title = ready ? "Gửi yêu cầu để Agent lập kế hoạch dựng video này bằng short-video-kit" : `Cần đủ clip cho mọi cảnh (đang có ${clips}/${total})`;
+  }
+  if (req) {
+    chip.hidden = false;
+    let text = EDIT_REQ_TEXT[req.status] || req.status;
+    if (req.status === "claimed" && req.agent) text = `${req.agent} đang dựng`;
+    if ((req.status === "done" || req.status === "failed") && req.result_note) text += `: ${req.result_note}`;
+    val.textContent = text.length > 90 ? `${text.slice(0, 87)}...` : text;
+    chip.title = req.result_note || req.note || "";
+    chip.classList.toggle("is-ok", req.status === "done");
+    chip.classList.toggle("is-warn", req.status === "failed");
+  } else {
+    chip.hidden = true;
+  }
+  const open = status === "pending" || status === "claimed";
+  if (open && !state.editReqTimer) state.editReqTimer = window.setInterval(pollEditRequest, 6000);
+  if (!open && state.editReqTimer) {
+    window.clearInterval(state.editReqTimer);
+    state.editReqTimer = null;
+  }
+}
+
+async function pollEditRequest() {
+  const p = state.currentProject;
+  if (!p || !getAuthToken()) return;
+  const r = await apiCall(`/api/projects/${p.id}/edit-request`, "GET", null, { silentError: true });
+  if (!r || !r.ok) return;
+  const before = state.editRequest && state.editRequest.status;
+  renderEditRequest(r.request, r.ready, r.clips, r.scenes);
+  const after = r.request && r.request.status;
+  if (before && after && before !== after) {
+    if (after === "claimed") showToast(`${r.request.agent || "Agent"} đã nhận yêu cầu dựng video này.`, "info", 6000);
+    else if (after === "done") showToast("Agent đã dựng xong video này. Xem ghi chú ở huy hiệu \"Dựng bằng AI\".", "success", 12000);
+    else if (after === "failed") showToast(`Agent báo lỗi khi dựng: ${r.request.result_note || "không rõ lý do"}`, "error", 12000);
+  }
+}
+
+async function askAgentEdit() {
+  const req = state.editRequest;
+  if (req && req.status === "pending") {
+    const res = await apiCall(`/api/edit-requests/${req.id}/cancel`, "POST", {});
+    if (res.ok) {
+      showToast("Đã hủy yêu cầu dựng.", "info");
+      await pollEditRequest();
+    }
+    return;
+  }
+  document.getElementById("askEditNote").value = "";
+  openModal("askEditModal");
+}
+
+async function submitEditRequest() {
+  if (!state.currentProject) return;
+  const note = document.getElementById("askEditNote").value.trim();
+  closeModal("askEditModal");
+  const res = await apiCall(`/api/projects/${state.currentProject.id}/edit-request`, "POST", { note });
+  if (res.ok) {
+    showToast("Đã gửi yêu cầu. Agent sẽ nhận được và bắt đầu lên kế hoạch dựng.", "success", 7000);
+    renderEditRequest(res.request, true, 0, 0);
+    await pollEditRequest();
+  }
 }
 
 /** Open the external editor (OpenCut) on this video: starts it when needed, then it loads the clips in scene order. */
@@ -1192,6 +1281,8 @@ function bindEvents() {
     submitMoveVideo,
     duplicateCurrentVideo: () => state.currentProject && duplicateVideo(state.currentProject.id),
     openEditorFromStudio: () => state.currentProject && openEditor(state.currentProject.id),
+    askAgentEdit,
+    submitEditRequest,
     deleteCurrentProject,
     openAddSceneModal: () => openModal("addSceneModal"),
     openStyleBibleModal,

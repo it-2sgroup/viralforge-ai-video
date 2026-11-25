@@ -1351,3 +1351,6 @@ details[open] > summary > .rp-chev .ic { transform: rotate(180deg); }
 /* ---------- Flow session badge ---------- */
 .pill-flow.is-dead { color: var(--danger); background: var(--danger-soft); border-color: var(--danger); cursor: pointer; font-weight: 700; }
 .pill-flow.is-dead:hover { filter: brightness(1.1); }
+
+/* ---------- Ask an agent to edit ---------- */
+#askEditBtn.is-cancel { background: var(--surface-3); color: var(--text); border: 1px solid var(--line); box-shadow: none; }

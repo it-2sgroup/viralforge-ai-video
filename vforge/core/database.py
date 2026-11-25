@@ -230,6 +230,21 @@ def init_db() -> None:
         FOREIGN KEY (campaign_id) REFERENCES campaigns(id) ON DELETE CASCADE
     );
 
+    CREATE TABLE IF NOT EXISTS edit_requests (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        project_id INTEGER NOT NULL,
+        status TEXT NOT NULL DEFAULT 'pending',
+        note TEXT NOT NULL DEFAULT '',
+        requested_by TEXT NOT NULL DEFAULT '',
+        agent TEXT NOT NULL DEFAULT '',
+        result_note TEXT NOT NULL DEFAULT '',
+        brief_relpath TEXT NOT NULL DEFAULT '',
+        created_at REAL NOT NULL,
+        claimed_at REAL,
+        finished_at REAL,
+        FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE
+    );
+
     CREATE TABLE IF NOT EXISTS research_events (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         project_id INTEGER NOT NULL,
