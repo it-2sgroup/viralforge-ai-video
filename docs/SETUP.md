@@ -46,7 +46,7 @@ Trước khi clone repo, máy mới cần cài sẵn 4 công cụ nền tảng s
 4. **Google Chrome** hoặc **Microsoft Edge** bản chính thức cài trên máy:
    - Hệ thống điều khiển trực tiếp Chrome/Edge thật với hồ sơ cố định để giữ phiên Google Flow bền vững (**không** cần chạy `playwright install chromium`).
 
-*(Tuỳ chọn nâng cao)* Nếu muốn dùng thêm tính năng phân tích nhịp cắt tự động hoặc biên dịch sang dự án đồ họa chuyển động Remotion, sau khi tạo Workspace xong bạn có thể clone riêng bộ `short-video-kit` vào `<workspace>\tools\short-video-kit`.
+*(Tuỳ chọn nâng cao)* Nếu muốn dùng thêm tính năng phân tích nhịp cắt tự động hoặc biên dịch sang dự án đồ họa chuyển động Remotion, sau khi tạo Workspace xong bạn có thể clone riêng bộ `short-video-kit` vào `<workspace>\tools\short-video-kit`, hoặc dùng bản đã có sẵn trên máy: `cmd /c mklink /J <workspace>\tools\short-video-kit D:\project\short-video-kit` (hoặc đặt biến môi trường `SVK_ROOT`). Khi có kit, `vf edit` tự biên dịch `project.json` cho Remotion.
 
 ---
 

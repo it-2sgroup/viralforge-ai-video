@@ -178,7 +178,7 @@ vf plan-validate <slug> --json
 vf edit <slug> --speed 1.55 --json
 ```
 1. Tăng tốc từng cảnh lên **`1.55x`**, ghép khớp giọng ElevenLabs v3 thành `projects/<slug>/04_edit/merged_master.mp4` (xem trên Web Studio). Cảnh nào ffmpeg không xử lý được sẽ được liệt kê trong `issues` của kết quả, không bị bỏ lặng lẽ; không có `merged_master.mp4` thì `ok:false`.
-2. Xuất gói dựng **`short-video-kit`** (`edit-plan.md`, `clips/shot_NN.mp4`, `voice.mp3`, biên dịch `project.json` qua `plan_to_project.py`). Trường `plan_to_project` trong kết quả cho biết bước này đã chạy hay bị bỏ qua (thiếu `tools/short-video-kit`).
+2. Xuất gói dựng **`short-video-kit`** (`edit-plan.md` theo định dạng bảng Scenes/Overlays của kit hiện tại, `clips/shot_NN.mp4` là bản đã tăng tốc và cắt đúng độ dài kịch bản, `voice.mp3` nếu có, biên dịch `project.json` qua `plan_to_project.py`). Trường `plan_to_project` trong kết quả cho biết bước này đã chạy hay bị bỏ qua. Kit được tìm ở `<workspace>	ools\short-video-kit` (có thể là liên kết thư mục `mklink /J` tới bản kit có sẵn) hoặc biến môi trường `SVK_ROOT`.
 
 ---
 

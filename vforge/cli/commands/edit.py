@@ -8,6 +8,7 @@ import sys
 from typing import List
 
 from vforge.cli import common as C
+from vforge.cli import svk_plan
 
 
 def cmd_edit(args: argparse.Namespace) -> int:
@@ -85,65 +86,29 @@ def cmd_postprod(args: argparse.Namespace) -> dict:
     svk_clips_dir = svk_dir / "clips"
     svk_clips_dir.mkdir(parents=True, exist_ok=True)
 
-    t_cursor = 0.0
-    shot_rows_md = []
-    overlay_rows_md = []
-
-    for sc in scenes:
-        od = sc["scene_order"]
-        sid = sc["id"]
-        dur = round(float(sc["duration_sec"] or 4.0), 2)
-        st = round(t_cursor, 2)
-        et = round(t_cursor + dur, 2)
-        t_cursor = et
-
+    scene_dicts = [dict(sc) for sc in scenes]
+    clip_names: List[str] = []
+    raw_flags: List[bool] = []
+    for sc in scene_dicts:
+        od, sid = sc["scene_order"], sc["id"]
         clip_name = f"shot_{od:02d}.mp4"
-        src_clip = proj_dir / f"scene_{sid}_clip.mp4"
+        # the speed-adjusted shot cut to the planned length (what the master is built from); else the raw 8 s clip
+        trimmed = next(iter(sorted((proj_dir / "_trimmed").glob(f"trim_*_{sid}_spd*.mp4"))), None) if (proj_dir / "_trimmed").is_dir() else None
+        raw = proj_dir / f"scene_{sid}_clip.mp4"
+        src_clip = trimmed if trimmed is not None and trimmed.stat().st_size > 0 else raw
         if src_clip.exists():
             shutil.copy2(src_clip, svk_clips_dir / clip_name)
+        clip_names.append(clip_name)
+        raw_flags.append(src_clip == raw)
 
-        trans = "–" if od == 1 else (sc["transition_type"] or "pushCut")
-        cam = sc["camera_move"] or "push 1.00>1.10"
-        desc = (sc["description_vi"] or "").replace("|", "-")
-        ost = (sc["on_screen_text"] or "").strip()
-
-        shot_rows_md.append(f"| {od} | `{clip_name}` | {st:.2f}–{et:.2f}s | – | {trans} | {cam} | {desc} |")
-        if ost:
-            role = "hook" if od == 1 else ("cta" if od == len(scenes) else "label")
-            pos = "center" if od == 1 else "bottom"
-            overlay_rows_md.append(f"| {st:.2f}–{et:.2f}s | {role} | \"{ost}\" | {pos} | pop |")
-
+    has_voice = False
     full_vo_src = proj_dir / "full_voiceover_elevenlabs_v3.mp3"
     if full_vo_src.exists():
         shutil.copy2(full_vo_src, svk_dir / "voice.mp3")
+        has_voice = True
 
     edit_plan_md = svk_dir / "edit-plan.md"
-    full_vo_text = " ".join((s["voiceover_vi"] or "").strip() for s in scenes if (s["voiceover_vi"] or "").strip())
-
-    plan_lines = [
-        f"# Edit Plan — {p_dict['title']}",
-        "",
-        "## Niche & Style",
-        "- **Playbook**: `product-demo`",
-        f"- **Target duration**: `{t_cursor:.2f}s` (`9:16` vertical `1080x1920`, `30fps`)",
-        f"- **Playback Speed Multiplier**: `{speed:.2f}x`",
-        "- **Audio**: Expressive ElevenLabs v3 voiceover (`voice.mp3`, `-14 LUFS`)",
-        "",
-        "## Voiceover Script",
-        f"> {full_vo_text}",
-        "",
-        "## Shot List",
-        "| # | Clip | Timeline | Trim | Transition | Camera | Notes |",
-        "|---|------|----------|------|------------|--------|-------|",
-        *shot_rows_md,
-        "",
-        "## Text Overlays",
-        "| Timeline | Role | Text | Position | Animation |",
-        "|----------|------|------|----------|-----------|",
-        *overlay_rows_md,
-        "",
-    ]
-    edit_plan_md.write_text("\n".join(plan_lines), encoding="utf-8")
+    edit_plan_md.write_text(svk_plan.build_edit_plan(p_dict["title"], scene_dicts, clip_names, speed, has_voice, raw_flags), encoding="utf-8")
     print(f"  📄 Đã xuất `edit-plan.md` chuẩn short-video-kit: {edit_plan_md}")
 
     # 3. If short-video-kit is installed, compile edit-plan.md -> project.json via plan_to_project.py
@@ -157,10 +122,14 @@ def cmd_postprod(args: argparse.Namespace) -> dict:
                 py_exe,
                 str(plan_to_proj_script),
                 str(edit_plan_md),
-                "--clips",
-                str(svk_clips_dir),
                 "--out",
                 str(proj_json_out),
+                "--platform",
+                "tiktok",
+                "--playbook",
+                svk_plan.PLAYBOOK,
+                "--auto-camera",
+                *(["--voice", "audio/voice.mp3"] if has_voice else []),
             ],
             capture_output=True,
             text=True,

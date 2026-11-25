@@ -4,6 +4,16 @@
 **Hợp đồng công khai** của toolkit gồm: tên lệnh và cờ CLI, endpoint và model của Web Studio, `schemas/*.json`, `layout_version` của workspace.
 Đổi hợp đồng bắt buộc tăng `VERSION`, thêm mục ở đây, rồi chạy `python tests/contract/update_fingerprint.py`.
 
+## [1.7.3] - 2026-11-25
+
+`vf edit` xuất gói cho `short-video-kit` đúng định dạng và đúng lệnh của kit hiện tại (trước đây `plan_to_project.py` luôn báo lỗi).
+
+### Thay đổi hợp đồng
+- **Sửa lỗi:** `vf edit` gọi `plan_to_project.py --clips ...` nhưng kit hiện tại không còn cờ đó nên bước biên dịch `project.json` luôn lỗi (mã 2). Nay gọi với `--out`, `--platform tiktok`, `--playbook product-demo`, `--auto-camera` và `--voice audio/voice.mp3` khi có giọng.
+- **Đổi hành vi:** `edit-plan.md` xuất theo định dạng của kit hiện tại (bảng `Scenes` có cột Start/End/Source/In/Type/Transition/Camera/Speed/Shot/Audio, bảng `Overlays`, mục `Voiceover script`) thay cho định dạng cũ `Shot List`/`Text Overlays`. Chữ nổi của cảnh thành lớp `title`. Chuyển cảnh hoặc chuyển động camera kit không hiểu thì để trống hoặc `cut` để kit tự chọn.
+- **Đổi hành vi:** gói dùng `shot_NN.mp4` là bản đã tăng tốc và cắt đúng độ dài kịch bản (`studio_storage/proj_<id>/_trimmed/`), không còn chép clip gốc 8 giây rồi ghi độ dài ngắn hơn; cảnh nào thiếu bản đã cắt thì dùng clip gốc kèm cột `Speed` bằng tốc độ dự án.
+- Kit được tìm ở `<workspace>/tools/short-video-kit` hoặc biến `SVK_ROOT` (có thể dùng liên kết thư mục tới bản kit sẵn có). Đã kiểm tra với video 1 (15 cảnh, 39,7 giây): kit biên dịch ra 15 cảnh, 13 lớp chữ, `pacing_checker` đạt (PASS).
+
 ## [1.7.2] - 2026-11-25
 
 Giữ phiên Google Flow sống lâu hơn và báo ngay khi phiên chết (gói giảm thiểu; nguyên nhân Google thu hồi phiên chưa xác định được).
