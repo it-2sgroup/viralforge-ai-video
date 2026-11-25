@@ -9,10 +9,11 @@ import json
 import re
 import shutil
 import sys
+import time
 from pathlib import Path
 from typing import Optional
 
-from vforge.core import campaigns as campaign_helpers, paths as vf_paths
+from vforge.core import campaigns as campaign_helpers, paths as vf_paths, research as research_helpers
 from vforge.core.database import MEDIA_STORAGE_DIR, PROJECT_ROOT, get_db, init_db, load_dotenv_file
 from vforge.flow.batch import run_batch
 from vforge.flow.worker import (
@@ -111,6 +112,73 @@ def manifest_campaign_id(manifest: dict) -> int:
     return int(row["id"]) if row else 0
 
 
+def register_video(slug: str) -> int:
+    """Make sure `projects/<slug>/` (ONE final video) exists in the Studio DB, from the moment it is created, so the Web
+    Studio can show its research phase live. Idempotent; returns the DB project id and records it in project.json."""
+    pdir = get_project_dir(slug)
+    manifest_path = pdir / "project.json"
+    if not manifest_path.is_file():
+        raise InputError(f"Không có dự án `{slug}` (thiếu project.json). Tạo bằng `vf new {slug}`.")
+    m = read_json(manifest_path)
+    pid = int(m.get("db_project_id") or 0)
+    init_db()
+    conn = get_db()
+    try:
+        row = conn.execute("SELECT id FROM projects WHERE id = ?", (pid,)).fetchone() if pid > 0 else None
+        if row is not None:
+            conn.execute("UPDATE projects SET slug = ? WHERE id = ? AND slug = ''", (slug, pid))
+            conn.commit()
+            return pid
+        now = time.time()
+        owner = conn.execute("SELECT id FROM users ORDER BY id LIMIT 1").fetchone()
+        campaign_id = manifest_campaign_id(m) or None
+        cur = conn.execute(
+            """INSERT INTO projects
+               (user_id, campaign_id, title, video_genre, aspect_ratio, target_duration, topic_or_product, style_bible_json,
+                reference_assets_json, merged_video_relpath, speed_multiplier, ref_video_url, created_at, updated_at, slug)
+               VALUES (?, ?, ?, 'viral-url-clone', ?, ?, ?, '{}', '[]', '', ?, '', ?, ?, ?)""",
+            (
+                int(owner["id"]) if owner else 1, campaign_id, m.get("title") or slug, m.get("aspect_ratio") or "9:16",
+                float(m.get("target_duration_sec") or 0), m.get("product_or_topic") or m.get("title") or slug,
+                float(m.get("speed_multiplier") or 1.55), now, now, slug,
+            ),
+        )
+        pid = int(cur.lastrowid)
+        if campaign_id:
+            conn.execute("UPDATE campaigns SET updated_at = ? WHERE id = ?", (now, campaign_id))
+        campaign_helpers.backfill_slugs(conn)
+        research_helpers.report(conn, pid, "init", "done", "Đã khởi tạo video và đăng ký vào Studio.")
+        conn.commit()
+    finally:
+        conn.close()
+    m["db_project_id"] = pid
+    manifest_path.write_text(json.dumps(m, ensure_ascii=False, indent=2), encoding="utf-8")
+    return pid
+
+
+def report_step(slug: str, step: str, status: str = "running", note: str = "") -> int:
+    """Record the live status of a research step of `projects/<slug>/` (shown in the Web Studio). Raises on a bad step/status."""
+    pid = register_video(slug)
+    conn = get_db()
+    try:
+        try:
+            research_helpers.report(conn, pid, step, status, note)
+        except research_helpers.ResearchError as exc:
+            raise InputError(str(exc)) from exc
+        conn.commit()
+    finally:
+        conn.close()
+    return pid
+
+
+def safe_report_step(slug: str, step: str, status: str = "running", note: str = "") -> None:
+    """Same as `report_step` for commands that report their own progress: it must never break the command itself."""
+    try:
+        report_step(slug, step, status, note)
+    except Exception:
+        pass
+
+
 def _ensure_synced_db_project(slug: str) -> int:
     pdir = get_project_dir(slug)
     manifest_path = pdir / "project.json"
@@ -121,8 +189,22 @@ def _ensure_synced_db_project(slug: str) -> int:
         m = read_json(manifest_path)
         pid = int(m.get("db_project_id") or 0)
         campaign_id = manifest_campaign_id(m)
+    registered = pid
+    if pid > 0 and plan_path.exists():  # registered by `vf new` but the plan was never synced: no scenes in the DB yet
+        conn = get_db()
+        try:
+            synced = conn.execute("SELECT 1 FROM scenes WHERE project_id = ? LIMIT 1", (pid,)).fetchone() is not None
+        finally:
+            conn.close()
+        if not synced:
+            pid = 0
     if pid == 0 and plan_path.exists():
         from vforge.cli.commands.plan_io import import_plan_json_to_db
+        if registered > 0:  # update the video registered by `vf new` instead of creating a second row
+            plan = read_json(plan_path)
+            if not int(plan.get("project_id") or 0):
+                plan["project_id"] = registered
+                plan_path.write_text(json.dumps(plan, ensure_ascii=False, indent=2), encoding="utf-8")
         pid = import_plan_json_to_db(plan_path, campaign_id)
         if manifest_path.exists():
             m = read_json(manifest_path)

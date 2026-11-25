@@ -12,6 +12,7 @@ import time
 from typing import Callable, Dict, List, Optional
 
 from vforge.core import database as core_db
+from vforge.core import research as research_core
 
 # --- Which pipeline stages are running right now, per video (in memory: the render workers run in this process) ---
 _ACTIVE: Dict[int, List[str]] = {}
@@ -21,8 +22,8 @@ _ACTIVE_LOCK = threading.Lock()
 _STAGE_COVERS = {"images": {"images"}, "videos": {"videos"}, "both": {"images", "videos"}, "voice": {"voice"}, "merge": {"merge"}}
 
 # weight of every stage in the overall progress of one video
-_STAGE_WEIGHT = {"images": 0.20, "videos": 0.45, "voice": 0.10, "merge": 0.25}
-_STAGE_LABEL = {"images": "Ảnh", "videos": "Video", "voice": "Giọng", "merge": "Ghép"}
+_STAGE_WEIGHT = {"research": 0.06, "script": 0.08, "images": 0.15, "videos": 0.38, "voice": 0.10, "merge": 0.23}
+_STAGE_LABEL = {"research": "Nghiên cứu", "script": "Kịch bản", "images": "Ảnh", "videos": "Video", "voice": "Giọng", "merge": "Ghép"}
 
 
 def run_tracked(project_id: int, stage: str, fn: Callable, *args, **kwargs):
@@ -72,8 +73,10 @@ def _has_voice(project_id: int) -> bool:
         return False
 
 
-def _stage(key: str, done: int, total: int, running: bool) -> dict:
-    if running:
+def _stage(key: str, done: int, total: int, running: bool = False, state: Optional[str] = None) -> dict:
+    if state:
+        pass
+    elif running:
         state = "running"
     elif total > 0 and done >= total:
         state = "done"
@@ -87,16 +90,57 @@ def _stage(key: str, done: int, total: int, running: bool) -> dict:
 def _overall(stages: List[dict]) -> int:
     score = 0.0
     for st in stages:
-        ratio = (st["done"] / st["total"]) if st["total"] else 0.0
+        ratio = 1.0 if st["state"] == "skipped" else ((st["done"] / st["total"]) if st["total"] else 0.0)
         score += _STAGE_WEIGHT[st["key"]] * min(1.0, ratio)
     return int(round(score * 100))
 
 
-def _video_status(scene_total: int, images: int, clips: int, merged: bool, running: bool) -> str:
+def research_summary(conn, project: dict, scene_count: int) -> dict:
+    """Research phase of one video: effective step statuses (reported or inferred from the files), phase, current step."""
+    slug = project.get("slug") or ""
+    found = research_core.artifacts(core_db.PROJECT_ROOT, slug, scene_count)
+    steps = research_core.steps_for_project(conn, int(project["id"]), found)
+    reported = bool(conn.execute("SELECT 1 FROM research_steps WHERE project_id = ? LIMIT 1", (int(project["id"]),)).fetchone())
+    tracked = bool(slug) or reported  # videos made only in the Web Studio never had a research phase
+    phase = research_core.phase(steps) if tracked else "ready"
+    cur = research_core.current_step(steps) if phase != "ready" else None
+    return {
+        "tracked": tracked,
+        "steps": steps,
+        "phase": phase,
+        "current": {"key": cur["key"], "label": cur["label"], "status": cur["status"], "note": cur["note"]} if cur and tracked else None,
+        "running": any(s["status"] == "running" for s in steps),
+    }
+
+
+def _research_stage(key: str, step_keys, rs: dict) -> dict:
+    if not rs["tracked"]:
+        # made in the Web Studio: no research phase; the script is simply its scenes
+        scenes_ready = next((s for s in rs["steps"] if s["key"] == "plan"), {}).get("status") == "done"
+        if key == "research":
+            return _stage(key, 0, 0, state="skipped")
+        return _stage(key, 2 if scenes_ready else 0, 2)
+    by = {s["key"]: s for s in rs["steps"]}
+    chosen = [by[k] for k in step_keys]
+    done = sum(1 for s in chosen if s["status"] in ("done", "skipped"))
+    if any(s["status"] == "running" for s in chosen):
+        state = "running"
+    elif any(s["status"] == "error" for s in chosen):
+        state = "error"
+    elif any(s["status"] == "stale" for s in chosen):
+        state = "stale"
+    else:
+        state = None
+    return _stage(key, done, len(chosen), state=state)
+
+
+def _video_status(scene_total: int, images: int, clips: int, merged: bool, running: bool, researching: bool = False) -> str:
     if running:
         return "running"
     if merged:
         return "done"
+    if researching and images == 0 and clips == 0:
+        return "research"
     if scene_total == 0:
         return "empty"
     if images == 0 and clips == 0:
@@ -104,15 +148,18 @@ def _video_status(scene_total: int, images: int, clips: int, merged: bool, runni
     return "progress"
 
 
-def video_pipeline(project: dict, scenes: List[dict]) -> dict:
+def video_pipeline(project: dict, scenes: List[dict], research: Optional[dict] = None) -> dict:
     """Pipeline of ONE video (a `projects` row): progress of every stage, checked against the files on disk."""
     pid = int(project["id"])
+    rs = research or {"tracked": False, "steps": [], "phase": "ready", "current": None, "running": False}
     total = len(scenes)
     images = sum(1 for s in scenes if _media_url(s.get("first_frame_relpath") or "", False))
     clips = sum(1 for s in scenes if _media_url(s.get("video_clip_relpath") or "", False))
     merged_url = _media_url(project.get("merged_video_relpath") or "")
     running = active_stages(pid)
     stages = [
+        _research_stage("research", research_core.RESEARCH_STAGE_STEPS, rs),
+        _research_stage("script", research_core.SCRIPT_STAGE_STEPS, rs),
         _stage("images", images, total, "images" in running),
         _stage("videos", clips, total, "videos" in running),
         _stage("voice", 1 if _has_voice(pid) else 0, 1, "voice" in running),
@@ -129,8 +176,10 @@ def video_pipeline(project: dict, scenes: List[dict]) -> dict:
         "scene_total": total,
         "stages": stages,
         "progress_pct": _overall(stages),
-        "status": _video_status(total, images, clips, bool(merged_url), bool(running)),
-        "running_stages": sorted(running),
+        "status": _video_status(total, images, clips, bool(merged_url), bool(running) or rs["running"], rs["tracked"] and rs["phase"] != "ready"),
+        "running_stages": sorted(running | ({"research"} if rs["running"] else set())),
+        "research": {"tracked": rs["tracked"], "phase": rs["phase"], "current": rs["current"]},
+        "slug": project.get("slug") or "",
         "thumb_url": thumb,
         "merged_video_url": merged_url,
         "updated_at": project.get("updated_at") or 0,
@@ -161,7 +210,7 @@ def list_campaigns(conn, scope: str = "all", user_id: Optional[int] = None) -> L
         params,
     ).fetchall()
     videos = conn.execute(
-        """SELECT p.id, p.campaign_id, p.merged_video_relpath, p.updated_at,
+        """SELECT p.id, p.campaign_id, p.merged_video_relpath, p.updated_at, p.slug,
                   (SELECT COUNT(*) FROM scenes s WHERE s.project_id = p.id) AS scene_total,
                   (SELECT COUNT(*) FROM scenes s WHERE s.project_id = p.id AND s.first_frame_relpath != '') AS images,
                   (SELECT COUNT(*) FROM scenes s WHERE s.project_id = p.id AND s.video_clip_relpath != '') AS clips,
@@ -173,12 +222,13 @@ def list_campaigns(conn, scope: str = "all", user_id: Optional[int] = None) -> L
     for v in videos:
         by_campaign.setdefault(v["campaign_id"], []).append(v)
 
-    running_ids = active_project_ids()
+    running_ids = active_project_ids() | research_core.running_project_ids(conn)
     out: List[dict] = []
     for c in campaigns:
         vids = by_campaign.get(c["id"], [])
         done = sum(1 for v in vids if v["merged_video_relpath"])
         running = sum(1 for v in vids if v["id"] in running_ids)
+        researching = sum(1 for v in vids if v["slug"] and v["scene_total"] == 0 and not v["merged_video_relpath"])
         scene_total = sum(v["scene_total"] for v in vids)
         clips = sum(v["clips"] for v in vids)
         progress = int(round(100 * sum(1 for v in vids if v["merged_video_relpath"]) / len(vids))) if vids else 0
@@ -193,6 +243,7 @@ def list_campaigns(conn, scope: str = "all", user_id: Optional[int] = None) -> L
                 "video_count": len(vids),
                 "videos_done": done,
                 "videos_running": running,
+                "videos_researching": researching,
                 "scene_total": scene_total,
                 "clips_done": clips,
                 "progress_pct": min(100, progress),
@@ -225,7 +276,7 @@ def get_campaign(conn, campaign_id: int) -> Optional[dict]:
             "SELECT id, first_frame_relpath, video_clip_relpath FROM scenes WHERE project_id = ? ORDER BY scene_order, id",
             (p["id"],),
         ).fetchall()]
-        videos.append(video_pipeline(dict(p), scenes))
+        videos.append(video_pipeline(dict(p), scenes, research_summary(conn, dict(p), len(scenes))))
     d = _campaign_row_to_dict(c)
     d["videos"] = videos
     d["video_count"] = len(videos)

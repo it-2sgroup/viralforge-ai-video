@@ -53,6 +53,7 @@
       "merged_video_relpath": "",
       "ref_video_url": "",
       "reference_assets_json": "[\"reference/demo_ref.png\"]",
+      "slug": "fixture-demo",
       "speed_multiplier": 1.55,
       "style_bible_json": "{}",
       "target_duration": 12.0,
@@ -208,7 +209,7 @@
   },
   "manifest_after_new": {
     "aspect_ratio": "9:16",
-    "db_project_id": 0,
+    "db_project_id": 1,
     "locked_models": {
       "image_model": "Nano Banana",
       "video_model": "Omni 1.2 Flash",
@@ -244,7 +245,8 @@
       "brief_json": "<ROOT>/projects/fixture-demo/01_research/brief.json",
       "campaign": null,
       "command": "new",
-      "next_step": "Chạy `python vf.py research-add fixture-demo --urls <link_tiktok>` hoặc biên tập `projects/fixture-demo/01_research/brief.json`",
+      "db_project_id": 1,
+      "next_step": "Báo tiến độ lên Web Studio bằng `vf step fixture-demo sources --status running --note \"...\"`, rồi `python vf.py research-add fixture-demo --urls <link_tiktok>` hoặc biên tập `projects/fixture-demo/01_research/brief.json`",
       "ok": true,
       "project_dir": "<ROOT>/projects/fixture-demo",
       "summary": "Đã khởi tạo khung dự án chuẩn Agent tại `projects/fixture-demo/`"
@@ -256,7 +258,8 @@
       "brief_json": "<ROOT>/projects/bad-brief/01_research/brief.json",
       "campaign": null,
       "command": "new",
-      "next_step": "Chạy `python vf.py research-add bad-brief --urls <link_tiktok>` hoặc biên tập `projects/bad-brief/01_research/brief.json`",
+      "db_project_id": 2,
+      "next_step": "Báo tiến độ lên Web Studio bằng `vf step bad-brief sources --status running --note \"...\"`, rồi `python vf.py research-add bad-brief --urls <link_tiktok>` hoặc biên tập `projects/bad-brief/01_research/brief.json`",
       "ok": true,
       "project_dir": "<ROOT>/projects/bad-brief",
       "summary": "Đã khởi tạo khung dự án chuẩn Agent tại `projects/bad-brief/`"
@@ -268,7 +271,8 @@
       "brief_json": "<ROOT>/projects/bad-plan/01_research/brief.json",
       "campaign": null,
       "command": "new",
-      "next_step": "Chạy `python vf.py research-add bad-plan --urls <link_tiktok>` hoặc biên tập `projects/bad-plan/01_research/brief.json`",
+      "db_project_id": 3,
+      "next_step": "Báo tiến độ lên Web Studio bằng `vf step bad-plan sources --status running --note \"...\"`, rồi `python vf.py research-add bad-plan --urls <link_tiktok>` hoặc biên tập `projects/bad-plan/01_research/brief.json`",
       "ok": true,
       "project_dir": "<ROOT>/projects/bad-plan",
       "summary": "Đã khởi tạo khung dự án chuẩn Agent tại `projects/bad-plan/`"
@@ -385,7 +389,11 @@
   "status_after_new": {
     "exit": 0,
     "json": {
-      "campaign": null,
+      "campaign": {
+        "id": 1,
+        "slug": "fixture-demo",
+        "title": "Fixture Demo"
+      },
       "command": "status",
       "next_action": "Viết `projects/fixture-demo/02_plan/plan.json` từ `brief.json` & keyframes, sau đó chạy `python vf.py plan-validate fixture-demo --sync-db`",
       "ok": true,
@@ -408,7 +416,7 @@
           "merged_master_path": null
         }
       },
-      "summary": "Trạng thái dự án `fixture-demo` (DB ID: 0)"
+      "summary": "Trạng thái dự án `fixture-demo` (DB ID: 1)"
     }
   },
   "status_after_plan": {

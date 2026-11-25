@@ -4,6 +4,18 @@
 **Hợp đồng công khai** của toolkit gồm: tên lệnh và cờ CLI, endpoint và model của Web Studio, `schemas/*.json`, `layout_version` của workspace.
 Đổi hợp đồng bắt buộc tăng `VERSION`, thêm mục ở đây, rồi chạy `python tests/contract/update_fingerprint.py`.
 
+## [1.3.0] - 2026-11-25
+
+Giai đoạn nghiên cứu của AI Agent hiện trực tiếp trên Web Studio: từng bước, nhật ký hoạt động, rồi nội dung (nguồn, brief, kịch bản, mọi prompt), tách riêng từng chiến dịch, từng video final và từng cảnh.
+
+### Thay đổi hợp đồng
+- **Mới:** `vf step <slug> [<bước> --status pending|running|done|error|skipped --note "..."]` báo tiến độ nghiên cứu (các bước: `init`, `sources`, `analysis` tuỳ chọn, `brief`, `plan`, `validate`); không nêu bước thì liệt kê. `new`, `research-add`, `brief-validate`, `plan-validate` tự báo bước của chúng. Bước chưa báo nhưng đã có file (sources.jsonl, brief.json đã chỉnh, plan.json) được nhận là xong ("tự nhận từ file").
+- **Đổi hành vi:** `vf new` đăng ký video vào DB Studio ngay (`project.json` có `db_project_id` > 0, kèm chiến dịch từ `--campaign`), nên video hiện trên giao diện từ giai đoạn nghiên cứu. `campaign add` vì thế liên kết ngay; `plan-validate` cập nhật đúng dòng đã đăng ký (không tạo dòng thứ hai); `--no-sync-db` vẫn không nạp cảnh nào. Chiến dịch tự tạo lấy tên của video lúc `vf new`.
+- **Mới:** `GET /api/projects/{id}/research` (bước, nhật ký, nội dung đã nghiên cứu); `GET /api/projects/{id}` và `GET /api/campaigns/{id}` trả thêm `research`; dải pipeline của video có thêm hai chặng đầu `research` và `script` (`vf campaign show` cũng liệt kê); trạng thái video mới `research`.
+- **Mới:** bảng `research_steps`, `research_events`, cột `projects.slug` (video cũ tự lấy lại slug từ `projects/<slug>/project.json`).
+- **Giao diện:** tab "Nghiên cứu và kịch bản" trong trang video; nút "Nghiên cứu" ở mỗi video trong trang chiến dịch mở bảng tiến trình, nhật ký, nguồn, khung hình khóa, brief và kịch bản từng cảnh kèm prompt ảnh/video, lời thoại (có nút sao chép); làm mới 1-3 giây.
+- **Bảo mật:** chỉ liên kết `http(s)` do Agent ghi mới bấm được; mọi chữ Agent ghi đều được thoát ký tự (có test kiểm bằng trình phân tích HTML).
+
 ## [1.2.1] - 2026-11-24
 
 ### Thay đổi hợp đồng

@@ -352,7 +352,7 @@ class CampaignUiTests(unittest.TestCase):
         import re
 
         versions = set()
-        for rel in ("index.html", "js/studio.js", "js/dom.js", "js/campaigns.js"):
+        for rel in ("index.html", "js/studio.js", "js/dom.js", "js/campaigns.js", "js/research.js"):
             text = (self.STATIC / rel).read_text(encoding="utf-8")
             found = re.findall(r"\.(?:js|css)\?v=(\d+)", text)
             self.assertTrue(found, f"{rel} has no versioned asset URL")
@@ -365,8 +365,11 @@ class CampaignUiTests(unittest.TestCase):
         html = (self.STATIC / "index.html").read_text(encoding="utf-8")
         defined = set(re.findall(r'<symbol id="i-([\w-]+)"', html))
         used = set(re.findall(r'<use href="#i-([\w-]+)"', html))
-        for rel in ("js/studio.js", "js/dom.js", "js/campaigns.js"):
-            used |= set(re.findall(r'icon\(\s*"([\w-]+)"', (self.STATIC / rel).read_text(encoding="utf-8")))
+        for rel in ("js/studio.js", "js/dom.js", "js/campaigns.js", "js/research.js"):
+            text = (self.STATIC / rel).read_text(encoding="utf-8")
+            used |= set(re.findall(r'icon\(\s*"([\w-]+)"', text))
+            for block in re.findall(r"STEP_ICON\s*=\s*\{(.*?)\};", text, re.DOTALL):  # icon names kept in lookup tables
+                used |= set(re.findall(r':\s*"([\w-]+)"', block))
         self.assertEqual(set(), used - defined, "icons used but missing from the SVG sprite")
 
 

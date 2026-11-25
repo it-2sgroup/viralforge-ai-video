@@ -64,7 +64,7 @@ vf campaign add <campaign> <video-slug> [<video-slug> ...]                      
 vf campaign list                                                                 # mọi chiến dịch
 vf campaign show <campaign> --json                                               # từng video + tiến độ từng chặng
 ```
-`<campaign>` là slug hoặc id. Video tạo không chỉ định chiến dịch sẽ có một chiến dịch riêng gồm 1 video. Liên kết được ghi vào DB ở lần `plan-validate` đầu tiên (hoặc ngay khi `campaign add` cho video đã đồng bộ).
+`<campaign>` là slug hoặc id. Video tạo không chỉ định chiến dịch sẽ có một chiến dịch riêng gồm 1 video. Video được đăng ký vào DB ngay khi `vf new` (kèm `--campaign` thì vào đúng chiến dịch); `campaign add` chuyển video sang chiến dịch khác ngay lập tức.
 
 ---
 
@@ -72,10 +72,20 @@ vf campaign show <campaign> --json                                              
 
 ### 🟢 GIAI ĐOẠN 1: Nghiên Cứu & Giải Phẫu Content Viral (2 Luồng)
 
-Khởi tạo khung dự án mới:
+Khởi tạo khung dự án mới (video được **đăng ký vào Web Studio ngay** và hiện trong chiến dịch của nó):
 ```powershell
 vf new <slug> --title "<Tên Dự Án>" --product "<Tên Sản Phẩm>" --scenes 9 --duration 37.5
 ```
+
+**Báo tiến độ nghiên cứu lên Web Studio (BẮT BUỘC trong Giai đoạn 1 và 2).** Người dùng theo dõi trực tiếp trên giao diện (tab **Nghiên cứu và kịch bản** của video, hoặc nút **Nghiên cứu** ở mỗi video trong trang chiến dịch): từng bước đang chạy hay đã xong, nhật ký hoạt động, rồi nội dung `sources.jsonl`, `brief.json`, `plan.json` (mọi prompt, từng cảnh). Trước mỗi việc, chạy `vf step <slug> <bước> --status running --note "<đang làm gì>"`; xong thì `--status done --note "<kết quả>"`; lỗi thì `--status error --note "<lý do>"`. Ghi chú ngắn, tiếng Việt, nói rõ việc và kết quả (ví dụ số nguồn, điểm nổ thị giác tìm được).
+```powershell
+vf step <slug> sources  --status running --note "Đang khảo sát TikTok VN và Douyin cho ngách cà phê ủ lạnh"
+vf step <slug> sources  --status done    --note "Đã ghi 5 nguồn viral vào sources.jsonl"
+vf step <slug> brief    --status running --note "Đang xem 9 keyframe và viết brief.json"
+vf step <slug> plan     --status running --note "Đang viết 9 cảnh kèm prompt ảnh/video và lời thoại"
+vf step <slug>                                   # liệt kê các bước và trạng thái hiện tại
+```
+Các bước: `init` (khởi tạo), `sources` (khảo sát nguồn), `analysis` (giải phẫu video mẫu, tuỳ chọn), `brief`, `plan`, `validate` (kiểm tra và đồng bộ Studio). `vf new`, `research-add`, `brief-validate` và `plan-validate` **tự báo** bước của chúng; bạn báo phần còn lại (khảo sát, xem keyframe, viết brief, viết plan). Ghi file dần dần (mỗi nguồn một dòng `sources.jsonl`, `visual_observation` cho từng keyframe trong `01_video_keyframe_analysis.json`) vì giao diện đọc file mỗi 1-3 giây. Bước nào bạn quên báo mà file đã có thì giao diện tự nhận là xong ("tự nhận từ file").
 
 #### 🔹 Luồng 1A — CHƯA có ý tưởng / chưa có video mẫu (Discover Flow):
 1. Mở rộng từ khóa & tạo link tìm kiếm trên 6 nền tảng (TikTok VN, Douyin 抖音, Facebook Reels, YouTube Shorts, Xiaohongshu, Google Web). Dữ liệu ngách đọc từ `<workspace>/niches/*.json` rồi `examples/niches/*.json`; ý tưởng không khớp ngách nào dùng bộ mẫu chung:

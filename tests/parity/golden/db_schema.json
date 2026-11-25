@@ -6,6 +6,11 @@
       "type": "index"
     },
     {
+      "name": "idx_research_events_project",
+      "sql": "CREATE INDEX idx_research_events_project ON research_events(project_id, id)",
+      "type": "index"
+    },
+    {
       "name": "campaigns",
       "sql": "CREATE TABLE campaigns ( id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, title TEXT NOT NULL, topic_or_product TEXT NOT NULL DEFAULT '', notes TEXT NOT NULL DEFAULT '', slug TEXT NOT NULL DEFAULT '', auto INTEGER NOT NULL DEFAULT 0, created_at REAL NOT NULL, updated_at REAL NOT NULL, FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE )",
       "type": "table"
@@ -17,12 +22,22 @@
     },
     {
       "name": "projects",
-      "sql": "CREATE TABLE projects ( id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, title TEXT NOT NULL, video_genre TEXT NOT NULL DEFAULT 'custom-freeform', aspect_ratio TEXT NOT NULL DEFAULT '9:16', target_duration REAL NOT NULL DEFAULT 30.0, topic_or_product TEXT NOT NULL DEFAULT '', style_bible_json TEXT NOT NULL DEFAULT '{}', reference_assets_json TEXT NOT NULL DEFAULT '[]', merged_video_relpath TEXT NOT NULL DEFAULT '', created_at REAL NOT NULL, updated_at REAL NOT NULL, speed_multiplier REAL NOT NULL DEFAULT 1.55, ref_video_url TEXT NOT NULL DEFAULT '', campaign_id INTEGER REFERENCES campaigns(id) ON DELETE CASCADE, FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE )",
+      "sql": "CREATE TABLE projects ( id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, title TEXT NOT NULL, video_genre TEXT NOT NULL DEFAULT 'custom-freeform', aspect_ratio TEXT NOT NULL DEFAULT '9:16', target_duration REAL NOT NULL DEFAULT 30.0, topic_or_product TEXT NOT NULL DEFAULT '', style_bible_json TEXT NOT NULL DEFAULT '{}', reference_assets_json TEXT NOT NULL DEFAULT '[]', merged_video_relpath TEXT NOT NULL DEFAULT '', created_at REAL NOT NULL, updated_at REAL NOT NULL, speed_multiplier REAL NOT NULL DEFAULT 1.55, ref_video_url TEXT NOT NULL DEFAULT '', campaign_id INTEGER REFERENCES campaigns(id) ON DELETE CASCADE, slug TEXT NOT NULL DEFAULT '', FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE )",
       "type": "table"
     },
     {
       "name": "quick_creations",
       "sql": "CREATE TABLE quick_creations ( id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, media_type TEXT NOT NULL, aspect_ratio TEXT NOT NULL DEFAULT '9:16', prompt TEXT NOT NULL, ref_image_relpath TEXT NOT NULL DEFAULT '', output_relpath TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'pending', created_at REAL NOT NULL, FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE )",
+      "type": "table"
+    },
+    {
+      "name": "research_events",
+      "sql": "CREATE TABLE research_events ( id INTEGER PRIMARY KEY AUTOINCREMENT, project_id INTEGER NOT NULL, step_key TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT '', message TEXT NOT NULL, created_at REAL NOT NULL, FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE )",
+      "type": "table"
+    },
+    {
+      "name": "research_steps",
+      "sql": "CREATE TABLE research_steps ( project_id INTEGER NOT NULL, step_key TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending', note TEXT NOT NULL DEFAULT '', started_at REAL, updated_at REAL NOT NULL, PRIMARY KEY (project_id, step_key), FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE )",
       "type": "table"
     },
     {
@@ -51,6 +66,8 @@
     "flow_accounts": 1,
     "projects": 0,
     "quick_creations": 0,
+    "research_events": 0,
+    "research_steps": 0,
     "scenes": 0,
     "sessions": 0,
     "users": 1

@@ -54,7 +54,9 @@ def _require_campaign(conn, ref: str) -> dict:
 
 
 def _stage_text(stage: dict) -> str:
-    if stage["key"] in ("images", "videos"):
+    if stage["state"] == "skipped":
+        return "—"
+    if stage["key"] in ("research", "script", "images", "videos"):
         return f"{stage['done']}/{stage['total']}"
     return "xong" if stage["state"] == "done" else "chờ"
 

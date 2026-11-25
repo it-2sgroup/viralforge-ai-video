@@ -93,7 +93,7 @@ class VideoLinkingTests(unittest.TestCase):
             code, res = vf("campaign", "show", "cafe")
             self.assertEqual(0, code)
             self.assertEqual(["video-a", "video-b"], [v["slug"] for v in res["videos"]])
-            self.assertEqual({"images": "0/3", "videos": "0/3", "voice": "chờ", "merge": "chờ"}, res["videos"][0]["stages"])
+            self.assertEqual({"research": "3/3", "script": "2/2", "images": "0/3", "videos": "0/3", "voice": "chờ", "merge": "chờ"}, res["videos"][0]["stages"])
             code, res = vf("status", "video-b")
             self.assertEqual("cafe", res["campaign"]["slug"])
 
@@ -107,7 +107,7 @@ class VideoLinkingTests(unittest.TestCase):
         with H.sandbox() as sb:
             vf("new", "solo", "--title", "Solo")
             pid = make_plan(sb, "solo")
-            self.assertEqual("fixture-demo", campaign_of(pid)["slug"])  # automatic single-video campaign (named after the plan title)
+            self.assertEqual("solo", campaign_of(pid)["slug"])  # automatic single-video campaign (named after the video at `vf new`)
             self.assertEqual(1, count("SELECT COUNT(*) FROM campaigns"))
             vf("campaign", "new", "bundle")
             code, res = vf("campaign", "add", "bundle", "solo")
@@ -117,12 +117,12 @@ class VideoLinkingTests(unittest.TestCase):
             manifest = json.loads((sb.projects / "solo" / "project.json").read_text(encoding="utf-8"))
             self.assertEqual("bundle", manifest["campaign"])
 
-    def test_add_before_the_plan_exists_links_on_plan_validate(self) -> None:
+    def test_add_before_the_plan_exists_links_at_once_and_keeps_the_link_after_plan_validate(self) -> None:
         with H.sandbox() as sb:
             vf("campaign", "new", "bundle")
             vf("new", "later", "--title", "Later")
             code, res = vf("campaign", "add", "bundle", "later")
-            self.assertEqual(["later"], res["linked_on_plan_validate"])
+            self.assertEqual((["later"], []), (res["linked_now"], res["linked_on_plan_validate"]))  # `vf new` already registered it
             pid = make_plan(sb, "later")
             self.assertEqual("bundle", campaign_of(pid)["slug"])
 

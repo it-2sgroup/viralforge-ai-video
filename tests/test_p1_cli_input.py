@@ -78,9 +78,13 @@ class PlanValidateTests(unittest.TestCase):
             code, text = H.run_vf("plan-validate", "fx", "--no-sync-db", "--json")
             data = H.extract_json(text)
             self.assertEqual(0, code, data)
-            self.assertEqual(0, data["db_project_id"])
-            manifest = json.loads((pdir / "project.json").read_text(encoding="utf-8"))
-            self.assertEqual(0, manifest["db_project_id"])
+            self.assertEqual(0, data["db_project_id"])  # nothing was synced by this command
+            import vforge.core.database as db
+            conn = db.get_db()
+            try:  # `vf new` registers the video (0 scenes); --no-sync-db must not add the plan's scenes
+                self.assertEqual(0, conn.execute("SELECT COUNT(*) FROM scenes").fetchone()[0])
+            finally:
+                conn.close()
 
     def test_sync_db_is_still_the_default(self) -> None:
         with H.sandbox() as sb:

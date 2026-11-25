@@ -9,7 +9,7 @@ import time
 from typing import Dict, Optional
 
 
-from vforge.core import campaigns as campaign_helpers, paths
+from vforge.core import campaigns as campaign_helpers, paths, research as research_helpers
 
 # Root of all runtime DATA: the workspace (outside the repo) or, in legacy mode, the repo itself. Nothing is created
 # at import time; init_db() creates the folders it needs.
@@ -207,6 +207,29 @@ def init_db() -> None:
         created_at REAL NOT NULL,
         FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
     );
+
+    -- Research phase of a video: live status per step + activity feed (see vforge/core/research.py)
+    CREATE TABLE IF NOT EXISTS research_steps (
+        project_id INTEGER NOT NULL,
+        step_key TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'pending',
+        note TEXT NOT NULL DEFAULT '',
+        started_at REAL,
+        updated_at REAL NOT NULL,
+        PRIMARY KEY (project_id, step_key),
+        FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE
+    );
+
+    CREATE TABLE IF NOT EXISTS research_events (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        project_id INTEGER NOT NULL,
+        step_key TEXT NOT NULL DEFAULT '',
+        status TEXT NOT NULL DEFAULT '',
+        message TEXT NOT NULL,
+        created_at REAL NOT NULL,
+        FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE
+    );
+    CREATE INDEX IF NOT EXISTS idx_research_events_project ON research_events(project_id, id);
     """)
 
     had_auto_column = any(r[1] == "auto" for r in cur.execute("PRAGMA table_info(campaigns)").fetchall())
@@ -224,6 +247,8 @@ def init_db() -> None:
         "ALTER TABLE campaigns ADD COLUMN slug TEXT NOT NULL DEFAULT '';",
         # v2.5: 1 = made automatically for a video nobody put in a campaign (deleted when its only video moves away)
         "ALTER TABLE campaigns ADD COLUMN auto INTEGER NOT NULL DEFAULT 0;",
+        # v2.6: folder name `projects/<slug>/` of a video made with `vf` (research content is read from there)
+        "ALTER TABLE projects ADD COLUMN slug TEXT NOT NULL DEFAULT '';",
     ]:
         try:
             cur.execute(alter_sql)
@@ -232,6 +257,7 @@ def init_db() -> None:
             pass
 
     _migrate_campaigns(conn, flag_existing_auto=not had_auto_column)
+    research_helpers.backfill_project_slugs(conn, PROJECT_ROOT)
 
     # Seed default users if empty
     user_count = cur.execute("SELECT COUNT(*) FROM users").fetchone()[0]

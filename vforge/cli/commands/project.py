@@ -98,6 +98,8 @@ def cmd_new(args: argparse.Namespace) -> int:
     if not sources_path.exists():
         sources_path.write_text("", encoding="utf-8")
 
+    db_pid = C.register_video(slug)  # the video shows up in the Web Studio (research phase) from now on
+
     C.emit_output(
         {
             "ok": True,
@@ -105,8 +107,9 @@ def cmd_new(args: argparse.Namespace) -> int:
             "summary": f"Đã khởi tạo khung dự án chuẩn Agent tại `projects/{slug}/`" + (f" (video của chiến dịch `{campaign_slug}`)" if campaign_slug else ""),
             "project_dir": str(pdir),
             "campaign": campaign_slug or None,
+            "db_project_id": db_pid,
             "brief_json": str(brief_path),
-            "next_step": f"Chạy `python vf.py research-add {slug} --urls <link_tiktok>` hoặc biên tập `projects/{slug}/01_research/brief.json`",
+            "next_step": f"Báo tiến độ lên Web Studio bằng `vf step {slug} sources --status running --note \"...\"`, rồi `python vf.py research-add {slug} --urls <link_tiktok>` hoặc biên tập `projects/{slug}/01_research/brief.json`",
         },
         as_json=args.json,
     )

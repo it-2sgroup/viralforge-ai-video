@@ -27,17 +27,23 @@ def cmd_research_add(args: argparse.Namespace) -> int:
     kf_dir = refs_dir / "keyframes"
     kf_dir.mkdir(parents=True, exist_ok=True)
 
-    # Reuse cmd_analyze_url from viralforge.py writing directly to 01_research/refs
-    cmd_analyze_url(
-        argparse.Namespace(
-            urls=args.urls,
-            videos=args.videos,
-            scenes=args.scenes,
-            target_duration=args.target_duration,
-            speed=args.speed,
-            out=str(refs_dir),
+    C.safe_report_step(slug, "analysis", "running", f"Đang tải video mẫu và giải phẫu ({len(args.urls or []) + len(args.videos or [])} nguồn)...")
+    try:
+        # Reuse cmd_analyze_url from viralforge.py writing directly to 01_research/refs
+        cmd_analyze_url(
+            argparse.Namespace(
+                urls=args.urls,
+                videos=args.videos,
+                scenes=args.scenes,
+                target_duration=args.target_duration,
+                speed=args.speed,
+                out=str(refs_dir),
+            )
         )
-    )
+    except BaseException as exc:
+        C.safe_report_step(slug, "analysis", "error", f"Giải phẫu video mẫu thất bại: {exc}"[:300])
+        raise
+    C.safe_report_step(slug, "analysis", "done", f"Đã trích {args.scenes} khung hình khóa và bóc lời thoại video mẫu.")
 
     # Append entry to sources.jsonl
     analysis_file = refs_dir / "01_video_keyframe_analysis.json"

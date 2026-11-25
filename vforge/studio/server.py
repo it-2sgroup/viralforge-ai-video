@@ -39,7 +39,9 @@ from vforge.flow.worker import (
     start_cookie_keepalive_daemon,
 )
 from vforge.core import campaigns as campaign_helpers
+from vforge.core import research as research_core
 from vforge.studio import campaigns as campaign_store
+from vforge.studio import research_content
 from vforge.studio.genre_templates import VIDEO_GENRES, build_default_style_bible, build_dynamic_scenes
 from vforge.flow.common import parse_cookies_any_format
 from vforge.research.harvester import collect_videos_from_inputs
@@ -801,6 +803,8 @@ def api_get_project_detail(project_id: int, user: dict = Depends(get_current_use
     p_dict = dict(proj)
     camp = conn.execute("SELECT id, title FROM campaigns WHERE id = ?", (p_dict.get("campaign_id"),)).fetchone()
     p_dict["campaign"] = {"id": camp["id"], "title": camp["title"]} if camp else None
+    rs = campaign_store.research_summary(conn, p_dict, len(scenes_rows))
+    p_dict["research"] = {"tracked": rs["tracked"], "phase": rs["phase"], "running": rs["running"], "current": rs["current"]}
     conn.close()
     p_dict["style_bible"] = json.loads(p_dict.get("style_bible_json") or "{}")
     ref_list = json.loads(p_dict.get("reference_assets_json") or "[]")
@@ -857,6 +861,45 @@ def api_get_project_detail(project_id: int, user: dict = Depends(get_current_use
     p_dict["scenes"] = scenes_out
     p_dict["full_voiceover"] = " ".join(s["voiceover_vi"] for s in scenes_out if s.get("voiceover_vi"))
     return {"ok": True, "project": p_dict}
+
+
+@app.get("/api/projects/{project_id}/research")
+def api_project_research(project_id: int, user: dict = Depends(get_current_user)):
+    """Research phase of one video: live step statuses, activity feed and everything the agent wrote so far (sources,
+    sample-video analysis, keyframes, brief, plan with every prompt). Polled by the UI while the agent works."""
+    conn = get_db()
+    try:
+        proj = conn.execute(
+            """SELECT p.*, u.display_name AS author_name, c.title AS campaign_title, c.slug AS campaign_slug
+               FROM projects p JOIN users u ON u.id = p.user_id LEFT JOIN campaigns c ON c.id = p.campaign_id WHERE p.id = ?""",
+            (project_id,),
+        ).fetchone()
+        if not proj:
+            raise HTTPException(status_code=404, detail="Không tìm thấy video.")
+        scenes = [dict(r) for r in conn.execute("SELECT * FROM scenes WHERE project_id = ? ORDER BY scene_order ASC, id ASC", (project_id,)).fetchall()]
+        pdict = dict(proj)
+        summary = campaign_store.research_summary(conn, pdict, len(scenes))
+        feed = research_core.feed(conn, project_id)
+    finally:
+        conn.close()
+    return {
+        "ok": True,
+        "research": {
+            "project": {
+                "id": pdict["id"], "title": pdict["title"], "slug": pdict.get("slug") or "", "topic": pdict["topic_or_product"],
+                "aspect_ratio": pdict["aspect_ratio"], "author_name": pdict["author_name"],
+                "campaign": {"id": pdict["campaign_id"], "title": pdict["campaign_title"], "slug": pdict["campaign_slug"]} if pdict.get("campaign_id") else None,
+            },
+            "tracked": summary["tracked"],
+            "phase": summary["phase"],
+            "current": summary["current"],
+            "running": summary["running"],
+            "steps": summary["steps"],
+            "feed": feed,
+            "content": research_content.build(PROJECT_ROOT, pdict, scenes),
+            "generated_at": time.time(),
+        },
+    }
 
 
 @app.put("/api/projects/{project_id}")

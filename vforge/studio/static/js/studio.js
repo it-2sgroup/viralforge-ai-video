@@ -3,9 +3,10 @@
  * Connects UI events, modals, multi-account controls, and live parallel scene reconciliation.
  */
 
-import { apiCall, escAttr, escHtml, getAuthToken, icon, setAuthToken, showToast } from "./api.js?v=20261126";
-import { parseRenderingSceneOrders, reconcileQuickGallery, reconcileScenesGrid } from "./dom.js?v=20261126";
-import { renderCampaignDetail, renderCampaignGrid, renderVideoSwitch } from "./campaigns.js?v=20261126";
+import { apiCall, escAttr, escHtml, getAuthToken, icon, setAuthToken, showToast } from "./api.js?v=20261127";
+import { parseRenderingSceneOrders, reconcileQuickGallery, reconcileScenesGrid } from "./dom.js?v=20261127";
+import { renderCampaignDetail, renderCampaignGrid, renderVideoSwitch } from "./campaigns.js?v=20261127";
+import { renderResearch } from "./research.js?v=20261127";
 
 const state = {
   currentUser: null,
@@ -19,6 +20,11 @@ const state = {
   campaignSearch: "",
   newVideoCampaignId: null,
   moveVideo: null, // { id, title, fromCampaignId } while the "move video" dialog is open
+  openResearch: new Set(), // video ids whose research panel is expanded on the campaign page
+  researchCache: new Map(), // video id -> last /research payload (repainted at once after a re-render)
+  researchFetchedAt: new Map(),
+  studioTab: "media", // "research" | "media" for the open video
+  studioTabFor: 0, // video id the tab was chosen for (so a reload of the same video keeps the person's tab)
   routeSeq: 0,
   lastOverviewAt: 0,
   sceneFilter: "all",
@@ -237,7 +243,8 @@ function renderCampaignPage() {
     sub: document.getElementById("cdSub"),
     stats: document.getElementById("cdStats"),
     list: document.getElementById("videoList"),
-  });
+  }, state.openResearch);
+  state.currentCampaign.videos.forEach((v) => paintCampaignResearch(v.id));
 }
 
 async function showCampaign(id) {
@@ -268,7 +275,85 @@ async function openVideo(id) {
   if (switchedProject) document.getElementById("scenesContainer").innerHTML = "";
   switchView("studioView");
   renderCurrentProject();
+  if (state.studioTabFor !== res.project.id) {
+    state.studioTabFor = res.project.id;
+    const rs = res.project.research || {};
+    // while the agent is still researching (or there are no scenes yet) the research tab is the one to watch
+    setStudioTab(rs.tracked && rs.phase !== "ready" || !res.project.scenes.length ? "research" : "media");
+  } else {
+    setStudioTab(state.studioTab);
+  }
   await refreshStudioCrumbs();
+}
+
+/* ---------- Research phase (live): the video page tab and the accordion of every video on the campaign page ---------- */
+
+async function fetchResearch(pid) {
+  const res = await apiCall(`/api/projects/${pid}/research`, "GET", null, { silentError: true });
+  state.researchFetchedAt.set(pid, Date.now());
+  if (!res.ok) return null;
+  state.researchCache.set(pid, res.research);
+  return res.research;
+}
+
+function paintCampaignResearch(pid) {
+  const el = document.querySelector(`[data-video-research="${pid}"]`);
+  const data = state.researchCache.get(pid);
+  if (el && !el.hidden && data) renderResearch(el, data);
+}
+
+async function toggleVideoResearch(pid) {
+  const panel = document.querySelector(`[data-video-research="${pid}"]`);
+  const item = document.querySelector(`[data-video-item="${pid}"]`);
+  if (!panel || !item) return;
+  const open = !state.openResearch.has(pid);
+  if (open) state.openResearch.add(pid);
+  else state.openResearch.delete(pid);
+  panel.hidden = !open;
+  item.classList.toggle("is-open", open);
+  const btn = item.querySelector('[data-action="toggle-research"]');
+  if (btn) btn.setAttribute("aria-expanded", open ? "true" : "false");
+  if (!open) return;
+  if (state.researchCache.has(pid)) paintCampaignResearch(pid);
+  else panel.innerHTML = `<p class="rp-muted">Đang tải nội dung nghiên cứu…</p>`;
+  await fetchResearch(pid);
+  paintCampaignResearch(pid);
+}
+
+function setStudioTab(tab) {
+  state.studioTab = tab;
+  const research = tab === "research";
+  document.getElementById("studioResearch").hidden = !research;
+  document.getElementById("studioMedia").hidden = research;
+  document.querySelector("#studioView .project-toolbar").classList.toggle("is-research", research);
+  document.querySelectorAll(".studio-tab").forEach((b) => b.classList.toggle("active", b.dataset.studioTab === tab));
+  if (research && state.currentProject) {
+    const pid = state.currentProject.id;
+    if (state.researchCache.has(pid)) renderResearch(document.getElementById("studioResearch"), state.researchCache.get(pid));
+    fetchResearch(pid).then((r) => {
+      if (r && state.currentProject && state.currentProject.id === pid && state.studioTab === "research") renderResearch(document.getElementById("studioResearch"), r);
+    });
+  }
+}
+
+/** Poll the research panels that are on screen: every ~1.5 s while the agent is running, every ~3 s otherwise. */
+async function refreshResearchPanels() {
+  const targets = [];
+  if (document.getElementById("campaignDetailView").classList.contains("active")) targets.push(...state.openResearch);
+  if (document.getElementById("studioView").classList.contains("active") && state.studioTab === "research" && state.currentProject) {
+    targets.push(state.currentProject.id);
+  }
+  for (const pid of new Set(targets)) {
+    const cached = state.researchCache.get(pid);
+    const every = cached && cached.running ? 1500 : 3000;
+    if (Date.now() - (state.researchFetchedAt.get(pid) || 0) < every) continue;
+    const data = await fetchResearch(pid);
+    if (!data) continue;
+    if (state.studioTab === "research" && state.currentProject && state.currentProject.id === pid && document.getElementById("studioView").classList.contains("active")) {
+      renderResearch(document.getElementById("studioResearch"), data);
+    }
+    paintCampaignResearch(pid);
+  }
 }
 
 async function refreshStudioCrumbs() {
@@ -304,7 +389,7 @@ async function refreshOverview(force = false) {
   const live = gridVisible
     ? state.campaigns.some((c) => c.videos_running > 0)
     : Boolean(state.currentCampaign && state.currentCampaign.videos_running > 0);
-  if (!force && Date.now() - state.lastOverviewAt < (live ? 3500 : 15000)) return;
+  if (!force && Date.now() - state.lastOverviewAt < (live ? 2500 : 4000)) return;
   state.lastOverviewAt = Date.now();
   if (gridVisible) {
     await loadCampaigns();
@@ -321,6 +406,8 @@ function renderCurrentProject() {
   const p = state.currentProject;
   if (!p) return;
 
+  const liveDot = document.querySelector("#studioTabResearch .live-dot");
+  if (liveDot) liveDot.hidden = !(p.research && p.research.running);
   const doneCount = (p.scenes || []).filter((s) => Boolean(s.video_clip_url)).length;
   document.getElementById("metaGenre").textContent = p.video_genre;
   document.getElementById("metaRatio").textContent = p.aspect_ratio;
@@ -938,6 +1025,7 @@ async function pollUserJob() {
 
   // Campaign grid / campaign page: live progress of every video (several can run at once on different accounts)
   await refreshOverview();
+  await refreshResearchPanels();
 }
 
 /* ---------- Event Wiring (Clean Delegation, Zero Inline Globals) ---------- */
@@ -1022,6 +1110,17 @@ function bindEvents() {
       campFilter.classList.add("active");
       state.campaignFilter = campFilter.dataset.campFilter;
       renderCampaigns();
+      return;
+    }
+    const researchBtn = ev.target.closest('[data-action="toggle-research"]');
+    if (researchBtn) {
+      const item = researchBtn.closest("[data-video-item]");
+      if (item) await toggleVideoResearch(Number(item.dataset.videoItem));
+      return;
+    }
+    const studioTab = ev.target.closest("[data-studio-tab]");
+    if (studioTab) {
+      setStudioTab(studioTab.dataset.studioTab);
       return;
     }
     const moveBtn = ev.target.closest('[data-action="move-video"]');

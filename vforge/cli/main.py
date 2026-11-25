@@ -26,6 +26,7 @@ Folder structure per project (`projects/<slug>/`):
 Commands (All non-interactive, support `--json`, clear exit codes):
   python vf.py campaign new|list|show|add ...      # a campaign groups the final videos made for one product / ad push
   python vf.py new <slug> [--title "..."] [--product "..."] [--campaign <campaign>]
+  python vf.py step <slug> [<step> --status running|done|error --note "..."]   # live progress of the research phase on the Web Studio
   python vf.py status <slug> [--json]
   python vf.py flow-doctor [--json]
   python vf.py research-add <slug> --urls <url1> <url2> [--scenes 9] [--json]
@@ -49,6 +50,7 @@ from vforge.cli.commands.flow_auth import cmd_flow_doctor, cmd_flow_login, cmd_f
 from vforge.cli.commands.generate import cmd_gen
 from vforge.cli.commands.project import cmd_new, cmd_status
 from vforge.cli.commands.research import cmd_research_add
+from vforge.cli.commands.step import cmd_step
 from vforge.cli.commands.retry import cmd_retry
 from vforge.cli.commands.validate import cmd_brief_validate, cmd_plan_validate
 from vforge.cli.commands.workspace_cmd import cmd_flow_cleanup, cmd_workspace
@@ -86,6 +88,13 @@ def main() -> None:
     c_add.add_argument("ref", type=str, help="Campaign slug or id")
     c_add.add_argument("slugs", nargs="+", help="Video project slugs (projects/<slug>/)")
     c_add.add_argument("--json", action="store_true")
+
+    p_sp = sub.add_parser("step", help="Report a research step of projects/<slug>/ (sources, analysis, brief, plan, validate) so the Web Studio shows it live; no step = list them")
+    p_sp.add_argument("slug", type=str)
+    p_sp.add_argument("step", nargs="?", default="", help="init | sources | analysis | brief | plan | validate")
+    p_sp.add_argument("--status", choices=["pending", "running", "done", "error", "skipped"], default="running")
+    p_sp.add_argument("--note", type=str, default="", help="What is being done / what was found (shown on the screen and in the activity feed)")
+    p_sp.add_argument("--json", action="store_true")
 
     p_st = sub.add_parser("status", help="Inspect current stage, asset counts, and next action for projects/<slug>/")
     p_st.add_argument("slug", type=str)
@@ -199,7 +208,7 @@ def main() -> None:
     add_legacy_subparsers(sub)  # research-niche, analyze-url, plan, generate, postprod
     args = parser.parse_args()
     handlers = {
-        "new": cmd_new, "campaign": cmd_campaign, "status": cmd_status, "flow-doctor": cmd_flow_doctor, "flow-login": cmd_flow_login,
+        "new": cmd_new, "campaign": cmd_campaign, "step": cmd_step, "status": cmd_status, "flow-doctor": cmd_flow_doctor, "flow-login": cmd_flow_login,
         "flow-rotate": cmd_flow_rotate, "research-add": cmd_research_add, "brief-validate": cmd_brief_validate,
         "plan-validate": cmd_plan_validate, "gen": cmd_gen, "edit": cmd_edit, "retry": cmd_retry,
         "flow-accounts": cmd_flow_accounts, "batch": cmd_batch, "workspace": cmd_workspace, "flow-cleanup": cmd_flow_cleanup,

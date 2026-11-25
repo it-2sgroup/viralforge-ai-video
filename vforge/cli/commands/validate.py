@@ -27,6 +27,7 @@ def cmd_brief_validate(args: argparse.Namespace) -> int:
             errors.append(f"Thiếu `{ak}` trong visual_anchors")
 
     ok = len(errors) == 0
+    C.safe_report_step(slug, "brief", "done" if ok else "error", "Brief hợp lệ." if ok else "Brief chưa đạt: " + "; ".join(errors[:3]))
     C.emit_output(
         {
             "ok": ok,
@@ -112,6 +113,10 @@ def cmd_plan_validate(args: argparse.Namespace) -> int:
 
     ok = len(errors) == 0
     db_pid = 0
+    if ok:
+        C.safe_report_step(slug, "plan", "done", f"Kịch bản {len(scenes)} cảnh, tổng {total_dur:.1f}s, đã qua kiểm tra." + (f" {len(warnings)} cảnh báo." if warnings else ""))
+    else:
+        C.safe_report_step(slug, "plan", "error", f"Kế hoạch có {len(errors)} lỗi: " + "; ".join(errors[:3]))
     if ok and args.sync_db:
         from vforge.cli.commands.plan_io import import_plan_json_to_db
         manifest_path = pdir / "project.json"
@@ -135,6 +140,7 @@ def cmd_plan_validate(args: argparse.Namespace) -> int:
             m["db_project_id"] = db_pid
             m["updated_at"] = time.strftime("%Y-%m-%dT%H:%M:%S%z")
             manifest_path.write_text(json.dumps(m, ensure_ascii=False, indent=2), encoding="utf-8")
+        C.safe_report_step(slug, "validate", "done", f"Đã đồng bộ {len(scenes)} cảnh vào Studio (project_id={db_pid}). Sẵn sàng tạo ảnh và video.")
 
     C.emit_output(
         {
