@@ -4,6 +4,17 @@
 **Hợp đồng công khai** của toolkit gồm: tên lệnh và cờ CLI, endpoint và model của Web Studio, `schemas/*.json`, `layout_version` của workspace.
 Đổi hợp đồng bắt buộc tăng `VERSION`, thêm mục ở đây, rồi chạy `python tests/contract/update_fingerprint.py`.
 
+## [1.7.0] - 2026-11-25
+
+Nút **Mở editor**: mở video đã tạo xong trong trình chỉnh sửa OpenCut (chạy trên máy bạn), các clip tự nạp sẵn theo thứ tự cảnh.
+
+### Thay đổi hợp đồng
+- **Mới:** `GET /api/projects/{id}/editor-manifest` (danh sách clip theo thứ tự cảnh: ưu tiên bản đã tăng tốc và cắt đúng độ dài kịch bản `_trimmed/`, thiếu thì dùng clip gốc; `ready` chỉ true khi mọi cảnh có clip), `GET /api/editor/status`, `POST /api/editor/start` (tự khởi động OpenCut nếu đã cài mà chưa chạy). Cả ba cần đăng nhập.
+- **Mới:** file cấu hình `<workspace>/editor.json` (`opencut_dir`, `port`, mặc định 3100; biến môi trường `OPENCUT_DIR`/`OPENCUT_PORT` ghi đè; không dùng `.env` vì đó là nơi chứa khoá bí mật).
+- **Đổi hành vi:** Web Studio cho phép gọi API từ đúng địa chỉ của editor (CORS: chỉ `http://localhost:<port>` và `http://127.0.0.1:<port>`, chỉ GET, không cookie, header `Authorization`).
+- **Mới:** `integrations/opencut/` (trang `studio-import-page.tsx` chép vào OpenCut, và `README.md` hướng dẫn cài `opencut-classic`). Token đăng nhập đi trong phần `#fragment` của đường dẫn, không gửi lên máy chủ và bị xoá khỏi thanh địa chỉ ngay.
+- **Giao diện:** nút "Mở editor" ở hàng công cụ của trang video (chỉ bật khi đủ clip cho mọi cảnh) và ở dòng video đã xong trong trang chiến dịch.
+
 ## [1.6.1] - 2026-11-25
 
 Sửa lỗi: chọn model trong Google Flow chưa bao giờ chạy với giao diện Flow hiện tại.

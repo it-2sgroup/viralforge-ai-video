@@ -12,6 +12,7 @@ from typing import Dict, List, Optional
 
 from fastapi import Depends, FastAPI, File, Header, HTTPException, Request, Response, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
@@ -45,6 +46,7 @@ from vforge.studio import research_content
 from vforge.studio.genre_templates import VIDEO_GENRES, build_default_style_bible, build_dynamic_scenes
 from vforge.flow.common import parse_cookies_any_format
 from vforge.flow import video_models
+from vforge.studio import editor_bridge
 from vforge.research.harvester import collect_videos_from_inputs
 from vforge.research.deconstructor import deconstruct_single_video
 
@@ -57,6 +59,9 @@ async def lifespan(_app: FastAPI):
 
 
 app = FastAPI(title="Google Flow ULTRA Multi-User AI Video Studio", version="2.0.0", lifespan=lifespan)
+# The external editor (OpenCut on this machine, another port) reads the clip manifest and the media with a Bearer token.
+# Only its own origin is allowed, GET only, no cookies.
+app.add_middleware(CORSMiddleware, allow_origins=editor_bridge.origins(), allow_methods=["GET"], allow_headers=["Authorization"], allow_credentials=False)
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 TEMPLATE_PATH = STATIC_DIR / "index.html"
 
@@ -877,6 +882,31 @@ def api_get_project_detail(project_id: int, user: dict = Depends(get_current_use
     p_dict["scenes"] = scenes_out
     p_dict["full_voiceover"] = " ".join(s["voiceover_vi"] for s in scenes_out if s.get("voiceover_vi"))
     return {"ok": True, "project": p_dict}
+
+
+@app.get("/api/projects/{project_id}/editor-manifest")
+def api_editor_manifest(project_id: int, user: dict = Depends(get_current_user)):
+    """Ordered clips of a video for the external editor (see `editor_bridge`). `ready` is false until every scene has a clip."""
+    conn = get_db()
+    try:
+        manifest = editor_bridge.build_manifest(conn, project_id)
+    finally:
+        conn.close()
+    if manifest is None:
+        raise HTTPException(status_code=404, detail="Không tìm thấy video.")
+    return {"ok": True, "manifest": manifest}
+
+
+@app.get("/api/editor/status")
+def api_editor_status(user: dict = Depends(get_current_user)):
+    return {"ok": True, **editor_bridge.status()}
+
+
+@app.post("/api/editor/start")
+def api_editor_start(user: dict = Depends(get_current_user)):
+    """Start the editor's dev server in the background when it is configured but not running."""
+    res = editor_bridge.start()
+    return {"ok": not res.get("error"), **res}
 
 
 @app.get("/api/projects/{project_id}/research")

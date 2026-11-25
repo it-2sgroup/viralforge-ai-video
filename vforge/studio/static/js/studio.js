@@ -3,10 +3,10 @@
  * Connects UI events, modals, multi-account controls, and live parallel scene reconciliation.
  */
 
-import { apiCall, escAttr, escHtml, fmtClock, fmtDuration, fmtFull, getAuthToken, icon, setAuthToken, showToast } from "./api.js?v=20261201";
-import { parseRenderingSceneOrders, reconcileQuickGallery, reconcileScenesGrid } from "./dom.js?v=20261201";
-import { renderCampaignDetail, renderCampaignGrid, renderVideoSwitch, stageTime } from "./campaigns.js?v=20261201";
-import { renderResearch } from "./research.js?v=20261201";
+import { apiCall, escAttr, escHtml, fmtClock, fmtDuration, fmtFull, getAuthToken, icon, setAuthToken, showToast } from "./api.js?v=20261202";
+import { parseRenderingSceneOrders, reconcileQuickGallery, reconcileScenesGrid } from "./dom.js?v=20261202";
+import { renderCampaignDetail, renderCampaignGrid, renderVideoSwitch, stageTime } from "./campaigns.js?v=20261202";
+import { renderResearch } from "./research.js?v=20261202";
 
 const state = {
   currentUser: null,
@@ -443,6 +443,12 @@ function renderCurrentProject() {
   const liveDot = document.querySelector("#studioTabResearch .live-dot");
   if (liveDot) liveDot.hidden = !(p.research && p.research.running);
   const doneCount = (p.scenes || []).filter((s) => Boolean(s.video_clip_url)).length;
+  const editorBtn = document.getElementById("openEditorBtn");
+  if (editorBtn) {
+    const ready = p.scenes.length > 0 && doneCount === p.scenes.length;
+    editorBtn.disabled = !ready;
+    editorBtn.title = ready ? "Mở video này trong editor (OpenCut) để cắt, ghép, thêm chữ và xuất" : `Cần đủ clip cho mọi cảnh (đang có ${doneCount}/${p.scenes.length})`;
+  }
   document.getElementById("metaGenre").textContent = p.video_genre;
   document.getElementById("metaRatio").textContent = p.aspect_ratio;
   document.getElementById("metaSceneCount").textContent = `${doneCount}/${p.scenes.length} cảnh xong`;
@@ -702,6 +708,27 @@ async function submitMoveVideo() {
   if (inGrid) await loadCampaigns();
   else if (document.getElementById("campaignDetailView").classList.contains("active")) navigate(`#/campaign/${target}`);
   else await openVideo(mv.id); // studio: reload this video so the breadcrumb shows its new campaign
+}
+
+/** Open the external editor (OpenCut) on this video: starts it when needed, then it loads the clips in scene order. */
+async function openEditor(videoId) {
+  const win = window.open("about:blank", "_blank"); // reserve the tab inside the click, before any await (popup blockers)
+  const fail = (message) => {
+    if (win) win.close();
+    showToast(message, "error", 9000);
+  };
+  let st = await apiCall("/api/editor/status", "GET", null, { silentError: true });
+  if (!st.ok) return fail("Không hỏi được trạng thái editor từ Web Studio.");
+  if (!st.configured || !st.installed) return fail(st.hint || "Editor chưa được cài.");
+  if (!st.running) {
+    showToast("Đang khởi động editor (lần đầu có thể mất vài chục giây)...", "info", 12000);
+    const started = await apiCall("/api/editor/start", "POST", {}, { silentError: true });
+    if (!started.ok || !started.running) return fail(started.error || "Không khởi động được editor.");
+    st = started;
+  }
+  const target = `${st.url}/studio-import#api=${encodeURIComponent(window.location.origin)}&project=${videoId}&token=${encodeURIComponent(getAuthToken())}`;
+  if (win) win.location.href = target;
+  else window.location.href = target; // popups blocked: open the editor in this tab instead
 }
 
 async function duplicateVideo(videoId) {
@@ -1121,6 +1148,7 @@ function bindEvents() {
       }),
     submitMoveVideo,
     duplicateCurrentVideo: () => state.currentProject && duplicateVideo(state.currentProject.id),
+    openEditorFromStudio: () => state.currentProject && openEditor(state.currentProject.id),
     deleteCurrentProject,
     openAddSceneModal: () => openModal("addSceneModal"),
     openStyleBibleModal,
@@ -1191,6 +1219,7 @@ function bindEvents() {
       if (ev.target.closest("a")) return; // "Xem" link opens the final video in a new tab
       const vid = Number(videoRow.dataset.videoId);
       if (ev.target.closest('[data-action="duplicate-video"]')) await duplicateVideo(vid);
+      else if (ev.target.closest('[data-action="open-editor"]')) await openEditor(vid);
       else navigate(`#/video/${vid}`);
       return;
     }

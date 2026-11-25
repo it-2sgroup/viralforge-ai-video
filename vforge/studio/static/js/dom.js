@@ -6,7 +6,7 @@
  *  - Active scenes in a 5-scene parallel wave highlight live (`rendering` -> `done`).
  */
 
-import { escAttr, escHtml, fmtClock, fmtFull, icon } from "./api.js?v=20261201";
+import { escAttr, escHtml, fmtClock, fmtFull, icon } from "./api.js?v=20261202";
 
 /**
  * Parse `/api/job-status` logs to detect which scene orders (#01..#NN) are currently

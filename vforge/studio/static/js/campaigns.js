@@ -5,7 +5,7 @@
  * hover / scroll / focus.
  */
 
-import { escAttr, escHtml, fmtClock, fmtDuration, fmtFull, icon } from "./api.js?v=20261201";
+import { escAttr, escHtml, fmtClock, fmtDuration, fmtFull, icon } from "./api.js?v=20261202";
 
 const STATUS = {
   running: ["Đang chạy", "running"],
@@ -178,6 +178,7 @@ function videoRowHtml(v, open) {
       <div class="v-actions">
         ${merged}
         <button type="button" class="btn-secondary btn-sm" data-action="toggle-research" aria-expanded="${open ? "true" : "false"}" title="Xem nội dung nghiên cứu, brief, kịch bản và prompt của video này">${icon("file-text")}Nghiên cứu${icon("chevron-down", "chev")}</button>
+        ${v.status === "done" ? `<button type="button" class="btn-secondary btn-sm" data-action="open-editor" title="Mở video trong editor để cắt, ghép, thêm chữ và xuất">${icon("pencil")}Mở editor</button>` : ""}
         <button type="button" class="btn-ghost icon-btn btn-sm" data-action="move-video" data-video-title="${escAttr(v.title)}" title="Chuyển sang chiến dịch khác" aria-label="Chuyển sang chiến dịch khác">${icon("swap")}</button>
         <button type="button" class="btn-ghost icon-btn btn-sm" data-action="duplicate-video" title="Nhân bản video (giữ kịch bản, bỏ media)" aria-label="Nhân bản video">${icon("copy")}</button>
         <button type="button" class="btn-primary btn-sm" data-action="open-video">Mở pipeline${icon("chevron-right")}</button>
