@@ -28,6 +28,32 @@ export function escAttr(str) {
   return escHtml(str).replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 }
 
+/** Clock time of an epoch-seconds timestamp: "10:47" today, "24/11 10:47" on another day, "" when unknown. */
+export function fmtClock(ts) {
+  const t = Number(ts || 0);
+  if (!t) return "";
+  const d = new Date(t * 1000);
+  const pad = (n) => String(n).padStart(2, "0");
+  const hm = `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  return d.toDateString() === new Date().toDateString() ? hm : `${pad(d.getDate())}/${pad(d.getMonth() + 1)} ${hm}`;
+}
+
+/** Full local date and time with seconds, for tooltips. */
+export function fmtFull(ts) {
+  const t = Number(ts || 0);
+  return t ? new Date(t * 1000).toLocaleString("vi-VN") : "";
+}
+
+/** "2 giờ 5 phút", "7 phút 30 giây", "45 giây" from a number of seconds. */
+export function fmtDuration(sec) {
+  const s = Math.max(0, Math.round(Number(sec || 0)));
+  if (s < 60) return `${s} giây`;
+  const m = Math.floor(s / 60);
+  if (m < 60) return s % 60 ? `${m} phút ${s % 60} giây` : `${m} phút`;
+  const h = Math.floor(m / 60);
+  return m % 60 ? `${h} giờ ${m % 60} phút` : `${h} giờ`;
+}
+
 /** Inline SVG icon referencing the sprite defined in index.html. */
 export function icon(name, extraClass = "") {
   return `<svg class="ic ${extraClass}" aria-hidden="true"><use href="#i-${name}"/></svg>`;

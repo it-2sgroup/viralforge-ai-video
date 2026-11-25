@@ -806,6 +806,8 @@ def api_get_project_detail(project_id: int, user: dict = Depends(get_current_use
     rs = campaign_store.research_summary(conn, p_dict, len(scenes_rows))
     p_dict["research"] = {"tracked": rs["tracked"], "phase": rs["phase"], "running": rs["running"], "current": rs["current"]}
     conn.close()
+    pipe = campaign_store.video_pipeline(p_dict, [dict(r) for r in scenes_rows], rs)
+    p_dict["pipeline"] = {"stages": pipe["stages"], "timing": pipe["timing"], "status": pipe["status"], "progress_pct": pipe["progress_pct"]}
     p_dict["style_bible"] = json.loads(p_dict.get("style_bible_json") or "{}")
     ref_list = json.loads(p_dict.get("reference_assets_json") or "[]")
     p_dict["reference_assets"] = [f"/media/{r}" for r in ref_list if (PROJECT_ROOT / r).exists()]
@@ -831,8 +833,10 @@ def api_get_project_detail(project_id: int, user: dict = Depends(get_current_use
         if ff and (PROJECT_ROOT / ff).exists():
             mt = int((PROJECT_ROOT / ff).stat().st_mtime)
             sc["first_frame_url"] = f"/media/{ff}?t={mt}"
+            sc["first_frame_at"] = (PROJECT_ROOT / ff).stat().st_mtime
         else:
             sc["first_frame_url"] = None
+            sc["first_frame_at"] = None
 
         rk = sc.get("ref_keyframe_relpath") or ""
         if rk and (PROJECT_ROOT / rk).exists():
@@ -851,9 +855,11 @@ def api_get_project_detail(project_id: int, user: dict = Depends(get_current_use
             mt = int(vp.stat().st_mtime)
             sc["video_clip_url"] = f"/media/{vc}?t={mt}"
             sc["video_size_kb"] = round(vp.stat().st_size / 1024, 1)
+            sc["video_clip_at"] = vp.stat().st_mtime
         else:
             sc["video_clip_url"] = None
             sc["video_size_kb"] = 0
+            sc["video_clip_at"] = None
 
         scenes_out.append(sc)
 

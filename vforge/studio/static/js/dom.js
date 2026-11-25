@@ -6,7 +6,7 @@
  *  - Active scenes in a 5-scene parallel wave highlight live (`rendering` -> `done`).
  */
 
-import { escAttr, escHtml, icon } from "./api.js?v=20261128";
+import { escAttr, escHtml, fmtClock, fmtFull, icon } from "./api.js?v=20261129";
 
 /**
  * Parse `/api/job-status` logs to detect which scene orders (#01..#NN) are currently
@@ -126,6 +126,7 @@ function createSceneCardSkeleton(scId) {
           <span class="tag">Nano Banana</span>
         </div>
         <div class="media-preview" data-slot="image"></div>
+        <div class="slot-time" data-role="imgTime"></div>
         <button type="button" class="btn-secondary btn-sm btn-block" data-action="gen-image">${icon("image", "ic-sm")}Tạo ảnh (+ảnh SP)</button>
       </div>
 
@@ -135,6 +136,7 @@ function createSceneCardSkeleton(scId) {
           <span class="tag is-accent" data-role="vidMeta">Veo 720p</span>
         </div>
         <div class="media-preview" data-slot="video"></div>
+        <div class="slot-time" data-role="vidTime"></div>
         <button type="button" class="btn-secondary btn-sm btn-block" data-action="retry-video">${icon("refresh", "ic-sm")}<span data-role="retryLabel"></span></button>
       </div>
     </div>
@@ -185,6 +187,14 @@ function createSceneCardSkeleton(scId) {
   return card;
 }
 
+function setSlotTime(el, ts, label) {
+  if (!el) return;
+  const text = ts ? `${label} ${fmtClock(ts)}` : "";
+  if (el.textContent !== text) el.textContent = text;
+  el.title = ts ? fmtFull(ts) : "";
+  el.hidden = !ts;
+}
+
 function patchSceneCard(card, sc, project, isRendering, filterMode) {
   const scId = sc.id;
   const orderPad = String(sc.scene_order).padStart(2, "0");
@@ -226,6 +236,9 @@ function patchSceneCard(card, sc, project, isRendering, filterMode) {
   card.querySelector('[data-role="retryLabel"]').textContent = `Retry video #${sc.scene_order}`;
   card.querySelector('[data-role="saveLabel"]').textContent = `Lưu cảnh #${sc.scene_order}`;
   card.querySelector('[data-role="bothLabel"]').textContent = `Tạo ảnh + video #${sc.scene_order}`;
+
+  setSlotTime(card.querySelector('[data-role="imgTime"]'), sc.first_frame_at, "Ảnh tạo lúc");
+  setSlotTime(card.querySelector('[data-role="vidTime"]'), sc.video_clip_at, "Video tạo lúc");
 
   // Patch 3 media slots surgically
   const kfUrl = sc.ref_keyframe_url || sc.ref_image_url || "";

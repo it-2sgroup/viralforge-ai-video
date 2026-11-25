@@ -73,6 +73,37 @@ def _has_voice(project_id: int) -> bool:
         return False
 
 
+def _mtime(rel: str) -> Optional[float]:
+    """Modification time of a media file under the project root (None when the file is missing)."""
+    if not rel:
+        return None
+    try:
+        path = core_db.PROJECT_ROOT / rel
+        return path.stat().st_mtime if path.is_file() else None
+    except OSError:
+        return None
+
+
+def _voice_mtimes(project_id: int) -> List[float]:
+    voice_dir = core_db.MEDIA_STORAGE_DIR / f"proj_{project_id}" / "elevenlabs_voices"
+    try:
+        return [p.stat().st_mtime for p in voice_dir.iterdir() if p.is_file()] if voice_dir.is_dir() else []
+    except OSError:
+        return []
+
+
+def _timed(stage: dict, times: List[float]) -> dict:
+    """Attach when a stage started producing output (first file), when its last output landed and how long that took.
+
+    `finished_at` is only set once the stage is complete, `last_at` is the newest output either way."""
+    times = [float(t) for t in times if t]
+    stage["started_at"] = min(times) if times else None
+    stage["last_at"] = max(times) if times else None
+    stage["finished_at"] = stage["last_at"] if stage["state"] == "done" and times else None
+    stage["span_sec"] = round(stage["last_at"] - stage["started_at"], 1) if len(times) > 1 else 0.0
+    return stage
+
+
 def _stage(key: str, done: int, total: int, running: bool = False, state: Optional[str] = None) -> dict:
     if state:
         pass
@@ -91,6 +122,8 @@ def _overall(stages: List[dict]) -> int:
     score = 0.0
     for st in stages:
         ratio = 1.0 if st["state"] == "skipped" else ((st["done"] / st["total"]) if st["total"] else 0.0)
+        if st.get("draft"):
+            ratio = 0.0  # a master built from only some of the clips does not count as the finished merge
         score += _STAGE_WEIGHT[st["key"]] * min(1.0, ratio)
     return int(round(score * 100))
 
@@ -118,8 +151,8 @@ def _research_stage(key: str, step_keys, rs: dict) -> dict:
         # made in the Web Studio: no research phase; the script is simply its scenes
         scenes_ready = next((s for s in rs["steps"] if s["key"] == "plan"), {}).get("status") == "done"
         if key == "research":
-            return _stage(key, 0, 0, state="skipped")
-        return _stage(key, 2 if scenes_ready else 0, 2)
+            return _timed(_stage(key, 0, 0, state="skipped"), [])
+        return _timed(_stage(key, 2 if scenes_ready else 0, 2), [])
     by = {s["key"]: s for s in rs["steps"]}
     chosen = [by[k] for k in step_keys]
     done = sum(1 for s in chosen if s["status"] in ("done", "skipped"))
@@ -131,14 +164,22 @@ def _research_stage(key: str, step_keys, rs: dict) -> dict:
         state = "stale"
     else:
         state = None
-    return _stage(key, done, len(chosen), state=state)
+    stage = _stage(key, done, len(chosen), state=state)
+    # a research step is "finished" at its last report; its start is the earliest time it was reported running
+    finished = [s["updated_at"] for s in chosen if s["status"] in ("done", "skipped") and s.get("updated_at")]
+    started = [s["started_at"] for s in chosen if s.get("started_at")] or [s["updated_at"] for s in chosen if s.get("updated_at")]
+    stage["started_at"] = min(started) if started else None
+    stage["last_at"] = max(finished + started) if (finished or started) else None
+    stage["finished_at"] = max(finished) if stage["state"] == "done" and finished else None
+    stage["span_sec"] = round(stage["last_at"] - stage["started_at"], 1) if stage["started_at"] and stage["last_at"] else 0.0
+    return stage
 
 
 def _video_status(scene_total: int, images: int, clips: int, merged: bool, running: bool, researching: bool = False) -> str:
     if running:
         return "running"
-    if merged:
-        return "done"
+    if merged and (scene_total == 0 or clips >= scene_total):
+        return "done"  # a master built from only some of the clips is a draft, not a finished video
     if researching and images == 0 and clips == 0:
         return "research"
     if scene_total == 0:
@@ -153,18 +194,32 @@ def video_pipeline(project: dict, scenes: List[dict], research: Optional[dict] =
     pid = int(project["id"])
     rs = research or {"tracked": False, "steps": [], "phase": "ready", "current": None, "running": False}
     total = len(scenes)
-    images = sum(1 for s in scenes if _media_url(s.get("first_frame_relpath") or "", False))
-    clips = sum(1 for s in scenes if _media_url(s.get("video_clip_relpath") or "", False))
+    image_times = [_mtime(s.get("first_frame_relpath") or "") for s in scenes]
+    clip_times = [_mtime(s.get("video_clip_relpath") or "") for s in scenes]
+    images = sum(1 for t in image_times if t)
+    clips = sum(1 for t in clip_times if t)
     merged_url = _media_url(project.get("merged_video_relpath") or "")
+    merged_at = _mtime(project.get("merged_video_relpath") or "")
+    voice_times = _voice_mtimes(pid)
     running = active_stages(pid)
+    merge_stage = _timed(_stage("merge", 1 if merged_url else 0, 1, "merge" in running), [merged_at] if merged_at else [])
+    if merged_url and total and clips < total and merge_stage["state"] == "done":
+        merge_stage["state"], merge_stage["finished_at"], merge_stage["draft"] = "partial", None, True  # master from a partial set of clips
     stages = [
         _research_stage("research", research_core.RESEARCH_STAGE_STEPS, rs),
         _research_stage("script", research_core.SCRIPT_STAGE_STEPS, rs),
-        _stage("images", images, total, "images" in running),
-        _stage("videos", clips, total, "videos" in running),
-        _stage("voice", 1 if _has_voice(pid) else 0, 1, "voice" in running),
-        _stage("merge", 1 if merged_url else 0, 1, "merge" in running),
+        _timed(_stage("images", images, total, "images" in running), image_times),
+        _timed(_stage("videos", clips, total, "videos" in running), clip_times),
+        _timed(_stage("voice", 1 if voice_times else 0, 1, "voice" in running), voice_times),
+        merge_stage,
     ]
+    starts = [s["started_at"] for s in stages if s.get("started_at")]
+    timing = {
+        "created_at": project.get("created_at") or None,
+        "first_at": min(starts) if starts else None,
+        "finished_at": merge_stage["finished_at"],
+        "last_at": max([s["last_at"] for s in stages if s.get("last_at")] or [0]) or None,
+    }
     thumb = next((_media_url(s["first_frame_relpath"]) for s in scenes if _media_url(s.get("first_frame_relpath") or "", False)), None)
     return {
         "id": pid,
@@ -175,6 +230,7 @@ def video_pipeline(project: dict, scenes: List[dict], research: Optional[dict] =
         "target_duration": project.get("target_duration") or 0,
         "scene_total": total,
         "stages": stages,
+        "timing": timing,
         "progress_pct": _overall(stages),
         "status": _video_status(total, images, clips, bool(merged_url), bool(running) or rs["running"], rs["tracked"] and rs["phase"] != "ready"),
         "running_stages": sorted(running | ({"research"} if rs["running"] else set())),
@@ -226,12 +282,15 @@ def list_campaigns(conn, scope: str = "all", user_id: Optional[int] = None) -> L
     out: List[dict] = []
     for c in campaigns:
         vids = by_campaign.get(c["id"], [])
-        done = sum(1 for v in vids if v["merged_video_relpath"])
+        def _is_done(v) -> bool:
+            return bool(v["merged_video_relpath"]) and (v["scene_total"] == 0 or v["clips"] >= v["scene_total"])
+
+        done = sum(1 for v in vids if _is_done(v))
         running = sum(1 for v in vids if v["id"] in running_ids)
         researching = sum(1 for v in vids if v["slug"] and v["scene_total"] == 0 and not v["merged_video_relpath"])
         scene_total = sum(v["scene_total"] for v in vids)
         clips = sum(v["clips"] for v in vids)
-        progress = int(round(100 * sum(1 for v in vids if v["merged_video_relpath"]) / len(vids))) if vids else 0
+        progress = int(round(100 * done / len(vids))) if vids else 0
         if vids and progress < 100:  # blend in clip progress so a campaign with no master yet is not stuck at 0%
             clip_ratio = clips / scene_total if scene_total else 0.0
             progress = max(progress, int(round(100 * (done + (len(vids) - done) * clip_ratio * 0.7) / len(vids))))

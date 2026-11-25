@@ -185,8 +185,33 @@ class CampaignApiTests(unittest.TestCase):
             conn.commit()
             conn.close()
             video = srv.api_get_campaign(cid, user=ADMIN)["campaign"]["videos"][0]
-            self.assertEqual("done", video["status"])
+            by = {s["key"]: s for s in video["stages"]}
+            self.assertEqual("progress", video["status"])  # a master built from 1 of 3 clips is a draft, not a finished video
+            self.assertEqual(("partial", True), (by["merge"]["state"], by["merge"]["draft"]))
+            self.assertIsNone(by["merge"]["finished_at"])
             self.assertTrue(video["merged_video_url"])
+
+            conn = db.get_db()
+            for i, s in enumerate(scenes, 1):
+                clip = sb.root / "img" / f"c{i}.mp4"
+                clip.write_bytes(b"x")
+                conn.execute("UPDATE scenes SET video_clip_relpath = ? WHERE id = ?", (f"img/c{i}.mp4", s["id"]))
+            conn.commit()
+            conn.close()
+            video = srv.api_get_campaign(cid, user=ADMIN)["campaign"]["videos"][0]
+            by = {s["key"]: s for s in video["stages"]}
+            self.assertEqual("done", video["status"])
+            self.assertEqual("done", by["merge"]["state"])
+            self.assertTrue(by["merge"]["finished_at"])
+            self.assertTrue(by["videos"]["finished_at"] and by["videos"]["started_at"] <= by["videos"]["finished_at"])
+            self.assertTrue(video["timing"]["finished_at"])
+
+            detail = srv.api_get_project_detail(vid, user=ADMIN)["project"]  # the studio view gets the same timing + per-scene times
+            self.assertEqual("done", detail["pipeline"]["status"])
+            self.assertTrue(detail["pipeline"]["timing"]["created_at"])
+            first, third = detail["scenes"][0], detail["scenes"][2]
+            self.assertTrue(first["first_frame_at"] and first["video_clip_at"])
+            self.assertIsNone(third["first_frame_at"])  # no image was made for scene 3
 
     def test_running_stage_is_reported_while_a_worker_runs_and_cleared_after(self) -> None:
         with H.sandbox():

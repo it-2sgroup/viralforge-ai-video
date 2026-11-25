@@ -4,8 +4,8 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Flow Studio — Xưởng Video AI</title>
-  <script src="/static/js/theme.js?v=20261128"></script>
-  <link rel="stylesheet" href="/static/styles.css?v=20261128" />
+  <script src="/static/js/theme.js?v=20261129"></script>
+  <link rel="stylesheet" href="/static/styles.css?v=20261129" />
 </head>
 <body>
 
@@ -169,6 +169,8 @@
           <span class="meta-chip is-progress">Tiến độ <strong id="metaSceneCount">-</strong></span>
           <span class="meta-chip">Thời lượng <strong id="metaDuration">-</strong></span>
           <span class="meta-chip">Người tạo <strong id="metaAuthor">-</strong></span>
+          <span class="meta-chip" id="metaCreatedChip" hidden>Tạo lúc <strong id="metaCreated">-</strong></span>
+          <span class="meta-chip is-ok" id="metaFinishedChip" hidden>Hoàn thành lúc <strong id="metaFinished">-</strong></span>
         </div>
       </div>
 
@@ -241,6 +243,11 @@
             <input type="checkbox" id="useFirstFrameToggle" checked />
             <span>Gửi kèm ảnh sản phẩm / first-frame cùng prompt</span>
           </label>
+        </div>
+
+        <div class="card">
+          <h3><span class="h-title"><span class="h-ico"><svg class="ic"><use href="#i-clock"/></svg></span>Thời gian hoàn thành</span></h3>
+          <div id="stageTimes" class="stage-times"></div>
         </div>
 
         <div class="card">
@@ -759,6 +766,6 @@
   <!-- Toasts -->
   <div id="toastStack" class="toast-stack" aria-live="polite"></div>
 
-  <script type="module" src="/static/js/studio.js?v=20261128"></script>
+  <script type="module" src="/static/js/studio.js?v=20261129"></script>
 </body>
 </html>

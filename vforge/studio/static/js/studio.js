@@ -3,10 +3,10 @@
  * Connects UI events, modals, multi-account controls, and live parallel scene reconciliation.
  */
 
-import { apiCall, escAttr, escHtml, getAuthToken, icon, setAuthToken, showToast } from "./api.js?v=20261128";
-import { parseRenderingSceneOrders, reconcileQuickGallery, reconcileScenesGrid } from "./dom.js?v=20261128";
-import { renderCampaignDetail, renderCampaignGrid, renderVideoSwitch } from "./campaigns.js?v=20261128";
-import { renderResearch } from "./research.js?v=20261128";
+import { apiCall, escAttr, escHtml, fmtClock, fmtDuration, fmtFull, getAuthToken, icon, setAuthToken, showToast } from "./api.js?v=20261129";
+import { parseRenderingSceneOrders, reconcileQuickGallery, reconcileScenesGrid } from "./dom.js?v=20261129";
+import { renderCampaignDetail, renderCampaignGrid, renderVideoSwitch, stageTime } from "./campaigns.js?v=20261129";
+import { renderResearch } from "./research.js?v=20261129";
 
 const state = {
   currentUser: null,
@@ -402,6 +402,40 @@ async function refreshOverview(force = false) {
   }
 }
 
+/** "Tạo lúc / Hoàn thành lúc" chips and the per-step completion list of the sidebar. */
+function renderStageTimes(p) {
+  const pipe = p.pipeline || { stages: [], timing: {} };
+  const t = pipe.timing || {};
+  const setChip = (id, ts) => {
+    const chip = document.getElementById(`${id}Chip`);
+    if (!chip) return;
+    chip.hidden = !ts;
+    document.getElementById(id).textContent = fmtClock(ts);
+    chip.title = fmtFull(ts);
+  };
+  setChip("metaCreated", t.created_at);
+  setChip("metaFinished", t.finished_at);
+  const box = document.getElementById("stageTimes");
+  if (!box) return;
+  const rows = (pipe.stages || [])
+    .filter((s) => s.state !== "skipped")
+    .map((s) => {
+      const tm = stageTime(s);
+      const extra = s.finished_at && s.span_sec ? ` · ${fmtDuration(s.span_sec)}` : "";
+      const right = tm.text ? `${escHtml(tm.text)}${extra}` : "—";
+      const note = s.draft ? " (bản tạm)" : s.state === "running" ? " (đang chạy)" : s.state === "partial" ? ` (${s.done}/${s.total})` : "";
+      return `<div class="st-row is-${s.state}" title="${escAttr(tm.tip)}"><span class="st-name">${escHtml(s.label)}${escHtml(note)}</span><span class="st-at${tm.live ? " is-live" : ""}">${right}</span></div>`;
+    });
+  if (t.finished_at && (t.first_at || t.created_at) && t.finished_at > (t.first_at || t.created_at)) {
+    rows.push(`<div class="st-row is-total"><span class="st-name">Tổng thời gian</span><span class="st-at">${escHtml(fmtDuration(t.finished_at - (t.first_at || t.created_at)))}</span></div>`);
+  }
+  const html = rows.join("");
+  if (box.dataset.sig !== html) {
+    box.dataset.sig = html;
+    box.innerHTML = html;
+  }
+}
+
 function renderCurrentProject() {
   const p = state.currentProject;
   if (!p) return;
@@ -414,6 +448,8 @@ function renderCurrentProject() {
   document.getElementById("metaSceneCount").textContent = `${doneCount}/${p.scenes.length} cảnh xong`;
   document.getElementById("metaDuration").textContent = `${p.target_duration}s`;
   document.getElementById("metaAuthor").textContent = p.author_name || "Admin";
+
+  renderStageTimes(p);
 
   const speedSel = document.getElementById("speedMultiplierInput");
   if (speedSel && p.speed_multiplier && document.activeElement !== speedSel) {

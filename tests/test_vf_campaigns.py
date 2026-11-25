@@ -162,6 +162,8 @@ class BatchCampaignTests(unittest.TestCase):
             (sb.root / "m.mp4").write_bytes(b"x")
             conn = db.get_db()
             conn.execute("UPDATE projects SET merged_video_relpath = 'm.mp4' WHERE id = ?", (pids["video-b"],))
+            (sb.root / "c.mp4").write_bytes(b"x")  # finished = master AND a clip for every scene
+            conn.execute("UPDATE scenes SET video_clip_relpath = 'c.mp4' WHERE project_id = ?", (pids["video-b"],))
             conn.commit()
             conn.close()
             from unittest import mock

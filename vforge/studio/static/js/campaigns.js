@@ -5,7 +5,7 @@
  * hover / scroll / focus.
  */
 
-import { escAttr, escHtml, icon } from "./api.js?v=20261128";
+import { escAttr, escHtml, fmtClock, fmtDuration, fmtFull, icon } from "./api.js?v=20261129";
 
 const STATUS = {
   running: ["Đang chạy", "running"],
@@ -112,20 +112,46 @@ function stageCount(s) {
   if (s.state === "error") return "Lỗi";
   if (s.state === "stale") return "Dừng";
   if (["research", "script", "images", "videos"].includes(s.key)) return s.total ? `${s.done}/${s.total}` : "—";
+  if (s.draft) return "Bản tạm";
   return s.state === "done" ? "Xong" : s.state === "running" ? "Đang chạy" : "Chờ";
+}
+
+/** Time shown under a step icon: when it finished, or when its newest output landed while it is still unfinished. */
+export function stageTime(s) {
+  if (s.state === "skipped") return { text: "", tip: "" };
+  if (s.finished_at) return { text: fmtClock(s.finished_at), tip: `Xong lúc ${fmtFull(s.finished_at)}${s.span_sec ? ` · mất ${fmtDuration(s.span_sec)}` : ""}` };
+  if (s.last_at) return { text: fmtClock(s.last_at), tip: `Kết quả mới nhất lúc ${fmtFull(s.last_at)}${s.state === "running" ? " (đang chạy)" : " (chưa xong)"}`, live: true };
+  return { text: "", tip: "" };
 }
 
 function pipelineHtml(stages) {
   return `<div class="pipe" role="list">${stages
     .map((s) => {
       const count = stageCount(s);
-      return `<div class="pipe-step is-${s.state}" role="listitem" title="${escAttr(s.label)}: ${escAttr(count)}">
+      const t = stageTime(s);
+      return `<div class="pipe-step is-${s.state}" role="listitem" title="${escAttr(s.label)}: ${escAttr(count)}${t.tip ? ` · ${escAttr(t.tip)}` : ""}">
         <span class="pipe-dot">${icon(STEP_ICON[s.key] || "layers")}</span>
         <span class="pipe-label">${escHtml(s.label)}</span>
         <span class="pipe-count">${escHtml(count)}</span>
+        <span class="pipe-time${t.live ? " is-live" : ""}">${t.text ? escHtml(t.text) : "&nbsp;"}</span>
       </div>`;
     })
     .join("")}</div>`;
+}
+
+/** One line under the video title: when it was created, when it finished and how long the whole thing took. */
+function timingLine(v) {
+  const t = v.timing || {};
+  const parts = [];
+  if (t.created_at) parts.push(`Tạo lúc <strong>${escHtml(fmtClock(t.created_at))}</strong>`);
+  if (t.finished_at) {
+    parts.push(`Xong lúc <strong>${escHtml(fmtClock(t.finished_at))}</strong>`);
+    const from = t.first_at || t.created_at;
+    if (from && t.finished_at > from) parts.push(`mất <strong>${escHtml(fmtDuration(t.finished_at - from))}</strong>`);
+  } else if (t.last_at) {
+    parts.push(`hoạt động gần nhất <strong>${escHtml(fmtClock(t.last_at))}</strong>`);
+  }
+  return parts.length ? `<div class="v-times" title="${escAttr(t.created_at ? `Tạo ${fmtFull(t.created_at)}` : "")}">${icon("clock")}${parts.join(" · ")}</div>` : "";
 }
 
 function videoRowHtml(v, open) {
@@ -145,6 +171,7 @@ function videoRowHtml(v, open) {
         </div>
         <div class="v-meta">${v.scene_total} cảnh · ${v.target_duration}s · ${escHtml(v.aspect_ratio)}${v.author_name ? ` · ${escHtml(v.author_name)}` : ""}</div>
         ${where}
+        ${timingLine(v)}
         <div class="v-progress"><div class="mini-bar"><span style="width:${v.progress_pct}%"></span></div><span class="v-pct">${v.progress_pct}%</span></div>
       </div>
       ${pipelineHtml(v.stages)}
