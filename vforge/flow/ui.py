@@ -11,6 +11,66 @@ from vforge.flow import matching as flow_matching
 from vforge.flow import tracker as flow_tracker
 
 
+MODEL_MENU_TRIGGER = 'button[aria-label="Chọn nhóm mô hình"]'
+MODEL_MENU_ITEM = "flow-menu-item.model-select-option"
+
+
+def _model_text(el) -> str:
+    return (el.inner_text() or "").replace("arrow_drop_down", "").replace("\n", " ").strip()
+
+
+def _select_flow_model(page, overlay, fixed_model_name: str, model_pattern) -> str:
+    """Select the video/image model in the settings popover and return the model Flow shows afterwards ("" = no
+    model control found).
+
+    Current Flow: a menu button (aria-label "Chọn nhóm mô hình") that lists the models as `flow-menu-item`s.
+    Older Flow: a `mat-select` with `mat-option`s. The returned text is what Flow really shows, so the caller can tell
+    when the requested model could not be selected."""
+    def matches(text: str) -> bool:
+        return bool(model_pattern.search(text)) if model_pattern is not None else fixed_model_name.lower() in text.lower()
+
+    trigger = overlay.locator(MODEL_MENU_TRIGGER)
+    if trigger.count() > 0:
+        current = _model_text(trigger.first)
+        if matches(current):
+            return current
+        trigger.first.click()
+        page.wait_for_timeout(900)
+        flt = model_pattern if model_pattern is not None else fixed_model_name
+        item = page.locator(MODEL_MENU_ITEM).filter(has_text=flt).first
+        if item.count() == 0:
+            page.keyboard.press("Escape")
+            page.wait_for_timeout(300)
+            return current
+        btn = item.locator("button[role='menuitem']").first
+        (btn if btn.count() > 0 else item).click()
+        page.wait_for_timeout(1200)
+        try:
+            return _model_text(trigger.first) or current
+        except Exception:
+            return current
+
+    model_select = overlay.locator("mat-select, button.model-select, [role='combobox']").first
+    if model_select.count() == 0:
+        return ""
+    current = _model_text(model_select)
+    if matches(current):
+        return current
+    model_select.click()
+    page.wait_for_timeout(500)
+    opt = page.locator("mat-option, [role='option']").filter(has_text=model_pattern if model_pattern is not None else fixed_model_name).first
+    if opt.count() == 0:
+        page.keyboard.press("Escape")
+        page.wait_for_timeout(300)
+        return current
+    opt.click()
+    page.wait_for_timeout(500)
+    try:
+        return _model_text(model_select) or fixed_model_name
+    except Exception:
+        return fixed_model_name
+
+
 def _configure_flow_settings_dynamic(
     page,
     media_type: str = "video",  # 'image' | 'video'
@@ -30,11 +90,25 @@ def _configure_flow_settings_dynamic(
     page.wait_for_timeout(1000)
 
     overlay = page.locator(".cdk-overlay-container")
+
+    def pick_model() -> None:
+        """Choose the model right after the image/video tab: the options below (resolution, durations) depend on it."""
+        nonlocal selected_model
+        if not (fixed_model_name or model_pattern is not None):
+            return
+        try:
+            picked = _select_flow_model(page, overlay, fixed_model_name, model_pattern)
+            if picked:
+                selected_model = picked
+        except Exception:
+            pass
+
     if media_type == "image":
         tab = overlay.locator("mat-button-toggle").filter(has_text="Hình ảnh")
         if tab.count() > 0:
             tab.first.click()
             page.wait_for_timeout(600)
+        pick_model()
         ar_btn = overlay.locator("mat-button-toggle").filter(has_text=aspect_ratio)
         if ar_btn.count() > 0:
             ar_btn.first.click()
@@ -44,6 +118,7 @@ def _configure_flow_settings_dynamic(
         if tab.count() > 0:
             tab.first.click()
             page.wait_for_timeout(600)
+        pick_model()
         mode_text = "Khung hình" if use_frames_mode else "Thành phần"
         m_btn = overlay.locator("mat-button-toggle").filter(has_text=mode_text)
         if m_btn.count() > 0:
@@ -63,32 +138,6 @@ def _configure_flow_settings_dynamic(
     if x1_btn.count() > 0:
         x1_btn.first.click()
         page.wait_for_timeout(300)
-
-    # Read or lock the fixed model selector inside the settings popover
-    try:
-        model_select = overlay.locator("mat-select, button.model-select, [role='combobox']").first
-        if model_select.count() > 0:
-            cur_model_txt = (model_select.inner_text() or "").strip().replace("\n", " ")
-            already = bool(model_pattern.search(cur_model_txt)) if model_pattern is not None else fixed_model_name.lower() in cur_model_txt.lower()
-            if (fixed_model_name or model_pattern is not None) and not already:
-                model_select.click()
-                page.wait_for_timeout(500)
-                opt = page.locator("mat-option, [role='option']").filter(has_text=model_pattern if model_pattern is not None else fixed_model_name).first
-                if opt.count() > 0:
-                    opt.click()
-                    page.wait_for_timeout(500)
-                    try:
-                        selected_model = (model_select.inner_text() or "").strip().replace("\n", " ") or fixed_model_name
-                    except Exception:
-                        selected_model = fixed_model_name
-                else:
-                    page.keyboard.press("Escape")
-                    page.wait_for_timeout(300)
-                    selected_model = cur_model_txt
-            else:
-                selected_model = cur_model_txt or fixed_model_name
-    except Exception:
-        pass
 
     page.keyboard.press("Escape")
     page.wait_for_timeout(600)

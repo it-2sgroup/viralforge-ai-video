@@ -4,6 +4,15 @@
 **Hợp đồng công khai** của toolkit gồm: tên lệnh và cờ CLI, endpoint và model của Web Studio, `schemas/*.json`, `layout_version` của workspace.
 Đổi hợp đồng bắt buộc tăng `VERSION`, thêm mục ở đây, rồi chạy `python tests/contract/update_fingerprint.py`.
 
+## [1.6.1] - 2026-11-25
+
+Sửa lỗi: chọn model trong Google Flow chưa bao giờ chạy với giao diện Flow hiện tại.
+
+### Thay đổi hợp đồng
+- **Sửa lỗi:** Flow hiện chọn model bằng nút menu (`aria-label="Chọn nhóm mô hình"`, mục `flow-menu-item`), không còn `mat-select`/`mat-option` như code cũ tìm; vì vậy việc "khóa model" bị bỏ qua âm thầm và Flow cứ dùng model đang chọn sẵn. Nay chọn đúng model qua menu (giữ đường cũ cho giao diện Flow cũ), chọn model ngay sau khi chọn tab Hình ảnh/Video, và trả về model Flow thực sự hiển thị. Đã thử trên Flow thật: chọn `Veo 3.1 - Quality` rồi trả lại `Omni 1.2 Flash`.
+- **Sửa lỗi:** `omni-flash` chỉ khớp `Omni 1.2 Flash`, không còn khớp nhầm `Omni 1.1 Flash`; model ảnh cố định là `Nano Banana 2.1` (không còn khớp `Nano Banana Pro`).
+- **Ghi chú chi phí (đo trên Flow, clip 8 giây):** Omni 1.2 Flash khoảng 24 tín dụng, Veo 3.1 - Quality khoảng 100 tín dụng (gấp hơn 4 lần), nên Veo chỉ dành cho cảnh quan trọng.
+
 ## [1.6.0] - 2026-11-25
 
 Chọn model tạo video theo từng cảnh: cảnh quan trọng quyết định video viral dùng Veo 3 Quality, các cảnh còn lại dùng Omni 1.2 Flash.

@@ -183,66 +183,31 @@ class StudioApiTests(unittest.TestCase):
             self.assertTrue(copy["key_scene"])
 
 
-class FakeOption:
-    def __init__(self, page, text):
-        self.page, self.text = page, text
+class Clickable:
+    """A locator that matches nothing / one thing; `on_click` runs when the match is clicked."""
+
+    def __init__(self, count=0, text="", on_click=None, children=None):
+        self._count, self.text, self.on_click, self.children = count, text, on_click, children or {}
 
     @property
     def first(self):
         return self
 
     def count(self):
-        return 1
+        return self._count
 
     def click(self, **_kw):
-        self.page.select.text = self.text
-
-
-class _One:
-    def __init__(self, opt):
-        self.first = opt
-
-
-class _Empty:
-    first = type("E", (), {"count": lambda self: 0})()
-
-
-class FakeSelect:
-    def __init__(self, text):
-        self.text = text
-
-    @property
-    def first(self):
-        return self
-
-    def count(self):
-        return 1
+        if self.on_click:
+            self.on_click()
 
     def inner_text(self):
         return self.text
 
-    def click(self, **_kw):
-        pass
-
-
-class FakeOverlay:
-    def __init__(self, page):
-        self.page = page
-
     def locator(self, selector):
-        if "mat-select" in selector:
-            return self.page.select
-        return _Toggles()
-
-
-class _Toggles:
-    first = type("T", (), {"click": lambda self, **k: None})()
+        return self.children.get(selector, Clickable())
 
     def filter(self, **_kw):
         return self
-
-    def count(self):
-        return 1
 
 
 class FakeKeyboard:
@@ -250,59 +215,116 @@ class FakeKeyboard:
         pass
 
 
+def _matches(has_text, text):
+    return bool(has_text.search(text)) if hasattr(has_text, "search") else has_text.lower() in text.lower()
+
+
 class FakeSettingsPage:
-    """Enough of a Playwright page for `_configure_flow_settings_dynamic`: a settings button, a model select, options."""
+    """Enough of a Playwright page for `_configure_flow_settings_dynamic`.
 
-    def __init__(self, current, options):
-        self.select, self.options, self.keyboard = FakeSelect(current), options, FakeKeyboard()
+    mode `menu`  = current Flow: menu button `aria-label="Chọn nhóm mô hình"` + `flow-menu-item`s.
+    mode `legacy` = older Flow: `mat-select` + `mat-option`s."""
 
-    def locator(self, selector):
-        if selector == "button.settings-trigger-button":
-            return type("B", (), {"count": lambda s: 1, "first": type("F", (), {"click": lambda s, **k: None})()})()
-        if selector == ".cdk-overlay-container":
-            return FakeOverlay(self)
-        if "mat-option" in selector:
-            return _Filterable(self)
-        return _Empty()
+    def __init__(self, current, options, mode="menu", has_control=True):
+        self.current, self.options, self.mode, self.has_control = current, options, mode, has_control
+        self.keyboard = FakeKeyboard()
+        self.menu_open = False
 
     def wait_for_timeout(self, _ms):
         pass
 
+    def _set(self, text):
+        self.current = text
 
-class _Filterable:
-    def __init__(self, page):
-        self.page = page
+    def _open(self):
+        self.menu_open = True
 
-    def filter(self, has_text):
-        found = [t for t in self.page.options if (has_text.search(t) if hasattr(has_text, "search") else has_text.lower() in t.lower())]
-        if not found:
-            return _Empty()
-        return _One(FakeOption(self.page, found[0]))
+    def locator(self, selector):
+        if selector == "button.settings-trigger-button":
+            return Clickable(1)
+        if selector == ".cdk-overlay-container":
+            return self._overlay()
+        if selector == flow_ui.MODEL_MENU_ITEM:
+            return self._items(menu=True)
+        if selector == "mat-option, [role='option']":
+            return self._items(menu=False)
+        return Clickable()
+
+    def _items(self, menu):
+        page = self
+
+        class Items:
+            def filter(self, has_text):
+                found = [o for o in page.options if _matches(has_text, o)]
+                if not found:
+                    return Clickable()
+                return Clickable(1, found[0], on_click=lambda: page._set(found[0]), children={"button[role='menuitem']": Clickable(1, found[0], on_click=lambda: page._set(found[0]))})
+
+        return Items()
+
+    def _overlay(self):
+        page = self
+
+        class Overlay:
+            def locator(self, selector):
+                if selector == flow_ui.MODEL_MENU_TRIGGER:
+                    if page.mode == "menu" and page.has_control:
+                        return _Live(page, "keyboard_arrow")
+                    return Clickable()
+                if "mat-select" in selector and page.mode == "legacy" and page.has_control:
+                    return _Live(page, "")
+                return Clickable()
+
+        return Overlay()
+
+
+class _Live(Clickable):
+    def __init__(self, page, suffix):
+        super().__init__(1)
+        self.page, self.suffix = page, suffix
+
+    def inner_text(self):
+        return f"{self.page.current}\narrow_drop_down" if self.suffix else self.page.current
+
+    def click(self, **_kw):
+        self.page._open()
 
 
 class ModelPickerTests(unittest.TestCase):
-    OPTIONS = ["Omni 1.2 Flash", "Veo 3.1 - Fast", "Veo 3.1 - Quality"]
+    OPTIONS = ["Omni 1.2 Flash", "Omni 1.1 Flash", "Veo 3.1 - Lite", "Veo 3.1 - Fast", "Veo 3.1 - Quality"]
 
-    def test_selects_the_premium_model_by_pattern_and_reports_what_flow_shows(self) -> None:
-        page = FakeSettingsPage("Omni 1.2 Flash", self.OPTIONS)
-        shown = flow_ui._configure_flow_settings_dynamic(page, media_type="video", fixed_model_name="Veo 3 Quality", model_pattern=vm.option_pattern("veo3-quality"))
-        self.assertEqual("Veo 3.1 - Quality", shown)  # not the cheaper Veo option
+    def run_cfg(self, mode, current, options, key):
+        page = FakeSettingsPage(current, options, mode=mode)
+        return flow_ui._configure_flow_settings_dynamic(page, media_type="video", fixed_model_name=vm.label(key), model_pattern=vm.option_pattern(key))
+
+    def test_current_flow_menu_selects_veo_quality_not_the_cheaper_veo_options(self) -> None:
+        self.assertEqual("Veo 3.1 - Quality", self.run_cfg("menu", "Omni 1.2 Flash", self.OPTIONS, "veo3-quality"))
+
+    def test_omni_flash_is_not_confused_with_omni_1_1_flash(self) -> None:
+        self.assertEqual("Omni 1.2 Flash", self.run_cfg("menu", "Veo 3.1 - Quality", ["Omni 1.1 Flash", "Omni 1.2 Flash"], "omni-flash"))
+        self.assertFalse(vm.text_matches("omni-flash", "Omni 1.1 Flash"))
 
     def test_already_selected_model_is_left_alone(self) -> None:
         page = FakeSettingsPage("Omni 1.2 Flash", self.OPTIONS)
         shown = flow_ui._configure_flow_settings_dynamic(page, media_type="video", fixed_model_name="Omni 1.2 Flash", model_pattern=vm.option_pattern("omni-flash"))
-        self.assertEqual("Omni 1.2 Flash", shown)
+        self.assertEqual(("Omni 1.2 Flash", False), (shown, page.menu_open))  # the menu was never opened
 
     def test_missing_model_option_keeps_the_current_model_and_the_caller_can_tell(self) -> None:
-        page = FakeSettingsPage("Omni 1.2 Flash", ["Omni 1.2 Flash"])
-        shown = flow_ui._configure_flow_settings_dynamic(page, media_type="video", fixed_model_name="Veo 3 Quality", model_pattern=vm.option_pattern("veo3-quality"))
+        shown = self.run_cfg("menu", "Omni 1.2 Flash", ["Omni 1.2 Flash"], "veo3-quality")
         self.assertEqual("Omni 1.2 Flash", shown)
         self.assertFalse(vm.text_matches("veo3-quality", shown))
 
-    def test_old_call_without_a_pattern_still_works(self) -> None:
+    def test_older_flow_with_a_select_still_works(self) -> None:
+        self.assertEqual("Veo 3.1 - Quality", self.run_cfg("legacy", "Omni 1.2 Flash", self.OPTIONS, "veo3-quality"))
+
+    def test_no_model_control_at_all_returns_the_requested_name_unchanged(self) -> None:
+        page = FakeSettingsPage("x", self.OPTIONS, has_control=False)
+        shown = flow_ui._configure_flow_settings_dynamic(page, media_type="video", fixed_model_name="Veo 3 Quality", model_pattern=vm.option_pattern("veo3-quality"))
+        self.assertEqual("Veo 3 Quality", shown)
+
+    def test_old_call_style_with_only_a_name_still_works(self) -> None:
         page = FakeSettingsPage("Veo 3.1 - Quality", self.OPTIONS)
-        shown = flow_ui._configure_flow_settings_dynamic(page, media_type="video", fixed_model_name="Omni 1.2 Flash")
-        self.assertEqual("Omni 1.2 Flash", shown)
+        self.assertEqual("Omni 1.2 Flash", flow_ui._configure_flow_settings_dynamic(page, media_type="video", fixed_model_name="Omni 1.2 Flash"))
 
 
 if __name__ == "__main__":

@@ -22,8 +22,8 @@ AUTO = "auto"
 
 # key -> label shown to people, keywords every word of which must appear (case-insensitive) in Flow's model option
 MODELS: Dict[str, dict] = {
-    "omni-flash": {"label": "Omni 1.2 Flash", "keywords": ["omni", "flash"], "tier": "standard", "hint": "Nhanh, rẻ: cảnh thường"},
-    "veo3-quality": {"label": "Veo 3 Quality", "keywords": ["veo", "quality"], "tier": "premium", "hint": "Chất lượng cao, tốn nhiều credit: cảnh quyết định video viral"},
+    "omni-flash": {"label": "Omni 1.2 Flash", "keywords": ["omni", "1.2", "flash"], "tier": "standard", "hint": "Nhanh, rẻ (khoảng 24 tín dụng/clip 8 giây): cảnh thường"},
+    "veo3-quality": {"label": "Veo 3 Quality", "keywords": ["veo", "quality"], "tier": "premium", "hint": "Chất lượng cao, khoảng 100 tín dụng/clip 8 giây (gấp hơn 4 lần): cảnh quyết định video viral"},
 }
 
 
