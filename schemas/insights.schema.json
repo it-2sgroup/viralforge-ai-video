@@ -1,0 +1,125 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://github.com/it-2sgroup/viralforge-ai-video/schemas/insights.schema.json",
+  "version": "1.0.0",
+  "title": "ViralForge insights.json",
+  "description": "Phân tích khán giả và thị trường do Agent viết tại projects/<slug>/01_research/insights.json. `vf research-check` đếm: pains (chỉ tính nỗi đau có evidence hoặc quote), desires, objections, phrases, competitors, whitespace.",
+  "type": "object",
+  "properties": {
+    "audience": {
+      "type": "object",
+      "properties": {
+        "segments": {
+          "type": "array",
+          "items": {
+            "type": [
+              "string",
+              "object"
+            ]
+          }
+        },
+        "pains": {
+          "type": "array",
+          "items": {
+            "type": [
+              "string",
+              "object"
+            ],
+            "properties": {
+              "text": {
+                "type": "string"
+              },
+              "intensity": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 5
+              },
+              "evidence": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Link nguồn hoặc số thứ tự nguồn trong sources.jsonl"
+              },
+              "quote": {
+                "type": "string",
+                "description": "Câu khách hàng nguyên văn"
+              }
+            }
+          }
+        },
+        "desires": {
+          "type": "array",
+          "items": {
+            "type": [
+              "string",
+              "object"
+            ]
+          }
+        },
+        "objections": {
+          "type": "array",
+          "items": {
+            "type": [
+              "string",
+              "object"
+            ],
+            "properties": {
+              "text": {
+                "type": "string"
+              },
+              "answer_idea": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "phrases": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Câu chữ khách dùng nguyên văn"
+        }
+      }
+    },
+    "market": {
+      "type": "object",
+      "properties": {
+        "competitors": {
+          "type": "array",
+          "items": {
+            "type": [
+              "string",
+              "object"
+            ],
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "angle": {
+                "type": "string"
+              },
+              "weakness": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "saturated_angles": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "whitespace": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  },
+  "additionalProperties": true
+}

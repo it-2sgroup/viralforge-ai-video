@@ -6,8 +6,8 @@
  * block of the step being worked on opens by itself until the person opens or closes something manually.
  */
 
-import { escAttr, escHtml, icon } from "./api.js?v=20261127";
-import { timeAgo } from "./campaigns.js?v=20261127";
+import { escAttr, escHtml, icon } from "./api.js?v=20261128";
+import { timeAgo } from "./campaigns.js?v=20261128";
 
 const STEP_PILL = {
   running: ["Đang chạy", "running"],
@@ -18,7 +18,7 @@ const STEP_PILL = {
   pending: ["Chờ", "draft"],
 };
 const STEP_ICON = { running: "refresh", done: "check", error: "alert", skipped: "chevron-right", stale: "clock", pending: "clock" };
-const STEP_BLOCK = { init: "sources", sources: "sources", analysis: "analysis", brief: "brief", plan: "plan", validate: "plan" };
+const STEP_BLOCK = { init: "strategy", strategy: "strategy", sources: "sources", analysis: "analysis", insights: "insights", concepts: "concepts", brief: "brief", plan: "plan", validate: "plan" };
 const SEARCH_LABEL = {
   tiktok_vn: "TikTok VN", douyin_cn: "Douyin", facebook_reels: "Facebook Reels", youtube_shorts: "YouTube Shorts",
   xiaohongshu: "Xiaohongshu", shopee_video: "Shopee Video", google_web_trends: "Google Web",
@@ -137,6 +137,39 @@ function headline(r) {
 
 /* ---------- content blocks ---------- */
 
+const SCORE_SHORT = { novelty: "Độ mới", emotional_pull: "Sức kéo cảm xúc", hook_3s: "Hook 3 giây", product_proof: "Chứng minh sản phẩm", feasibility_ai: "Làm được bằng AI", compliance: "An toàn chính sách" };
+const KIND_LABEL = { viral: "Video viral", competitor: "Đối thủ", review: "Review", comment: "Bình luận", forum: "Diễn đàn", trend: "Xu hướng", article: "Bài viết", ad: "Quảng cáo" };
+
+function num(n) {
+  const v = Number(n || 0);
+  return v >= 1e6 ? `${(v / 1e6).toFixed(1)}M` : v >= 1e3 ? `${(v / 1e3).toFixed(1)}K` : String(v);
+}
+
+function sourceCard(s) {
+  const m = s.metrics || {};
+  const metrics = [["views", "lượt xem"], ["likes", "thích"], ["comments", "bình luận"], ["shares", "chia sẻ"]]
+    .filter(([k]) => m[k])
+    .map(([k, l]) => `<span class="rp-chip">${num(m[k])} ${l}</span>`)
+    .join("");
+  const labelled = [["Hook (3 giây đầu)", s.hook], ["Cấu trúc", s.structure], ["Cảm xúc", s.emotion], ["Vì sao viral", s.why_viral], ["Dùng cho video của ta", s.takeaway]]
+    .filter(([, v]) => v)
+    .map(([k, v]) => `<div class="rp-field"><b>${k}</b><p>${escHtml(v)}</p></div>`)
+    .join("");
+  return `<article class="rp-card">
+    <div class="rp-card-head"><strong>${escHtml(s.title)}</strong>
+      <span class="rp-tags">${s.kind ? `<span class="rp-platform kind">${escHtml(KIND_LABEL[s.kind] || s.kind)}</span>` : ""}${s.platform ? `<span class="rp-platform">${escHtml(s.platform)}</span>` : ""}${s.teardown ? `<span class="rp-chip ok" title="Đã ghi đủ hook và cấu trúc hoặc lý do viral">Đã giải phẫu</span>` : ""}</span></div>
+    ${(s.urls || []).map((u) => link(u, u, "rp-url")).join("")}
+    ${metrics ? `<div class="rp-chips">${metrics}${s.relevance ? `<span class="rp-chip" title="Mức liên quan">Liên quan ${s.relevance}/5</span>` : ""}</div>` : ""}
+    ${s.author ? `<p class="rp-muted">Tác giả: ${escHtml(s.author)}</p>` : ""}
+    ${labelled}
+    ${s.note ? `<p>${escHtml(s.note)}</p>` : ""}
+    ${(s.quotes || []).map((q) => `<blockquote class="rp-quote">${escHtml(q)}</blockquote>`).join("")}
+    ${Object.keys(s.fields || {}).length ? `<dl class="rp-fields">${Object.entries(s.fields).map(([k, v]) => `<dt>${escHtml(k)}</dt><dd>${escHtml(String(v))}</dd>`).join("")}</dl>` : ""}
+    ${s.transcript ? `<details class="rp-inline"><summary>Lời thoại gốc của video mẫu</summary><p class="rp-pre">${escHtml(s.transcript)}</p></details>` : ""}
+    ${s.added_at ? `<time class="rp-muted">${escHtml(s.added_at)}</time>` : ""}
+  </article>`;
+}
+
 function sourcesBlock(c, running) {
   const niche = c.niche;
   const items = c.sources || [];
@@ -155,19 +188,7 @@ function sourcesBlock(c, running) {
     body += `<div class="rp-sub"><h4>Cấu trúc video viral gợi ý</h4>${list(niche.structures.map((s) => `${s.name_vi || s.structure_id || ""} (${s.recommended_scenes || "?"} cảnh, ${s.recommended_duration_sec || "?"}s)`))}</div>`;
   }
   if (items.length) {
-    body += `<div class="rp-sub"><h4>Nguồn đã thu thập</h4><div class="rp-cards">${items
-      .map(
-        (s) => `<article class="rp-card">
-          <div class="rp-card-head"><strong>${escHtml(s.title)}</strong>${s.platform ? `<span class="rp-platform">${escHtml(s.platform)}</span>` : ""}</div>
-          ${(s.urls || []).map((u) => link(u, u, "rp-url")).join("")}
-          ${s.author ? `<p class="rp-muted">Tác giả: ${escHtml(s.author)}</p>` : ""}
-          ${s.note ? `<p>${escHtml(s.note)}</p>` : ""}
-          ${Object.keys(s.fields || {}).length ? `<dl class="rp-fields">${Object.entries(s.fields).map(([k, v]) => `<dt>${escHtml(k)}</dt><dd>${escHtml(String(v))}</dd>`).join("")}</dl>` : ""}
-          ${s.transcript ? `<details class="rp-inline"><summary>Lời thoại gốc của video mẫu</summary><p class="rp-pre">${escHtml(s.transcript)}</p></details>` : ""}
-          ${s.added_at ? `<time class="rp-muted">${escHtml(s.added_at)}</time>` : ""}
-        </article>`,
-      )
-      .join("")}</div></div>`;
+    body += `<div class="rp-sub"><h4>Nguồn đã thu thập</h4><div class="rp-cards">${items.map(sourceCard).join("")}</div></div>`;
   }
   const count = items.length + (niche ? 1 : 0);
   return block("sources", "Nguồn tham khảo", count || null, body || emptyBlock("Agent chưa ghi nguồn nào vào sources.jsonl.", running));
@@ -202,6 +223,105 @@ function analysisBlock(c, running) {
   }
   if (kf.contact_sheet) body += `<p><a class="rp-url" href="${escAttr(kf.contact_sheet)}" target="_blank" rel="noopener">Mở bảng tổng hợp khung hình (contact sheet)</a></p>`;
   return block("analysis", "Video mẫu và khung hình khóa", `${(a && a.shots.length) || kf.frames.length} khung`, body);
+}
+
+function strategyBlock(c, running) {
+  const st = c.strategy;
+  if (!st) return block("strategy", "Kế hoạch nghiên cứu và độ sâu", null, emptyBlock("Chưa có thư mục dự án để đo độ sâu.", running));
+  const r = st.report;
+  const plan = st.plan;
+  const groups = {};
+  r.criteria.forEach((x) => (groups[x.group] = groups[x.group] || []).push(x));
+  const timeText = r.elapsed_minutes !== null && r.elapsed_minutes !== undefined ? `Đã nghiên cứu ${r.elapsed_minutes} phút (khuyến nghị ≥ ${r.min_minutes} phút). ` : "";
+  const meter = `<div class="rp-meter ${r.passed ? "ok" : ""}"><div class="rp-meter-top"><strong>Độ sâu nghiên cứu: ${r.score}/100</strong>
+      <span class="st-pill ${r.passed ? "done" : "running"}">${r.passed ? "Đạt mức " + escHtml(r.depth) : "Chưa đạt mức " + escHtml(r.depth)}</span></div>
+      <div class="mini-bar"><span style="width:${r.score}%"></span></div>
+      <p class="rp-muted">${timeText}${plan ? "" : "Agent chưa chạy <code>vf research-plan</code>, đang đo theo mức mặc định."}</p></div>`;
+  const table = Object.entries(groups)
+    .map(
+      ([g, rows]) => `<div class="rp-sub"><h4>${escHtml(g)}</h4><ul class="rp-criteria">${rows
+        .map((x) => {
+          const pct = Math.min(100, Math.round((x.have / (x.need || 1)) * 100));
+          return `<li class="${x.ok ? "ok" : ""}"><span class="rp-crit-ico">${icon(x.ok ? "check" : "clock")}</span><span class="rp-crit-label">${escHtml(x.label)}</span>
+            <span class="rp-crit-num">${escHtml(String(x.have))}/${escHtml(String(x.need))}</span><span class="mini-bar"><span style="width:${pct}%"></span></span></li>`;
+        })
+        .join("")}</ul></div>`,
+    )
+    .join("");
+  const todo = r.next_actions.length
+    ? `<div class="rp-sub"><h4>Việc cần làm tiếp (${r.next_actions.length})</h4>${list(r.next_actions)}</div>`
+    : `<p class="rp-ok">Đã đủ độ sâu theo mức ${escHtml(r.depth)}: có thể viết kịch bản.</p>`;
+  let waves = "";
+  if (plan) {
+    waves = `<div class="rp-sub"><h4>Các đợt nghiên cứu${plan.idea ? ` · ${escHtml(plan.idea)}` : ""}</h4>${plan.waves
+      .map(
+        (w) => `<details class="rp-inline"><summary><b>${escHtml(w.id)}</b> ${escHtml(w.title)}${w.queries.length ? ` · ${w.queries.length} truy vấn` : ""}</summary>
+          <p>${escHtml(w.goal)}</p>${w.queries.length ? `<div class="rp-chips">${w.queries.map((q) => `<span class="rp-chip" title="Truy vấn gợi ý">${escHtml(q)}</span>`).join("")}</div>` : ""}
+          <p class="rp-muted"><b>Kết quả cần có:</b> ${escHtml(w.deliverable)}</p></details>`,
+      )
+      .join("")}</div>
+      <div class="rp-sub"><h4>Kỹ thuật tạo ý tưởng đột biến</h4>${list((plan.techniques || []).map((x) => `${x.name}: ${x.how}`))}</div>`;
+  }
+  return block("strategy", "Kế hoạch nghiên cứu và độ sâu", `${r.score}/100`, meter + todo + table + waves);
+}
+
+function insightList(items, { evidence = false } = {}) {
+  if (!items.length) return `<p class="rp-muted">Chưa có.</p>`;
+  return `<ul class="rp-list">${items
+    .map((it) => {
+      const ex = it.extra || {};
+      const ev = ex.evidence ? ` <span class="rp-muted">[${escHtml(String(ex.evidence))}]</span>` : "";
+      const q = ex.quote ? `<blockquote class="rp-quote">${escHtml(String(ex.quote))}</blockquote>` : "";
+      const meta = [ex.intensity ? `mức ${ex.intensity}/5` : "", ex.angle ? `góc: ${ex.angle}` : "", ex.weakness ? `điểm yếu: ${ex.weakness}` : "", ex.answer_idea ? `hóa giải: ${ex.answer_idea}` : ""]
+        .filter(Boolean)
+        .join(" · ");
+      return `<li>${escHtml(it.text)}${meta ? ` <span class="rp-muted">(${escHtml(meta)})</span>` : ""}${evidence ? ev : ""}${q}</li>`;
+    })
+    .join("")}</ul>`;
+}
+
+function insightsBlock(c, running) {
+  const i = c.insights;
+  if (!i) return block("insights", "Khán giả và thị trường", null, emptyBlock("Agent chưa viết insights.json (nỗi đau có bằng chứng, mong muốn, phản đối, câu chữ khách dùng, đối thủ, khoảng trống).", running));
+  if (i.error) return block("insights", "Khán giả và thị trường", null, `<p class="rp-error">${escHtml(i.error)}</p>`, { tone: "is-error" });
+  const phrases = i.phrases.length ? i.phrases.map((p) => `<blockquote class="rp-quote">${escHtml(p.text)}</blockquote>`).join("") : '<p class="rp-muted">Chưa có.</p>';
+  const body = `<div class="rp-grid-2"><div class="rp-sub"><h4>Nỗi đau (${i.pains.length})</h4>${insightList(i.pains, { evidence: true })}</div><div class="rp-sub"><h4>Mong muốn (${i.desires.length})</h4>${insightList(i.desires, { evidence: true })}</div></div>
+    <div class="rp-grid-2"><div class="rp-sub"><h4>Lý do chưa mua (${i.objections.length})</h4>${insightList(i.objections)}</div>
+    <div class="rp-sub"><h4>Câu khách hàng dùng nguyên văn (${i.phrases.length})</h4>${phrases}</div></div>
+    <div class="rp-grid-2"><div class="rp-sub"><h4>Đối thủ (${i.competitors.length})</h4>${insightList(i.competitors)}</div>
+    <div class="rp-sub"><h4>Góc đã bão hòa</h4>${insightList(i.saturated_angles)}<h4 class="rp-gap">Khoảng trống chưa ai khai thác (${i.whitespace.length})</h4>${insightList(i.whitespace)}</div></div>`;
+  return block("insights", "Khán giả và thị trường", `${i.pains.length} nỗi đau · ${i.whitespace.length} khoảng trống`, body);
+}
+
+function conceptsBlock(c, running) {
+  const k = c.concepts;
+  if (!k) return block("concepts", "Ý tưởng đột biến", null, emptyBlock("Agent chưa viết concepts.json (nhiều ý tưởng ứng viên, chấm điểm, loại ý tầm thường, chọn ý đột biến nhất).", running));
+  if (k.error) return block("concepts", "Ý tưởng đột biến", null, `<p class="rp-error">${escHtml(k.error)}</p>`, { tone: "is-error" });
+  const verdict = (x) => (x.id === k.selected ? ["done", "Được chọn"] : x.verdict === "rejected" ? ["draft", "Đã loại"] : ["progress", "Dự phòng"]);
+  const cards = k.candidates
+    .map((x) => {
+      const [cls, label] = verdict(x);
+      const bars = Object.entries(k.score_labels)
+        .map(([key, lab]) => {
+          const v = x.scores[key];
+          return `<div class="rp-score" title="${escAttr(lab)}"><span>${escHtml(SCORE_SHORT[key] || lab.split(" (")[0])}</span><span class="mini-bar"><span style="width:${Math.min(100, ((v || 0) / 5) * 100)}%"></span></span><b>${v ?? "—"}</b></div>`;
+        })
+        .join("");
+      return `<article class="rp-concept ${x.id === k.selected ? "is-selected" : ""}">
+        <div class="rp-card-head"><strong>${escHtml(x.name || x.id)}</strong><span class="rp-tags"><span class="st-pill ${cls}">${label}</span>${x.hook_pattern ? `<span class="rp-platform">${escHtml(x.hook_pattern)}</span>` : ""}<span class="rp-chip">Điểm ${x.total}</span></span></div>
+        ${x.hook ? `<div class="rp-field"><b>Hook</b><p>${escHtml(x.hook)}</p></div>` : ""}
+        ${x.big_idea ? `<div class="rp-field"><b>Ý tưởng lớn</b><p>${escHtml(x.big_idea)}</p></div>` : ""}
+        ${x.twist ? `<div class="rp-field rp-twist"><b>Điểm đột biến</b><p>${escHtml(x.twist)}</p></div>` : ""}
+        ${x.technique ? `<p class="rp-muted">Kỹ thuật: ${escHtml(x.technique)}</p>` : ""}
+        <div class="rp-scores">${bars}</div>
+        ${x.evidence.length ? `<p class="rp-muted"><b>Dẫn chứng:</b> ${x.evidence.map(escHtml).join(" · ")}</p>` : ""}
+        ${x.reason ? `<p><b>${x.id === k.selected ? "Vì sao chọn" : "Lý do"}:</b> ${escHtml(x.reason)}</p>` : ""}
+        ${x.risks ? `<p class="rp-muted"><b>Rủi ro:</b> ${escHtml(x.risks)}</p>` : ""}
+      </article>`;
+    })
+    .join("");
+  const body = `${k.rationale ? `<div class="rp-lock rp-prompt"><div class="rp-prompt-head"><b>Lý do chọn ý tưởng này</b></div><p class="rp-pre">${escHtml(k.rationale)}</p></div>` : ""}<div class="rp-concepts">${cards}</div>`;
+  return block("concepts", "Ý tưởng đột biến", `${k.candidates.length} ý tưởng`, body);
 }
 
 function briefBlock(c, running) {
@@ -306,8 +426,11 @@ export function researchHtml(r) {
     </section>
     <section class="rp-content">
       <div class="rp-content-head"><h3>Nội dung đã nghiên cứu</h3><span><button type="button" class="btn-ghost btn-sm" data-rp-action="expand-all">Mở tất cả</button><button type="button" class="btn-ghost btn-sm" data-rp-action="collapse-all">Thu gọn</button></span></div>
+      ${strategyBlock(c, running)}
       ${sourcesBlock(c, running)}
       ${analysisBlock(c, running)}
+      ${insightsBlock(c, running)}
+      ${conceptsBlock(c, running)}
       ${briefBlock(c, running)}
       ${planBlock(c, r, running)}
     </section>`;

@@ -1,0 +1,128 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://github.com/it-2sgroup/viralforge-ai-video/schemas/concepts.schema.json",
+  "version": "1.0.0",
+  "title": "ViralForge concepts.json",
+  "description": "Các ý tưởng ứng viên, điểm số và ý được chọn, tại projects/<slug>/01_research/concepts.json. `vf research-check` yêu cầu đủ số ý, đủ kiểu hook, ý bị loại có lý do, ý được chọn có hook, twist, evidence, điểm trung bình và độ mới đủ ngưỡng.",
+  "type": "object",
+  "required": [
+    "candidates",
+    "selected"
+  ],
+  "properties": {
+    "candidates": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "hook",
+          "hook_pattern",
+          "scores"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "hook": {
+            "type": "string",
+            "description": "Câu/hình ảnh mở đầu trong 3 giây"
+          },
+          "hook_pattern": {
+            "type": "string",
+            "enum": [
+              "curiosity-gap",
+              "contrarian",
+              "pain-callout",
+              "result-first",
+              "pattern-interrupt",
+              "story",
+              "social-proof",
+              "challenge",
+              "myth-bust",
+              "before-after"
+            ]
+          },
+          "big_idea": {
+            "type": "string"
+          },
+          "twist": {
+            "type": "string",
+            "description": "Điểm đột biến: khác gì mọi video đã khảo sát"
+          },
+          "technique": {
+            "type": "string"
+          },
+          "evidence": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "scores": {
+            "type": "object",
+            "properties": {
+              "novelty": {
+                "type": "number",
+                "minimum": 1,
+                "maximum": 5
+              },
+              "emotional_pull": {
+                "type": "number",
+                "minimum": 1,
+                "maximum": 5
+              },
+              "hook_3s": {
+                "type": "number",
+                "minimum": 1,
+                "maximum": 5
+              },
+              "product_proof": {
+                "type": "number",
+                "minimum": 1,
+                "maximum": 5
+              },
+              "feasibility_ai": {
+                "type": "number",
+                "minimum": 1,
+                "maximum": 5
+              },
+              "compliance": {
+                "type": "number",
+                "minimum": 1,
+                "maximum": 5
+              }
+            }
+          },
+          "verdict": {
+            "type": "string",
+            "enum": [
+              "selected",
+              "rejected",
+              "backup"
+            ]
+          },
+          "reason": {
+            "type": "string"
+          },
+          "risks": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "selected": {
+      "type": "string",
+      "description": "id của ý được chọn"
+    },
+    "rationale": {
+      "type": "string"
+    }
+  },
+  "additionalProperties": true
+}

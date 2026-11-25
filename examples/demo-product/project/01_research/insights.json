@@ -1,0 +1,66 @@
+{
+  "audience": {
+    "pains": [
+      {
+        "text": "Nước nguội nhanh nên phải mua đồ uống bên ngoài",
+        "intensity": 5,
+        "evidence": [
+          "sources#4"
+        ],
+        "quote": "sáng rót nước nóng trưa đã nguội ngắt"
+      },
+      {
+        "text": "Bình rò rỉ làm ướt sách vở và túi",
+        "intensity": 4,
+        "evidence": [
+          "sources#4",
+          "sources#2"
+        ],
+        "quote": "bình rẻ thì hay rỉ nước ướt hết sách vở"
+      },
+      {
+        "text": "Nắp trơn, khó vặn khi tay ướt",
+        "intensity": 3,
+        "evidence": [
+          "sources#5"
+        ],
+        "quote": "nắp khó vặn, tay ướt là trơn"
+      }
+    ],
+    "desires": [
+      "Mở nắp buổi chiều vẫn thấy hơi nóng bốc lên",
+      "Bỏ bình vào túi mà không phải lo ướt đồ"
+    ],
+    "objections": [
+      {
+        "text": "Sợ bình đắt mà không bền",
+        "answer_idea": "Cho thấy kết quả sau nhiều giờ bằng đồng hồ thật"
+      }
+    ],
+    "phrases": [
+      "nguội ngắt",
+      "ướt hết sách vở",
+      "tay ướt là trơn"
+    ]
+  },
+  "market": {
+    "competitors": [
+      {
+        "name": "Đối thủ A",
+        "angle": "Khoe dung tích và giá rẻ",
+        "weakness": "Không chứng minh độ giữ nhiệt"
+      },
+      {
+        "name": "Bình nhựa thường",
+        "angle": "Rẻ, nhẹ",
+        "weakness": "Nguội nhanh, dễ rò rỉ"
+      }
+    ],
+    "saturated_angles": [
+      "Rót nước nóng cận cảnh có hơi bốc lên"
+    ],
+    "whitespace": [
+      "Chứng minh bằng đồng hồ và giấy trắng trong cùng một khung hình"
+    ]
+  }
+}

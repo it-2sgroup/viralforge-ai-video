@@ -1,0 +1,95 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://github.com/it-2sgroup/viralforge-ai-video/schemas/source.schema.json",
+  "version": "1.0.0",
+  "title": "ViralForge sources.jsonl entry",
+  "description": "Một dòng của sổ chứng cứ projects/<slug>/01_research/sources.jsonl, ghi bằng `vf source add`. Video viral chỉ tính là đã giải phẫu khi có hook và (structure hoặc why_viral).",
+  "type": "object",
+  "properties": {
+    "added_at": {
+      "type": "string"
+    },
+    "kind": {
+      "type": "string",
+      "enum": [
+        "viral",
+        "competitor",
+        "review",
+        "comment",
+        "forum",
+        "trend",
+        "article",
+        "ad"
+      ]
+    },
+    "platform": {
+      "type": "string"
+    },
+    "urls": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "title": {
+      "type": "string"
+    },
+    "author": {
+      "type": "string"
+    },
+    "lang": {
+      "type": "string"
+    },
+    "metrics": {
+      "type": "object",
+      "properties": {
+        "views": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "likes": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "comments": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "shares": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "hook": {
+      "type": "string"
+    },
+    "structure": {
+      "type": "string"
+    },
+    "emotion": {
+      "type": "string"
+    },
+    "why_viral": {
+      "type": "string"
+    },
+    "takeaway": {
+      "type": "string"
+    },
+    "note": {
+      "type": "string"
+    },
+    "quotes": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "relevance": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 5
+    }
+  },
+  "additionalProperties": true
+}

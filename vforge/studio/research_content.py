@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from vforge.core import research as research_core
+from vforge.research import evidence, playbook
 
 MAX_TEXT = 20000
 LOCK_RE = re.compile(r"^\s*(\[CONSISTENCY LOCK:.*?\])\s*", re.DOTALL)
@@ -112,12 +113,24 @@ def read_sources(root: Path, pdir: Path) -> List[dict]:
         urls = _as_list(e.get("urls")) or _as_list(e.get("url"))
         title = e.get("title") or e.get("name") or e.get("author") or (urls[0] if urls else f"Nguồn {i}")
         note = e.get("note") or e.get("notes") or e.get("summary") or e.get("insight") or ""
-        shown = {"title", "name", "author", "url", "urls", "note", "notes", "summary", "insight", "platform", "added_at", "transcript"}
+        shown = {"title", "name", "author", "url", "urls", "note", "notes", "summary", "insight", "platform", "added_at", "transcript", "kind", "hook", "structure",
+                 "emotion", "why_viral", "takeaway", "relevance", "metrics", "quotes", "lang"}
+        metrics = e.get("metrics") if isinstance(e.get("metrics"), dict) else {}
         out.append(
             {
                 "index": i,
+                "kind": str(e.get("kind") or ""),
+                "hook": str(e.get("hook") or ""),
+                "structure": str(e.get("structure") or ""),
+                "emotion": str(e.get("emotion") or ""),
+                "why_viral": str(e.get("why_viral") or ""),
+                "takeaway": str(e.get("takeaway") or ""),
+                "relevance": int(e.get("relevance") or 0) if str(e.get("relevance") or "0").isdigit() else 0,
+                "metrics": {k: v for k, v in metrics.items() if isinstance(v, (int, float))},
+                "quotes": [str(q) for q in (e.get("quotes") or []) if str(q).strip()],
+                "teardown": bool(str(e.get("hook") or "").strip() and (str(e.get("structure") or "").strip() or str(e.get("why_viral") or "").strip())),
                 "title": str(title),
-                "platform": str(e.get("platform") or ""),
+                "platform": str(e.get("platform") or evidence.platform_of(e)),
                 "urls": urls,
                 "author": str(e.get("author") or ""),
                 "added_at": str(e.get("added_at") or ""),
@@ -236,7 +249,41 @@ def read_plan(root: Path, pdir: Optional[Path], db_scenes: List[dict]) -> Option
     return {"source": source, "synced": bool(db_scenes), "meta": meta, "lock": lock, "scenes": scenes, "total_duration": total, "error": error}
 
 
-def build(root: Path, project: dict, db_scenes: List[dict]) -> dict:
+def _item(x: Any) -> dict:
+    """One insight entry (a plain string or an object) as {text, extra...} for the screen."""
+    if isinstance(x, dict):
+        text = str(x.get("text") or x.get("name") or x.get("phrase") or "")
+        extra = {k: (v if isinstance(v, (str, int, float, bool)) else json.dumps(v, ensure_ascii=False)) for k, v in x.items() if k not in ("text", "name", "phrase") and v not in ("", None, [])}
+        return {"text": text, "extra": extra}
+    return {"text": str(x), "extra": {}}
+
+
+def read_insights(pdir: Path) -> Optional[dict]:
+    ins = evidence.read_insights(pdir)
+    if not ins["exists"] and not ins["error"]:
+        return None
+    out: Dict[str, Any] = {"error": ins["error"]}
+    for key in ("segments", "pains", "desires", "objections", "phrases", "competitors", "saturated_angles", "whitespace"):
+        out[key] = [_item(x) for x in ins[key]]
+    return out
+
+
+def read_concepts(pdir: Path) -> Optional[dict]:
+    con = evidence.read_concepts(pdir)
+    if not con["exists"] and not con["error"]:
+        return None
+    labels = playbook.CONCEPT_SCORES
+    return {"error": con["error"], "selected": con["selected"], "rationale": con["rationale"], "score_labels": labels,
+            "candidates": sorted(con["candidates"], key=lambda c: (c["id"] != con["selected"], -c["total"]))}
+
+
+def read_strategy(pdir: Path, started_at: Optional[float]) -> dict:
+    plan = evidence.load_plan(pdir)
+    report = evidence.analyze(pdir, started_at=(plan or {}).get("created_ts") or started_at)
+    return {"plan": plan, "report": report, "hook_patterns": playbook.HOOK_PATTERNS}
+
+
+def build(root: Path, project: dict, db_scenes: List[dict], started_at: Optional[float] = None) -> dict:
     """Everything the research screen shows for one video, read from `<root>/projects/<slug>/` (+ DB scenes)."""
     pdir = research_core.project_dir(root, project.get("slug") or "")
     if pdir is not None and not pdir.is_dir():
@@ -248,7 +295,11 @@ def build(root: Path, project: dict, db_scenes: List[dict]) -> dict:
         content["sources"] = read_sources(root, pdir)
         content["analysis"] = read_analysis(root, pdir)
         content["keyframes"] = read_keyframes(root, pdir)
+        content["insights"] = read_insights(pdir)
+        content["concepts"] = read_concepts(pdir)
+        content["strategy"] = read_strategy(pdir, started_at)
     else:
-        content.update({"brief": None, "niche": None, "sources": [], "analysis": None, "keyframes": {"frames": [], "contact_sheet": None}})
+        content.update({"brief": None, "niche": None, "sources": [], "analysis": None, "keyframes": {"frames": [], "contact_sheet": None},
+                        "insights": None, "concepts": None, "strategy": None})
     content["plan"] = read_plan(root, pdir, db_scenes)
     return content

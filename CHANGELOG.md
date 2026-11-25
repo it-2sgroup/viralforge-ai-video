@@ -4,6 +4,18 @@
 **Hợp đồng công khai** của toolkit gồm: tên lệnh và cờ CLI, endpoint và model của Web Studio, `schemas/*.json`, `layout_version` của workspace.
 Đổi hợp đồng bắt buộc tăng `VERSION`, thêm mục ở đây, rồi chạy `python tests/contract/update_fingerprint.py`.
 
+## [1.4.0] - 2026-11-25
+
+Nghiên cứu sâu và rộng để ra kịch bản đột biến: kế hoạch nghiên cứu theo đợt, sổ chứng cứ có cấu trúc, phân tích khán giả và thị trường, ý tưởng chấm điểm, và cổng đo độ sâu chặn việc viết kịch bản khi nghiên cứu còn nông.
+
+### Thay đổi hợp đồng
+- **Mới:** `vf research-plan <slug> [--depth quick|standard|deep] [--idea ...]` (5 đợt nghiên cứu, truy vấn theo nền tảng và ngôn ngữ, kỹ thuật sáng tạo, mức tối thiểu cần đạt → `01_research/research_plan.json`); `vf source add|list <slug>` (sổ chứng cứ có cấu trúc: kind, platform, metrics, hook, structure, emotion, why_viral, takeaway, quotes, relevance; chống ghi trùng link; `--fetch [--with-comments N]` đọc thông tin công khai của trang, không tải video); `vf research-check <slug> [--depth ...] [--strict]` (đo độ sâu 0-100 theo từng tiêu chí, liệt kê `next_actions`, ghi `research_report.json`; `--strict` thoát 1 cho tới khi đạt).
+- **Đổi hành vi:** khi dự án đã có `research_plan.json`, `plan-validate` báo lỗi nếu độ sâu chưa đạt (cờ mới `--skip-depth-check` chỉ dùng khi người dùng yêu cầu rõ); chưa có kế hoạch nghiên cứu thì chỉ cảnh báo. Dự án cũ không bị chặn.
+- **Mới:** các bước nghiên cứu `strategy`, `insights`, `concepts` (cùng `init`, `sources`, `analysis`, `brief`, `plan`, `validate`); chặng "Nghiên cứu" của pipeline đếm 6 bước.
+- **Mới:** file `01_research/insights.json` (nỗi đau có bằng chứng, mong muốn, phản đối, câu chữ khách dùng, đối thủ, góc bão hòa, khoảng trống) và `concepts.json` (ý ứng viên với hook, hook_pattern, twist, evidence, điểm 6 tiêu chí, ý được chọn và lý do loại các ý khác); schema `schemas/insights.schema.json`, `concepts.schema.json`, `source.schema.json`.
+- **Mới:** `docs/RESEARCH.md` (cẩm nang: nghiên cứu ở đâu và bằng gì, mức độ sâu, 5 đợt, 10 kỹ thuật tạo ý tưởng đột biến, thang chấm, quy tắc trung thực); Giai đoạn 1 của `AGENTS.md` viết lại thành quy trình bắt buộc có vòng lặp đến khi đạt; dự án mẫu `examples/demo-product` có đủ bộ file nghiên cứu mức `quick`.
+- **API/Giao diện:** `GET /api/projects/{id}/research` trả thêm `strategy`, `insights`, `concepts` và nguồn có cấu trúc; tab nghiên cứu có thêm khối "Kế hoạch nghiên cứu và độ sâu" (đồng hồ điểm, tiêu chí đạt/chưa, việc cần làm tiếp, các đợt và truy vấn), "Khán giả và thị trường", "Ý tưởng đột biến" (thẻ ý tưởng, thanh điểm, điểm đột biến, ý được chọn) và thẻ nguồn giàu thông tin.
+
 ## [1.3.0] - 2026-11-25
 
 Giai đoạn nghiên cứu của AI Agent hiện trực tiếp trên Web Studio: từng bước, nhật ký hoạt động, rồi nội dung (nguồn, brief, kịch bản, mọi prompt), tách riêng từng chiến dịch, từng video final và từng cảnh.

@@ -17,11 +17,14 @@ from typing import Dict, List, Optional
 # (key, label, description, optional)
 STEPS = [
     ("init", "Khởi tạo video", "Tạo thư mục dự án và đăng ký video vào Studio.", False),
-    ("sources", "Khảo sát nguồn", "Tìm video và bài viết viral cùng ngách, ghi lại nguồn tham khảo.", False),
+    ("strategy", "Lập kế hoạch nghiên cứu", "Chọn mức độ sâu và các đợt tìm kiếm (`vf research-plan`): thị trường, video viral, giọng khách hàng, xu hướng, ý tưởng.", False),
+    ("sources", "Khảo sát nguồn", "Tìm và giải phẫu video viral, đối thủ, review; ghi từng nguồn vào sổ chứng cứ (`vf source add`).", False),
     ("analysis", "Giải phẫu video mẫu", "Tải video mẫu, tách nhịp cắt, bóc lời thoại, trích khung hình khóa. Chỉ dùng khi có video mẫu.", True),
+    ("insights", "Phân tích khán giả và thị trường", "Nỗi đau (có bằng chứng), mong muốn, phản đối, câu chữ khách dùng, đối thủ và khoảng trống (insights.json).", False),
+    ("concepts", "Ý tưởng đột biến", "Nghĩ nhiều ý tưởng, áp dụng kỹ thuật sáng tạo, chấm điểm, loại ý tầm thường, chọn ý đột biến nhất (concepts.json).", False),
     ("brief", "Viết brief nội dung", "Sản phẩm, điểm mạnh, nỗi đau, điểm nổ thị giác và neo hình ảnh (nhân vật, bối cảnh, sản phẩm).", False),
     ("plan", "Thiết kế kịch bản và prompt", "Danh sách cảnh: mô tả, lời thoại, prompt ảnh và prompt video cho từng cảnh.", False),
-    ("validate", "Kiểm tra và đồng bộ vào Studio", "Kiểm tra khóa đồng nhất, bộ lọc Veo, tốc độ thoại; ghi kịch bản vào Studio.", False),
+    ("validate", "Kiểm tra và đồng bộ vào Studio", "Kiểm tra độ sâu nghiên cứu, khóa đồng nhất, bộ lọc Veo, tốc độ thoại; ghi kịch bản vào Studio.", False),
 ]
 STEP_KEYS = [s[0] for s in STEPS]
 OPTIONAL_STEPS = {s[0] for s in STEPS if s[3]}
@@ -29,7 +32,7 @@ STATUSES = ("pending", "running", "done", "error", "skipped")
 STALE_RUNNING_SEC = 30 * 60  # a step "running" with no news for this long is shown as stalled
 
 # stages of the pipeline strip that come from research steps
-RESEARCH_STAGE_STEPS = ("init", "sources", "brief")
+RESEARCH_STAGE_STEPS = ("init", "strategy", "sources", "insights", "concepts", "brief")
 SCRIPT_STAGE_STEPS = ("plan", "validate")
 
 BRIEF_TEMPLATE_MARKERS = ("(USP 1)", "(USP 2)", "Nỗi đau khách hàng #1")
@@ -76,6 +79,16 @@ def report(conn, project_id: int, step: str, status: str = "running", note: str 
     return {"step": step, "status": status, "note": note}
 
 
+def log_event(conn, project_id: int, step: str, message: str, status: str = "") -> None:
+    """A line in the activity feed without changing any step status (e.g. each source added, each depth check). Caller commits."""
+    now = time.time()
+    conn.execute(
+        "INSERT INTO research_events (project_id, step_key, status, message, created_at) VALUES (?, ?, ?, ?, ?)",
+        (project_id, step if step in STEP_KEYS else "", status, (message or "")[:2000], now),
+    )
+    conn.execute("UPDATE projects SET updated_at = ? WHERE id = ?", (now, project_id))
+
+
 def feed(conn, project_id: int, limit: int = 60) -> List[dict]:
     rows = conn.execute(
         "SELECT id, step_key, status, message, created_at FROM research_events WHERE project_id = ? ORDER BY id DESC LIMIT ?",
@@ -115,14 +128,28 @@ def brief_state(path: Path) -> str:
     return "template" if any(m in text for m in BRIEF_TEMPLATE_MARKERS) else "written"
 
 
+def _json_has(path: Path, keys) -> bool:
+    """The file parses as a JSON object and has at least one non-empty value under `keys`."""
+    if not path.is_file():
+        return False
+    try:
+        data = json.loads(path.read_text(encoding="utf-8", errors="replace"))
+    except Exception:
+        return False
+    return isinstance(data, dict) and any(data.get(k) for k in keys)
+
+
 def artifacts(root: Path, slug: str, db_scene_count: int) -> Dict[str, bool]:
     """Cheap existence checks used to infer step status."""
     pdir = project_dir(root, slug)
-    out = {"sources": False, "analysis": False, "brief": False, "plan": False, "validate": db_scene_count > 0}
+    out = {"strategy": False, "sources": False, "analysis": False, "insights": False, "concepts": False, "brief": False, "plan": False, "validate": db_scene_count > 0}
     if pdir is None:
         out["plan"] = db_scene_count > 0
         return out
     res = pdir / "01_research"
+    out["strategy"] = (res / "research_plan.json").is_file()
+    out["insights"] = _json_has(res / "insights.json", ("audience", "market"))
+    out["concepts"] = _json_has(res / "concepts.json", ("candidates",))
     sources = res / "sources.jsonl"
     out["sources"] = (sources.is_file() and sources.stat().st_size > 0) or any(res.glob("*viral_content_brief.json"))
     out["analysis"] = (res / "refs" / "01_video_keyframe_analysis.json").is_file()

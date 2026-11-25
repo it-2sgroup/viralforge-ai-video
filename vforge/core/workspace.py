@@ -131,7 +131,9 @@ def init_workspace(target: str | Path, set_default: bool = False, with_example: 
             shutil.copytree(example / "project", project_dest)
             for sub in ("01_research/refs/keyframes", "03_assets/images", "03_assets/videos", "03_assets/voice", "04_edit/clips"):
                 (project_dest / sub).mkdir(parents=True, exist_ok=True)
-            (project_dest / "01_research" / "sources.jsonl").write_text("", encoding="utf-8")
+            sources_file = project_dest / "01_research" / "sources.jsonl"
+            if not sources_file.exists():  # the example ships its own evidence ledger
+                sources_file.write_text("", encoding="utf-8")
             created.append("projects/demo-product/")
         image_dest = target / "reference" / "demo_product_front.png"
         if image_dest.exists():

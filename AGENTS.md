@@ -70,38 +70,46 @@ vf campaign show <campaign> --json                                              
 
 ## 🔄 2. Luồng 5 Giai Đoạn Do AI Agent Điều Khiển
 
-### 🟢 GIAI ĐOẠN 1: Nghiên Cứu & Giải Phẫu Content Viral (2 Luồng)
+### 🟢 GIAI ĐOẠN 1: Nghiên Cứu SÂU & Ý Tưởng Đột Biến
+
+> **Không viết `plan.json` khi nghiên cứu chưa đủ sâu.** Kịch bản trung bình đến từ nghiên cứu nông. Ở giai đoạn này bạn phải nghiên cứu **rộng** (nhiều nguồn, nhiều nền tảng, nhiều ngôn ngữ), **sâu** (giải phẫu từng video, lấy nguyên văn lời khách hàng thật) và **đột biến** (nghĩ nhiều ý, chấm điểm, loại ý tầm thường). Cẩm nang đầy đủ, định dạng file và kỹ thuật sáng tạo: `docs/RESEARCH.md`. Độ sâu được **đo bằng số** (`vf research-check`), không dựa vào cảm giác.
 
 Khởi tạo khung dự án mới (video được **đăng ký vào Web Studio ngay** và hiện trong chiến dịch của nó):
 ```powershell
 vf new <slug> --title "<Tên Dự Án>" --product "<Tên Sản Phẩm>" --scenes 9 --duration 37.5
 ```
 
-**Báo tiến độ nghiên cứu lên Web Studio (BẮT BUỘC trong Giai đoạn 1 và 2).** Người dùng theo dõi trực tiếp trên giao diện (tab **Nghiên cứu và kịch bản** của video, hoặc nút **Nghiên cứu** ở mỗi video trong trang chiến dịch): từng bước đang chạy hay đã xong, nhật ký hoạt động, rồi nội dung `sources.jsonl`, `brief.json`, `plan.json` (mọi prompt, từng cảnh). Trước mỗi việc, chạy `vf step <slug> <bước> --status running --note "<đang làm gì>"`; xong thì `--status done --note "<kết quả>"`; lỗi thì `--status error --note "<lý do>"`. Ghi chú ngắn, tiếng Việt, nói rõ việc và kết quả (ví dụ số nguồn, điểm nổ thị giác tìm được).
+**Báo tiến độ nghiên cứu lên Web Studio (BẮT BUỘC trong Giai đoạn 1 và 2).** Người dùng theo dõi trực tiếp trên giao diện (tab **Nghiên cứu và kịch bản** của video, hoặc nút **Nghiên cứu** ở mỗi video trong trang chiến dịch): từng bước đang chạy hay đã xong, nhật ký hoạt động, độ sâu nghiên cứu, rồi nội dung nguồn, khán giả, ý tưởng, brief, kịch bản (mọi prompt, từng cảnh). Trước mỗi việc, chạy `vf step <slug> <bước> --status running --note "<đang làm gì>"`; xong thì `--status done --note "<kết quả>"`; lỗi thì `--status error --note "<lý do>"`. Ghi chú ngắn, tiếng Việt, nói rõ việc và kết quả.
 ```powershell
-vf step <slug> sources  --status running --note "Đang khảo sát TikTok VN và Douyin cho ngách cà phê ủ lạnh"
-vf step <slug> sources  --status done    --note "Đã ghi 5 nguồn viral vào sources.jsonl"
-vf step <slug> brief    --status running --note "Đang xem 9 keyframe và viết brief.json"
-vf step <slug> plan     --status running --note "Đang viết 9 cảnh kèm prompt ảnh/video và lời thoại"
+vf step <slug> sources  --status running --note "Đợt W2: đang giải phẫu video viral trên TikTok VN và Douyin"
+vf step <slug> insights --status running --note "Đang gom bình luận và review thật để viết nỗi đau có bằng chứng"
+vf step <slug> concepts --status running --note "Đang nghĩ 7 ý tưởng, áp dụng kỹ thuật Đảo ngược và Ghép hai thế giới"
 vf step <slug>                                   # liệt kê các bước và trạng thái hiện tại
 ```
-Các bước: `init` (khởi tạo), `sources` (khảo sát nguồn), `analysis` (giải phẫu video mẫu, tuỳ chọn), `brief`, `plan`, `validate` (kiểm tra và đồng bộ Studio). `vf new`, `research-add`, `brief-validate` và `plan-validate` **tự báo** bước của chúng; bạn báo phần còn lại (khảo sát, xem keyframe, viết brief, viết plan). Ghi file dần dần (mỗi nguồn một dòng `sources.jsonl`, `visual_observation` cho từng keyframe trong `01_video_keyframe_analysis.json`) vì giao diện đọc file mỗi 1-3 giây. Bước nào bạn quên báo mà file đã có thì giao diện tự nhận là xong ("tự nhận từ file").
+Các bước: `init`, `strategy` (kế hoạch nghiên cứu), `sources` (khảo sát và giải phẫu nguồn), `analysis` (giải phẫu video mẫu, tuỳ chọn), `insights` (khán giả và thị trường), `concepts` (ý tưởng đột biến), `brief`, `plan`, `validate`. `new`, `research-plan`, `source add`, `research-add`, `brief-validate`, `plan-validate` **tự báo** phần của chúng. Ghi file dần dần vì giao diện đọc file mỗi 1-3 giây. Bước nào bạn quên báo mà file đã có thì giao diện tự nhận là xong ("tự nhận từ file").
 
-#### 🔹 Luồng 1A — CHƯA có ý tưởng / chưa có video mẫu (Discover Flow):
-1. Mở rộng từ khóa & tạo link tìm kiếm trên 6 nền tảng (TikTok VN, Douyin 抖音, Facebook Reels, YouTube Shorts, Xiaohongshu, Google Web). Dữ liệu ngách đọc từ `<workspace>/niches/*.json` rồi `examples/niches/*.json`; ý tưởng không khớp ngách nào dùng bộ mẫu chung:
-   ```powershell
-   vf research-niche --idea "<ngành hàng / sản phẩm>" --out projects/<slug>/01_research
-   ```
-2. Agent dùng tìm kiếm web / trình duyệt để khảo sát thêm, ghi vào `projects/<slug>/01_research/sources.jsonl`.
-3. Agent viết **`projects/<slug>/01_research/brief.json`**, rồi `vf brief-validate <slug> --json`.
+#### Quy trình bắt buộc (5 đợt)
 
-#### 🔹 Luồng 1B — ĐÃ có link video viral mẫu kèm ảnh sản phẩm (Clone Flow):
-1. **Hỏi người dùng trước** (lệnh này tải video về máy), rồi tải video mẫu không logo, phân tích nhịp cắt, bóc băng lời thoại (`faster-whisper`) và trích **Khung Hình Khóa**:
+1. **Lập kế hoạch:** `vf research-plan <slug> --depth standard` (dùng `deep` cho sản phẩm chủ lực hoặc chiến dịch lớn, `quick` chỉ khi người dùng yêu cầu nhanh). Kết quả `01_research/research_plan.json` gồm 5 đợt, truy vấn tìm kiếm cho từng nền tảng và ngôn ngữ, kỹ thuật sáng tạo, và các **mức tối thiểu** phải đạt.
+2. **W1 Thị trường và đối thủ, W2 Video viral (giải phẫu từng video), W3 Giọng nói khách hàng, W4 Xu hướng và khoảng trống:** dùng tìm kiếm web và trình duyệt của bạn theo các truy vấn trong kế hoạch. **Mỗi nguồn ghi ngay khi xem xong** bằng sổ chứng cứ:
    ```powershell
-   vf research-add <slug> --urls "<link_1>" "<link_2>" --scenes 9 --target-duration 37.5 --speed 1.55
+   vf source add <slug> --url "<link>" --kind viral --platform tiktok --views 1200000 --likes 84000 \
+       --hook "Rót cà phê qua đá, âm thanh lách tách" --structure "kết quả → vấn đề → demo → bằng chứng → CTA" \
+       --emotion "thỏa mãn" --why-viral "ASMR + kết quả trong 1 giây" --takeaway "Dùng âm thanh, tránh cảnh rót quá dài" --relevance 4
+   vf source add <slug> --url "<link>" --kind comment --quote "uống xong tay run luôn" --quote "nhạt như nước lọc"
+   vf source add <slug> --url "<link>" --fetch --with-comments 10      # đọc số liệu và bình luận công khai (KHÔNG tải video)
    ```
-2. **BƯỚC QUAN TRỌNG NHẤT:** dùng công cụ đọc ảnh (`read_file`) **nhìn trực tiếp từng ảnh** `projects/<slug>/01_research/refs/keyframes/keyframe_01.jpg` .. `keyframe_09.jpg` cùng ảnh sản phẩm thật trong `reference/`.
-3. Điền thông tin quan sát được vào `brief.json` và `vf brief-validate <slug> --json`.
+   `--kind`: `viral`, `competitor`, `review`, `comment`, `forum`, `trend`, `article`, `ad`. Một video viral chỉ tính là **đã giải phẫu** khi có `--hook` và (`--structure` hoặc `--why-viral`). **Chỉ ghi số liệu, trích dẫn và link đã thấy thật; không bịa.** Không truy cập được thì ghi `--note "không xác minh được"`.
+   - **Có video viral mẫu (Clone Flow):** **hỏi người dùng trước** (lệnh tải video về máy), rồi `vf research-add <slug> --urls "<link>" --scenes 9 --target-duration 37.5 --speed 1.55` để tách nhịp cắt, bóc lời thoại và trích **Khung Hình Khóa**; dùng `read_file` **nhìn trực tiếp từng ảnh** `projects/<slug>/01_research/refs/keyframes/keyframe_NN.jpg` cùng ảnh sản phẩm trong `reference/`, ghi `visual_observation` cho từng khung trong `01_video_keyframe_analysis.json`.
+   - **Chưa có ý tưởng (Discover Flow):** `vf research-niche --idea "<ngành hàng>" --out projects/<slug>/01_research` cho thêm từ khóa và link tìm kiếm theo ngách của bạn (`<workspace>/niches/*.json`).
+3. **Viết `01_research/insights.json`:** nỗi đau (mỗi nỗi đau có `evidence` hoặc `quote`), mong muốn, lý do chưa mua, câu khách dùng nguyên văn, đối thủ, góc đã bão hòa, **khoảng trống chưa ai khai thác**. Schema: `schemas/insights.schema.json`.
+4. **W5 Viết `01_research/concepts.json`:** nghĩ nhiều ý tưởng ứng viên (ít nhất theo mức đã chọn), **áp dụng kỹ thuật sáng tạo** trong `research_plan.json` (Đảo ngược, Thử nghiệm cực đoan, Ghép hai thế giới, Mở bằng cái kết...), mỗi ý có `hook`, `hook_pattern`, `twist` (điểm đột biến), `evidence`, `scores` (novelty, emotional_pull, hook_3s, product_proof, feasibility_ai, compliance, thang 1-5). **Loại thẳng tay ý tầm thường và ghi lý do loại**; chọn ý đầu tiên nghĩ ra là dấu hiệu nghiên cứu nông. Schema: `schemas/concepts.schema.json`.
+5. **Vòng lặp đến khi đạt (không được dừng sớm):**
+   ```powershell
+   vf research-check <slug> --strict      # in điểm 0-100, thiếu gì, và next_actions; exit 1 cho tới khi đạt
+   ```
+   Mỗi lần chạy: đọc `next_actions`, làm đúng những việc đó (thêm nguồn, thêm nền tảng, thêm ý tưởng, cải tiến ý được chọn), ghi lại, rồi chạy lại. **Đừng hỏi người dùng có nên dừng; hãy tiếp tục cho tới khi đạt.** Thời gian khuyến nghị (25 phút cho `standard`, 45 phút cho `deep`) chỉ để tham khảo; điều kiện chặn là các con số.
+6. **Viết `brief.json`** phản ánh ý được chọn (nỗi đau và điểm nổ thị giác lấy từ `insights.json`) rồi `vf brief-validate <slug> --json`.
 
 ---
 
@@ -115,7 +123,9 @@ Dựa trên `brief.json` và các ảnh Keyframe đã nhìn, viết **`projects/
 2. **Ảnh Sản Phẩm Thật (`ref_image_relpath`):** mỗi cảnh trỏ tới ảnh sản phẩm phù hợp (cảnh cầm túi dùng ảnh mặt trước bao bì, cảnh sản phẩm dạng tờ dùng ảnh tờ...). Không dùng từ `"stroke"` trong `video_prompt` (dùng `"pass"` hoặc `"glides smoothly forward"`). Nếu cảnh nhắc tới túi/bao bì mà ảnh chỉ có sản phẩm bên trong, `plan-validate` cảnh báo; khai báo `sheet_only_refs` (chuỗi con của đường dẫn ảnh) và `packaging_ref_images` (ảnh mặt trước bao bì) trong `brief.json` để cảnh báo chính xác.
 3. **Lời Thoại Biểu Cảm ElevenLabs v3 (`voiceover_vi`):** mỗi câu có thẻ cảm xúc tiếng Anh trong ngoặc vuông: `[excited gasp]`, `[exclaims]`, `[chuckles]`, `[excitedly]`, `[cheerfully]`, `[sighs]`, `[giggles]`, `[laughs]`, `[shouting]`.
 
-Kiểm tra và đồng bộ vào Database Web Studio (`--no-sync-db` nếu chỉ muốn kiểm tra):
+4. **Bám ý được chọn:** cảnh 1 thực hiện đúng `hook` của ý trong `concepts.json`; lời thoại dùng `phrases` nguyên văn của khách khi hợp; mỗi cảnh phục vụ một nỗi đau hoặc phản đối trong `insights.json`. Điểm đột biến (`twist`) phải nhìn thấy được trên hình, không chỉ nằm trong lời.
+
+Kiểm tra và đồng bộ vào Database Web Studio (`--no-sync-db` nếu chỉ muốn kiểm tra). Khi dự án đã có `research_plan.json`, `plan-validate` **chặn** nếu độ sâu nghiên cứu chưa đạt (`--skip-depth-check` chỉ khi người dùng yêu cầu rõ):
 ```powershell
 vf plan-validate <slug> --json
 ```

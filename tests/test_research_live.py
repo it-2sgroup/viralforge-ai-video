@@ -340,7 +340,7 @@ class CampaignPipelineTests(unittest.TestCase):
             video = srv.api_get_campaign(cid, user=ADMIN)["campaign"]["videos"][0]
             stages = {s["key"]: s for s in video["stages"]}
             self.assertEqual(["research", "script", "images", "videos", "voice", "merge"], [s["key"] for s in video["stages"]])
-            self.assertEqual(("running", 2, 3), (stages["research"]["state"], stages["research"]["done"], stages["research"]["total"]))
+            self.assertEqual(("running", 2, 6), (stages["research"]["state"], stages["research"]["done"], stages["research"]["total"]))
             self.assertEqual("pending", stages["script"]["state"])
             self.assertEqual("running", video["status"])
             self.assertEqual("brief", video["research"]["current"]["key"])
@@ -377,9 +377,19 @@ class PanelEscapingTests(unittest.TestCase):
                 "brief": {"state": "written", "error": None, "product_name_vi": evil, "category": evil, "mode": "", "usps": [evil], "pain_points": [evil],
                           "visual_triggers": [evil], "visual_anchors": {"character_anchor": evil}, "reference_images": [{"path": evil, "url": None}], "extra": {evil: evil}},
                 "niche": {"idea": evil, "search_links": {"tiktok_vn": ['javascript:alert(1)"onmouseover="x', "https://safe.example/x"]}, "structures": [{"name_vi": evil}]},
-                "sources": [{"index": 1, "title": evil, "platform": evil, "urls": ['" onclick="alert(3)'], "author": evil, "note": evil, "transcript": evil, "fields": {evil: evil}, "added_at": evil}],
+                "sources": [{"index": 1, "title": evil, "platform": evil, "urls": ['" onclick="alert(3)'], "author": evil, "note": evil, "transcript": evil, "fields": {evil: evil}, "added_at": evil,
+                             "kind": evil, "hook": evil, "structure": evil, "emotion": evil, "why_viral": evil, "takeaway": evil, "relevance": 3, "metrics": {"views": 5}, "quotes": [evil], "teardown": True}],
                 "analysis": {"title": evil, "author": evil, "duration": 1, "transcript": evil, "error": None, "shots": [{"order": 1, "role": evil, "start": 0, "end": 1, "framing": evil, "camera": evil, "spoken": evil, "observation": evil, "keyframe_url": None}]},
                 "keyframes": {"frames": [], "contact_sheet": None},
+                "strategy": {"hook_patterns": {}, "plan": {"idea": evil, "waves": [{"id": evil, "title": evil, "goal": evil, "queries": [evil], "deliverable": evil}], "techniques": [{"name": evil, "how": evil}]},
+                             "report": {"depth": evil, "score": 10, "passed": False, "elapsed_minutes": 1, "min_minutes": 25, "next_actions": [evil],
+                                        "criteria": [{"key": "sources", "group": evil, "label": evil, "have": 1, "need": 12, "ok": False}]}},
+                "insights": {"error": None, "pains": [{"text": evil, "extra": {"evidence": evil, "quote": evil, "intensity": evil}}], "desires": [{"text": evil, "extra": {}}],
+                             "objections": [{"text": evil, "extra": {"answer_idea": evil}}], "phrases": [{"text": evil, "extra": {}}], "competitors": [{"text": evil, "extra": {"angle": evil, "weakness": evil}}],
+                             "saturated_angles": [{"text": evil, "extra": {}}], "whitespace": [{"text": evil, "extra": {}}], "segments": []},
+                "concepts": {"error": None, "selected": "c1", "rationale": evil, "score_labels": {"novelty": evil},
+                             "candidates": [{"id": "c1", "name": evil, "hook": evil, "hook_pattern": evil, "big_idea": evil, "twist": evil, "technique": evil, "evidence": [evil],
+                                             "scores": {"novelty": 5}, "total": 5, "verdict": "selected", "reason": evil, "risks": evil}]},
                 "plan": {"source": "file", "meta": {"aspect_ratio": evil}, "lock": evil, "total_duration": 1, "error": evil,
                          "scenes": [{"order": 1, "phase": evil, "duration": 1, "framing": evil, "camera": evil, "transition": evil, "description": evil, "voiceover": evil,
                                      "on_screen_text": evil, "image_prompt": evil, "image_prompt_full": evil, "video_prompt": evil, "video_prompt_full": evil, "lock": evil,

@@ -880,6 +880,8 @@ def api_project_research(project_id: int, user: dict = Depends(get_current_user)
         pdict = dict(proj)
         summary = campaign_store.research_summary(conn, pdict, len(scenes))
         feed = research_core.feed(conn, project_id)
+        first = conn.execute("SELECT MIN(created_at) FROM research_events WHERE project_id = ?", (project_id,)).fetchone()
+        started_at = float(first[0]) if first and first[0] else None
     finally:
         conn.close()
     return {
@@ -896,7 +898,7 @@ def api_project_research(project_id: int, user: dict = Depends(get_current_user)
             "running": summary["running"],
             "steps": summary["steps"],
             "feed": feed,
-            "content": research_content.build(PROJECT_ROOT, pdict, scenes),
+            "content": research_content.build(PROJECT_ROOT, pdict, scenes, started_at),
             "generated_at": time.time(),
         },
     }

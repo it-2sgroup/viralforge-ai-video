@@ -26,6 +26,9 @@ Folder structure per project (`projects/<slug>/`):
 Commands (All non-interactive, support `--json`, clear exit codes):
   python vf.py campaign new|list|show|add ...      # a campaign groups the final videos made for one product / ad push
   python vf.py new <slug> [--title "..."] [--product "..."] [--campaign <campaign>]
+  python vf.py research-plan <slug> [--depth quick|standard|deep]   # deep research: waves of searches + the minimums to reach
+  python vf.py source add <slug> --url ... --hook ... --structure ...   # evidence ledger, one entry per source examined
+  python vf.py research-check <slug> [--strict]   # depth gate: what is still missing
   python vf.py step <slug> [<step> --status running|done|error --note "..."]   # live progress of the research phase on the Web Studio
   python vf.py status <slug> [--json]
   python vf.py flow-doctor [--json]
@@ -44,6 +47,7 @@ import sys
 from vforge.cli import common as C
 from vforge.cli.commands.batch import cmd_batch
 from vforge.cli.commands.campaign import cmd_campaign
+from vforge.cli.commands.deep_research import cmd_research_check, cmd_research_plan, cmd_source
 from vforge.cli.commands.edit import cmd_edit
 from vforge.cli.commands.flow_accounts import cmd_flow_accounts
 from vforge.cli.commands.flow_auth import cmd_flow_doctor, cmd_flow_login, cmd_flow_rotate
@@ -124,6 +128,47 @@ def main() -> None:
     p_ra.add_argument("--speed", type=float, default=1.55)
     p_ra.add_argument("--json", action="store_true")
 
+    p_rp = sub.add_parser("research-plan", help="Plan DEEP research: pick a depth level (quick|standard|deep) and get waves of searches, creative techniques and the minimums research-check will enforce")
+    p_rp.add_argument("slug", type=str)
+    p_rp.add_argument("--depth", choices=["quick", "standard", "deep"], default="standard")
+    p_rp.add_argument("--idea", type=str, default="", help="Product / idea to build queries from (default: the brief / project product)")
+    p_rp.add_argument("--json", action="store_true")
+
+    p_so = sub.add_parser("source", help="Evidence ledger of the research: add a structured source (hook, structure, why viral, metrics, customer quotes), list, or --fetch public metadata")
+    so_sub = p_so.add_subparsers(dest="src_cmd", required=True)
+    s_add = so_sub.add_parser("add", help="Record ONE source you examined")
+    s_add.add_argument("slug", type=str)
+    s_add.add_argument("--url", type=str, default="")
+    s_add.add_argument("--kind", choices=["viral", "competitor", "review", "comment", "forum", "trend", "article", "ad"], default="viral")
+    s_add.add_argument("--platform", type=str, default="", help="tiktok | douyin | youtube | facebook | xiaohongshu | shopee | reddit ... (guessed from the link when empty)")
+    s_add.add_argument("--title", type=str, default="")
+    s_add.add_argument("--author", type=str, default="")
+    s_add.add_argument("--lang", type=str, default="")
+    s_add.add_argument("--views", type=int, default=None)
+    s_add.add_argument("--likes", type=int, default=None)
+    s_add.add_argument("--comments", type=int, default=None)
+    s_add.add_argument("--shares", type=int, default=None)
+    s_add.add_argument("--hook", type=str, default="", help="What happens / is said in the first 3 seconds")
+    s_add.add_argument("--structure", type=str, default="", help="Shot-by-shot structure, e.g. 'result -> problem -> demo -> proof -> CTA'")
+    s_add.add_argument("--emotion", type=str, default="")
+    s_add.add_argument("--why-viral", dest="why_viral", type=str, default="")
+    s_add.add_argument("--takeaway", type=str, default="", help="What to reuse or avoid for our video")
+    s_add.add_argument("--note", type=str, default="")
+    s_add.add_argument("--quote", action="append", default=[], help="A customer sentence, verbatim (repeat the flag for several)")
+    s_add.add_argument("--relevance", type=int, default=0, help="1-5: how relevant to our product")
+    s_add.add_argument("--fetch", action="store_true", help="Fill title / author / counts from the public page (reads metadata only, downloads NO video)")
+    s_add.add_argument("--with-comments", type=int, default=0, help="With --fetch: also keep the top N public comments as customer quotes")
+    s_add.add_argument("--json", action="store_true")
+    s_list = so_sub.add_parser("list", help="List the sources recorded so far")
+    s_list.add_argument("slug", type=str)
+    s_list.add_argument("--json", action="store_true")
+
+    p_rc = sub.add_parser("research-check", help="Measure research depth against the plan's level; lists exactly what is missing (--strict exits 1 until it passes)")
+    p_rc.add_argument("slug", type=str)
+    p_rc.add_argument("--depth", choices=["quick", "standard", "deep"], default=None, help="Override the level of research_plan.json")
+    p_rc.add_argument("--strict", action="store_true", help="Exit code 1 while the depth gate is not met")
+    p_rc.add_argument("--json", action="store_true")
+
     p_bv = sub.add_parser("brief-validate", help="Validate projects/<slug>/01_research/brief.json schema")
     p_bv.add_argument("slug", type=str)
     p_bv.add_argument("--json", action="store_true")
@@ -131,6 +176,7 @@ def main() -> None:
     p_pv = sub.add_parser("plan-validate", help="Validate projects/<slug>/02_plan/plan.json (Consistency lock, Veo filter, VO speed) and sync to DB")
     p_pv.add_argument("slug", type=str)
     p_pv.add_argument("--sync-db", action=argparse.BooleanOptionalAction, default=True, help="Sync plan.json into the Studio DB (default: on; use --no-sync-db to validate only)")
+    p_pv.add_argument("--skip-depth-check", action="store_true", help="Do not block on research depth (only when the person explicitly asks; normally run `research-check --strict` first)")
     p_pv.add_argument("--json", action="store_true")
 
     p_gen = sub.add_parser("gen", help="Run generation step: images | videos | voice | all")
@@ -208,7 +254,7 @@ def main() -> None:
     add_legacy_subparsers(sub)  # research-niche, analyze-url, plan, generate, postprod
     args = parser.parse_args()
     handlers = {
-        "new": cmd_new, "campaign": cmd_campaign, "step": cmd_step, "status": cmd_status, "flow-doctor": cmd_flow_doctor, "flow-login": cmd_flow_login,
+        "new": cmd_new, "campaign": cmd_campaign, "research-plan": cmd_research_plan, "source": cmd_source, "research-check": cmd_research_check, "step": cmd_step, "status": cmd_status, "flow-doctor": cmd_flow_doctor, "flow-login": cmd_flow_login,
         "flow-rotate": cmd_flow_rotate, "research-add": cmd_research_add, "brief-validate": cmd_brief_validate,
         "plan-validate": cmd_plan_validate, "gen": cmd_gen, "edit": cmd_edit, "retry": cmd_retry,
         "flow-accounts": cmd_flow_accounts, "batch": cmd_batch, "workspace": cmd_workspace, "flow-cleanup": cmd_flow_cleanup,

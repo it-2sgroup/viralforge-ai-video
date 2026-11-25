@@ -111,6 +111,17 @@ def cmd_plan_validate(args: argparse.Namespace) -> int:
                 f"Cảnh #{idx:02d}: Prompt nhắc tới túi/bao bì nhưng đang gắn `{ref_img}` (chỉ có xấp giấy, dễ làm AI tự bịa bao bì). Đề xuất đổi sang {hint}."
             )
 
+    if not getattr(args, "skip_depth_check", False):
+        from vforge.cli.commands.deep_research import started_at
+        from vforge.research import evidence
+
+        pid0 = C.register_video(slug)
+        rep = evidence.analyze(pdir, started_at=started_at(pid0, pdir))
+        if rep["has_plan"] and not rep["passed"]:
+            errors.append(f"Nghiên cứu chưa đủ sâu (mức {rep['depth']}, {rep['score']}/100). Chạy `vf research-check {slug}` để xem còn thiếu gì: " + " | ".join(rep["next_actions"][:3]))
+        elif not rep["has_plan"]:
+            warnings.append("Chưa có kế hoạch nghiên cứu sâu (`vf research-plan`). Kịch bản dựa trên nghiên cứu nông thường kém đột phá; chạy `vf research-plan` rồi `vf research-check --strict` trước khi viết plan.")
+
     ok = len(errors) == 0
     db_pid = 0
     if ok:

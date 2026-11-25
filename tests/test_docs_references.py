@@ -9,7 +9,7 @@ from tests.parity import harness as H
 
 REPO = H.REPO
 DOCS = ["AGENTS.md", "README.md", "README.vi.md", "CLAUDE.md", "docs/ARCHITECTURE.md", "docs/DEVELOPMENT.md",
-        "docs/SETUP.md", "docs/PROMPT_TEMPLATES.md", "docs/ROADMAP.md", "examples/demo-product/README.md",
+        "docs/SETUP.md", "docs/RESEARCH.md", "docs/PROMPT_TEMPLATES.md", "docs/ROADMAP.md", "examples/demo-product/README.md",
         ".claude/skills/viralforge-video/SKILL.md", ".agents/skills/viralforge-video/SKILL.md"]
 TEMPLATES = sorted(str(p.relative_to(REPO)).replace("\\", "/") for p in (REPO / "templates" / "workspace").glob("*.tmpl"))
 PREFIXES = ("vforge/", "examples/", "schemas/", "tests/", "docs/", "templates/")

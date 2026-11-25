@@ -1,0 +1,69 @@
+{
+  "candidates": [
+    {
+      "id": "c1",
+      "name": "Đồng hồ và giấy trắng",
+      "hook": "Đặt đồng hồ bấm giờ cạnh bình đá, hứa: 8 tiếng nữa tôi mở nắp",
+      "hook_pattern": "challenge",
+      "big_idea": "Một khung hình duy nhất có đồng hồ chạy và tờ giấy trắng dưới đáy bình để chứng minh cả giữ nhiệt lẫn không rò rỉ",
+      "twist": "Hai bằng chứng (thời gian và khô ráo) xuất hiện cùng lúc trong một khung, thay vì hai video riêng như mọi người làm",
+      "technique": "juxtaposition",
+      "evidence": [
+        "sources#1",
+        "sources#2"
+      ],
+      "scores": {
+        "novelty": 4,
+        "emotional_pull": 4,
+        "hook_3s": 4,
+        "product_proof": 5,
+        "feasibility_ai": 4,
+        "compliance": 5
+      },
+      "verdict": "selected",
+      "reason": "Giải quyết hai nỗi đau lớn nhất bằng một cảnh khác biệt và dễ làm bằng AI"
+    },
+    {
+      "id": "c2",
+      "name": "Rót nước nóng cận cảnh",
+      "hook": "Hơi nước bốc lên từ miệng bình",
+      "hook_pattern": "result-first",
+      "twist": "Không có",
+      "evidence": [
+        "sources#1"
+      ],
+      "scores": {
+        "novelty": 1,
+        "emotional_pull": 3,
+        "hook_3s": 3,
+        "product_proof": 3,
+        "feasibility_ai": 5,
+        "compliance": 5
+      },
+      "verdict": "rejected",
+      "reason": "Góc bão hòa, video nào cũng mở như vậy"
+    },
+    {
+      "id": "c3",
+      "name": "Bình nào giữ nóng thật?",
+      "hook": "Ba bình, một câu hỏi",
+      "hook_pattern": "curiosity-gap",
+      "twist": "Cho người xem đoán trước",
+      "evidence": [
+        "sources#3"
+      ],
+      "scores": {
+        "novelty": 3,
+        "emotional_pull": 4,
+        "hook_3s": 4,
+        "product_proof": 4,
+        "feasibility_ai": 2,
+        "compliance": 5
+      },
+      "verdict": "backup",
+      "reason": "Cần ba sản phẩm cùng lúc, khó giữ đồng nhất bằng AI"
+    }
+  ],
+  "selected": "c1",
+  "rationale": "c1 mới hơn c2 và dễ thực hiện hơn c3; dùng nguyên văn hai nỗi đau lặp lại nhiều nhất của khách làm lời thoại."
+}

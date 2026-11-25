@@ -93,7 +93,7 @@ class VideoLinkingTests(unittest.TestCase):
             code, res = vf("campaign", "show", "cafe")
             self.assertEqual(0, code)
             self.assertEqual(["video-a", "video-b"], [v["slug"] for v in res["videos"]])
-            self.assertEqual({"research": "3/3", "script": "2/2", "images": "0/3", "videos": "0/3", "voice": "chờ", "merge": "chờ"}, res["videos"][0]["stages"])
+            self.assertEqual({"research": "6/6", "script": "2/2", "images": "0/3", "videos": "0/3", "voice": "chờ", "merge": "chờ"}, res["videos"][0]["stages"])
             code, res = vf("status", "video-b")
             self.assertEqual("cafe", res["campaign"]["slug"])
 
