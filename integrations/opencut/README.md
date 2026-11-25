@@ -20,7 +20,7 @@ cd D:\tools\opencut-classic
 npm install --ignore-scripts --no-audit --no-fund --legacy-peer-deps
 npm install onnxruntime-web@1.22.0-dev.20250409-89f8206ba4 onnxruntime-common@1.22.0-dev.20250409-89f8206ba4 --workspace @opencut/web --legacy-peer-deps --ignore-scripts
 npm install drizzle-orm@0.44.2 postgres@3.4.5 pg@8.16.2 --legacy-peer-deps --ignore-scripts
-git apply <toolkit>\integrations\opencut\opencut-classic-build.patch
+git apply --ignore-whitespace <toolkit>\integrations\opencut\opencut-classic-build.patch
 ```
 
 (OpenCut dùng `bun`; các lệnh trên dùng `npm` nên cần cài thêm vài gói thủ công. Bản `opencut-classic` hiện tại có sẵn lỗi:
