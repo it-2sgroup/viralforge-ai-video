@@ -13,6 +13,7 @@ from typing import Callable, Dict, List, Optional
 
 from vforge.core import database as core_db
 from vforge.core import research as research_core
+from vforge.flow import campaign_project
 
 # --- Which pipeline stages are running right now, per video (in memory: the render workers run in this process) ---
 _ACTIVE: Dict[int, List[str]] = {}
@@ -338,6 +339,7 @@ def get_campaign(conn, campaign_id: int) -> Optional[dict]:
         videos.append(video_pipeline(dict(p), scenes, research_summary(conn, dict(p), len(scenes))))
     d = _campaign_row_to_dict(c)
     d["videos"] = videos
+    d["flow_projects"] = campaign_project.list_for_campaign(conn, int(c["id"]))  # the campaign's own Google Flow project(s)
     d["video_count"] = len(videos)
     d["videos_done"] = sum(1 for v in videos if v["status"] == "done")
     d["videos_running"] = sum(1 for v in videos if v["status"] == "running")

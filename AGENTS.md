@@ -151,6 +151,8 @@ vf plan-validate <slug> --json
 
    **Render song song `Fire-and-Collect` (`--parallel-window 5`) & độ bền:** `gen --step images|videos` và `retry` bắn liên tiếp 5 cảnh lên hàng đợi của Google Flow mỗi đợt rồi đối chiếu kết quả bằng 3 tầng định danh (`FlowNetworkSniffer` bắt `operation.name -> scene_id`, chữ ký prompt sau khi cắt `[CONSISTENCY LOCK]`, thứ tự `card_index`), nên không nhầm cảnh. Có nhiều tài khoản rảnh thì `gen` tự chia cảnh qua các tài khoản chạy song song; nếu một nhánh lỗi, cả lượt chạy báo lỗi (`ok:false`, mã thoát 2) thay vì "hoàn tất". Mọi tiến trình dùng hồ sơ Chrome cố định đều qua khoá liên tiến trình `<workspace>/studio_storage/.flow_browser.lock`. Nếu một cảnh hết thời gian chờ ngay cả khi chạy riêng, nhiều khả năng Flow lọc prompt: viết lại `video_prompt` đơn giản hơn rồi `vf retry <slug> --scenes N --video-prompt "..."`.
 
+   **Mỗi chiến dịch một dự án Google Flow riêng (từ v1.5.0):** `gen`, `retry`, `batch` tự tạo dự án Flow tên `VF · <tên chiến dịch>` ở lần chạy đầu của chiến dịch rồi dùng lại; không bao giờ trộn hai sản phẩm trong cùng một dự án Flow (ảnh tải lên lẫn nhau làm bao bì sản phẩm này lọt vào video sản phẩm kia). Sản phẩm khác nhau thì phải là chiến dịch khác nhau (`vf campaign new`). Xem hoặc gắn thủ công: `vf campaign flow-project <chiến-dịch> [--account N] [--set <url> | --forget]`. Chiến dịch đã có clip tạo trong dự án dùng chung cũ mà bị lẫn sản phẩm: `--forget` (nếu đã gắn) rồi `vf retry` các cảnh sai để chúng render trong dự án mới.
+
    **Nhiều tài khoản Flow (làm video hàng loạt):** mỗi tài khoản có hồ sơ Chrome và khoá riêng; `flow_cookies.txt` chỉ dành cho tài khoản mặc định (id nhỏ nhất).
    ```powershell
    vf flow-accounts add --label "Flow #2"      # tạo tài khoản mới

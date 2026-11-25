@@ -4,6 +4,16 @@
 **Hợp đồng công khai** của toolkit gồm: tên lệnh và cờ CLI, endpoint và model của Web Studio, `schemas/*.json`, `layout_version` của workspace.
 Đổi hợp đồng bắt buộc tăng `VERSION`, thêm mục ở đây, rồi chạy `python tests/contract/update_fingerprint.py`.
 
+## [1.5.0] - 2026-11-25
+
+Mỗi chiến dịch tạo ảnh và video trong dự án Google Flow RIÊNG của nó. Trước đây mọi chiến dịch dùng chung một dự án Flow nên ảnh tải lên của các sản phẩm nằm lẫn nhau và video của sản phẩm này có thể chứa bao bì của sản phẩm kia (ví dụ túi ZENSIP trong video SAIZA).
+
+### Thay đổi hợp đồng
+- **Đổi hành vi:** `gen`, `retry`, `batch` và các nút tạo ảnh/video của Web Studio mở dự án Flow của CHIẾN DỊCH (theo từng tài khoản Flow), tạo dự án mới tên `VF · <tên chiến dịch>` ở lần chạy đầu và ghi nhớ đường dẫn. Không bao giờ mở dự án dùng chung của tài khoản để render; không mở hoặc tạo được dự án thì lượt chạy dừng với lỗi rõ ràng (cookie hết hạn vẫn báo như cũ). Dự án Flow đã bị xoá được tạo lại tự động. "Tạo nhanh" (không thuộc chiến dịch nào) vẫn dùng dự án mặc định của tài khoản.
+- **Mới:** `vf campaign flow-project <chiến-dịch> [--account N] [--set <url> | --forget]` xem, gắn thủ công một dự án Flow có sẵn (`https://flow.google.com/u/<n>/project/<id>`) hoặc bỏ liên kết (lần chạy sau tạo dự án mới; dự án cũ vẫn nằm trong Flow).
+- **Mới:** bảng DB `campaign_flow_projects (campaign_id, account_id, project_url, project_title)`; `GET /api/campaigns/{id}` trả thêm `flow_projects`; trang chiến dịch hiện "Dự án Flow riêng" (liên kết mở dự án) hoặc "tự tạo khi chạy".
+- **Sửa lỗi:** bước đính kèm ảnh tham chiếu tìm tệp đã tải lên theo tên có CHỨA chuỗi, nên `pouch_front.png` khớp cả `zensip_pouch_front.png` và có thể đính nhầm ảnh sản phẩm khác. Nay ưu tiên tên khớp hoàn toàn; không có thì chọn tên gần nhất (ngắn nhất), không bao giờ chọn tên dài hơn chứa nó khi có tên khớp.
+
 ## [1.4.0] - 2026-11-25
 
 Nghiên cứu sâu và rộng để ra kịch bản đột biến: kế hoạch nghiên cứu theo đợt, sổ chứng cứ có cấu trúc, phân tích khán giả và thị trường, ý tưởng chấm điểm, và cổng đo độ sâu chặn việc viết kịch bản khi nghiên cứu còn nông.

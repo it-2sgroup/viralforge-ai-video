@@ -5,7 +5,7 @@
  * hover / scroll / focus.
  */
 
-import { escAttr, escHtml, fmtClock, fmtDuration, fmtFull, icon } from "./api.js?v=20261129";
+import { escAttr, escHtml, fmtClock, fmtDuration, fmtFull, icon } from "./api.js?v=20261130";
 
 const STATUS = {
   running: ["Đang chạy", "running"],
@@ -187,6 +187,18 @@ function videoRowHtml(v, open) {
     </div>`;
 }
 
+/** Each campaign renders in its own Google Flow project; show the link, or say it is created on the first render. */
+function flowProjectChip(campaign) {
+  const fps = campaign.flow_projects || [];
+  if (!fps.length) {
+    return `<span class="meta-chip" title="Mỗi chiến dịch có một dự án Google Flow riêng để ảnh của các sản phẩm không lẫn nhau. Dự án được tạo tự động khi chạy lần đầu.">Dự án Flow <strong>tự tạo khi chạy</strong></span>`;
+  }
+  const links = fps
+    .map((p) => `<a href="${escAttr(p.project_url)}" target="_blank" rel="noopener" title="${escAttr(p.project_title || p.project_url)}">${escHtml(fps.length > 1 ? p.account_label || `TK #${p.account_id}` : "Mở")}</a>`)
+    .join(" · ");
+  return `<span class="meta-chip is-ok" title="Dự án Google Flow riêng của chiến dịch này">Dự án Flow riêng <strong>${links}</strong></span>`;
+}
+
 export function renderCampaignDetail(campaign, els, openIds = new Set()) {
   els.crumb.textContent = campaign.title;
   els.title.textContent = campaign.title;
@@ -199,6 +211,7 @@ export function renderCampaignDetail(campaign, els, openIds = new Set()) {
     campaign.videos_running ? `<span class="meta-chip is-progress">Đang chạy <strong>${campaign.videos_running}</strong></span>` : "",
     campaign.videos.some((v) => v.status === "research") ? `<span class="meta-chip">Đang nghiên cứu <strong>${campaign.videos.filter((v) => v.status === "research").length}</strong></span>` : "",
     `<span class="meta-chip">Tiến độ chung <strong>${campaign.progress_pct}%</strong></span>`,
+    flowProjectChip(campaign),
     `<span class="meta-chip">Người tạo <strong>${escHtml(campaign.author_name || "—")}</strong></span>`,
   ].join("");
   setHtml(els.stats, chips);

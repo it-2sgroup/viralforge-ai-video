@@ -220,6 +220,16 @@ def init_db() -> None:
         FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE
     );
 
+    CREATE TABLE IF NOT EXISTS campaign_flow_projects (
+        campaign_id INTEGER NOT NULL,
+        account_id INTEGER NOT NULL,
+        project_url TEXT NOT NULL,
+        project_title TEXT NOT NULL DEFAULT '',
+        created_at REAL NOT NULL,
+        PRIMARY KEY (campaign_id, account_id),
+        FOREIGN KEY (campaign_id) REFERENCES campaigns(id) ON DELETE CASCADE
+    );
+
     CREATE TABLE IF NOT EXISTS research_events (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         project_id INTEGER NOT NULL,

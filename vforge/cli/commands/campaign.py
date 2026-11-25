@@ -12,6 +12,8 @@ import time
 
 from vforge.cli import common as C
 from vforge.core import campaigns as campaign_helpers
+from vforge.flow import accounts as flow_accounts
+from vforge.flow import campaign_project
 from vforge.studio import campaigns as campaign_store
 
 
@@ -171,7 +173,46 @@ def _cmd_add(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_flow_project(args: argparse.Namespace) -> int:
+    conn = C.get_db()
+    try:
+        row = _require_campaign(conn, args.ref)
+        account_id = int(args.account or 0) or flow_accounts.default_account_id() or 0
+        if args.set_url and args.forget:
+            raise C.InputError("Chọn một trong hai: --set <url> hoặc --forget.")
+        if args.set_url:
+            try:
+                saved = campaign_project.save(conn, row["id"], account_id, args.set_url, campaign_project.project_title(row))
+            except ValueError as exc:
+                raise C.InputError(str(exc))
+            summary = f"Đã gắn chiến dịch `{row['slug']}` với dự án Flow {saved['project_url']} (tài khoản #{account_id})."
+        elif args.forget:
+            n = campaign_project.forget(conn, row["id"], account_id)
+            summary = f"Đã bỏ liên kết dự án Flow của chiến dịch `{row['slug']}` (tài khoản #{account_id})." if n else f"Chiến dịch `{row['slug']}` chưa có dự án Flow nào trên tài khoản #{account_id}."
+        else:
+            summary = ""
+        items = campaign_project.list_for_campaign(conn, row["id"])
+    finally:
+        conn.close()
+    if not summary:
+        summary = (
+            f"Chiến dịch `{row['slug']}` có {len(items)} dự án Flow riêng." if items
+            else f"Chiến dịch `{row['slug']}` chưa có dự án Flow riêng: sẽ tự tạo khi chạy `vf gen` lần đầu (mỗi chiến dịch một dự án Flow, không dùng chung)."
+        )
+    C.emit_output(
+        {
+            "ok": True,
+            "command": "campaign",
+            "summary": summary,
+            "campaign": row["slug"],
+            "flow_projects": [{"account_id": i["account_id"], "account": i.get("account_label") or "", "url": i["project_url"], "title": i["project_title"]} for i in items],
+        },
+        as_json=args.json,
+    )
+    return 0
+
+
 def cmd_campaign(args: argparse.Namespace) -> int:
     C.load_dotenv_file()
     C.init_db()
-    return {"new": _cmd_new, "list": _cmd_list, "show": _cmd_show, "add": _cmd_add}[args.cp_cmd](args)
+    return {"new": _cmd_new, "list": _cmd_list, "show": _cmd_show, "add": _cmd_add, "flow-project": _cmd_flow_project}[args.cp_cmd](args)

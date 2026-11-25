@@ -223,6 +223,31 @@ def _extract_all_video_urls_on_page(page, max_cards: int = 15) -> List[dict]:
     return found
 
 
+def _find_uploaded_item(overlay, name: str):
+    """The visible tile of an uploaded file called `name`, or None.
+
+    Exact name first. Only when no tile has exactly that text do we take a tile that merely CONTAINS it, and then the
+    one with the shortest text: `pouch_front.png` must never resolve to `zensip_pouch_front.png` (that is how another
+    product's picture got attached)."""
+    exact = overlay.get_by_text(name, exact=True)
+    for i in range(min(exact.count(), 20)):
+        if exact.nth(i).is_visible():
+            return exact.nth(i)
+    loose = overlay.get_by_text(name, exact=False)
+    best, best_len = None, 10**9
+    for i in range(min(loose.count(), 20)):
+        el = loose.nth(i)
+        if not el.is_visible():
+            continue
+        try:
+            n = len((el.inner_text() or "").strip())
+        except Exception:
+            continue
+        if n < best_len:
+            best, best_len = el, n
+    return best
+
+
 def _attach_reference_image_if_present(page, image_path: Optional[Path]) -> bool:
     """Upload local Reference/First-Frame image to Google Flow (or reuse if already in 'Tệp tải lên') and attach it into the prompt composer."""
     if not image_path or not image_path.exists():
@@ -243,9 +268,9 @@ def _attach_reference_image_if_present(page, image_path: Optional[Path]) -> bool
             # Wait up to 1.4s for the uploaded asset list to populate
             for _ in range(4):
                 page.wait_for_timeout(350)
-                existing_item = overlay.get_by_text(image_path.name, exact=False)
-                if existing_item.count() > 0 and existing_item.first.is_visible():
-                    existing_item.first.click()
+                existing_item = _find_uploaded_item(overlay, image_path.name)
+                if existing_item is not None:
+                    existing_item.click()
                     page.wait_for_timeout(450)
                     insert_btn = overlay.get_by_text("Thêm vào câu lệnh", exact=False)
                     if insert_btn.count() > 0 and insert_btn.first.is_visible():
@@ -286,9 +311,9 @@ def _attach_reference_image_if_present(page, image_path: Optional[Path]) -> bool
                 page.wait_for_timeout(1000)
                 break
 
-        item_loc = overlay.get_by_text(image_path.name, exact=False)
-        if item_loc.count() > 0 and item_loc.first.is_visible():
-            item_loc.first.click()
+        item_loc = _find_uploaded_item(overlay, image_path.name)
+        if item_loc is not None:
+            item_loc.click()
             page.wait_for_timeout(600)
 
         insert_btn = overlay.get_by_text("Thêm vào câu lệnh", exact=False)

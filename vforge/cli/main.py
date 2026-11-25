@@ -24,7 +24,7 @@ Folder structure per project (`projects/<slug>/`):
       project.json          # Compiled short-video-kit Remotion project
 
 Commands (All non-interactive, support `--json`, clear exit codes):
-  python vf.py campaign new|list|show|add ...      # a campaign groups the final videos made for one product / ad push
+  python vf.py campaign new|list|show|add|flow-project ...      # a campaign groups the final videos made for one product / ad push
   python vf.py new <slug> [--title "..."] [--product "..."] [--campaign <campaign>]
   python vf.py research-plan <slug> [--depth quick|standard|deep]   # deep research: waves of searches + the minimums to reach
   python vf.py source add <slug> --url ... --hook ... --structure ...   # evidence ledger, one entry per source examined
@@ -92,6 +92,12 @@ def main() -> None:
     c_add.add_argument("ref", type=str, help="Campaign slug or id")
     c_add.add_argument("slugs", nargs="+", help="Video project slugs (projects/<slug>/)")
     c_add.add_argument("--json", action="store_true")
+    c_fp = cp_sub.add_parser("flow-project", help="Show / bind / forget the campaign's own Google Flow project (created automatically on the first render)")
+    c_fp.add_argument("ref", type=str, help="Campaign slug or id")
+    c_fp.add_argument("--account", type=int, default=0, help="Flow account id (default: the default account)")
+    c_fp.add_argument("--set", dest="set_url", type=str, default="", help="Bind an existing Flow project URL (https://flow.google.com/u/<n>/project/<id>) instead of creating a new one")
+    c_fp.add_argument("--forget", action="store_true", help="Forget the binding: the next render creates a fresh Flow project (the old one stays in Flow)")
+    c_fp.add_argument("--json", action="store_true")
 
     p_sp = sub.add_parser("step", help="Report a research step of projects/<slug>/ (sources, analysis, brief, plan, validate) so the Web Studio shows it live; no step = list them")
     p_sp.add_argument("slug", type=str)

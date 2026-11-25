@@ -22,6 +22,7 @@ from vforge.flow import chrome as flow_chrome
 from vforge.flow import lock as flow_lock
 from vforge.flow import matching as flow_matching
 from vforge.flow import tracker as flow_tracker
+from vforge.flow import campaign_project as flow_campaign_project
 from vforge.flow import ui as flow_ui
 from vforge.media import assemble as media_assemble
 
@@ -262,34 +263,22 @@ def run_project_scenes_worker(
                 sniffer = flow_matching.FlowNetworkSniffer()
                 page.on("response", sniffer.on_response)
 
-                flow_url = flow_accounts.flow_url_for(acc)
                 tracker.log(f"🌐 Đang kết nối tài khoản [{acc['label']}] (Persistent Chrome Profile)...")
-                page.goto(flow_url, wait_until="domcontentloaded", timeout=60000)
-                page.wait_for_timeout(6500)
-
-                if "/about" in page.url or "accounts.google.com" in page.url:
-                    tracker.log("⚠️ Phiên Cookie Google Flow chưa đăng nhập hoặc đã hết hạn. Vui lòng chạy `python vf.py flow-login` hoặc mở Tab [🔑 3. Tài Khoản Google Flow] để đăng nhập/dán Cookie mới!")
+                try:
+                    # every campaign renders in its OWN Flow project: products never share uploads (see campaign_project.py)
+                    flow_campaign_project.open_campaign_project(page, acc, int(proj["campaign_id"]), tracker.log)
+                except flow_campaign_project.FlowProjectError as exc:
                     context.close()
-                    if _shared_tracker is None:
-                        tracker.finish(False, "❌ Cookie hết hạn — Hãy chạy `python vf.py flow-login` hoặc dán Cookie mới.")
-                    return
-
-                # If on Google Flow dashboard without a specific /project/ URL, automatically open the first project or create a new one
-                if "/project/" not in page.url:
-                    proj_link = page.locator("a[href*='/project/']").first
-                    if proj_link.count() > 0:
-                        proj_link.click(force=True)
-                        page.wait_for_timeout(5000)
+                    if exc.code == "login":
+                        tracker.log("⚠️ Phiên Cookie Google Flow chưa đăng nhập hoặc đã hết hạn. Vui lòng chạy `python vf.py flow-login` hoặc mở Tab [🔑 3. Tài Khoản Google Flow] để đăng nhập/dán Cookie mới!")
+                        msg = "❌ Cookie hết hạn — Hãy chạy `python vf.py flow-login` hoặc dán Cookie mới."
                     else:
-                        new_proj_btn = page.locator("button:has-text('Dự án mới'), button:has-text('New project'), button:has-text('Tạo dự án')").first
-                        if new_proj_btn.count() > 0:
-                            new_proj_btn.click(force=True)
-                            page.wait_for_timeout(5000)
-                    if "/project/" in page.url:
-                        c_url = core_db.get_db()
-                        c_url.execute("UPDATE flow_accounts SET project_url = ? WHERE id = ?", (page.url, acc["id"]))
-                        c_url.commit()
-                        c_url.close()
+                        msg = f"❌ Không mở được dự án Google Flow riêng của chiến dịch: {exc}"
+                    if _shared_tracker is None:
+                        tracker.finish(False, msg)
+                    else:
+                        tracker.log(msg)
+                    return
 
                 # Auto-persist rotated cookies back to DB and flow_cookies.txt so session stays alive
                 flow_chrome.persist_rotated_cookies(context, acc["id"])
