@@ -122,7 +122,12 @@ class InitTests(unittest.TestCase):
         self.assertIn(f'VF_WORKSPACE={target.resolve()}', vf_cmd)
         self.assertIn(str(paths.TOOLKIT_ROOT / "vf.py") if False else "vf.py", vf_cmd)
         settings = json.loads((target / ".claude" / "settings.json").read_text(encoding="utf-8"))
-        self.assertEqual([f"Edit({ws.claude_deny_pattern(paths.TOOLKIT_ROOT)})"], settings["permissions"]["deny"])
+        deny = settings["permissions"]["deny"]
+        self.assertIn(f"Edit({ws.claude_deny_pattern(paths.TOOLKIT_ROOT)})", deny)
+        self.assertIn(f"Write({ws.claude_deny_pattern(paths.TOOLKIT_ROOT)})", deny)
+        self.assertIn("Read(./.env)", deny)
+        hook = settings["hooks"]["PreToolUse"][0]["hooks"][0]["command"]
+        self.assertIn("guard-hook", hook)
         self.assertIn("@", (target / "CLAUDE.md").read_text(encoding="utf-8"))
         self.assertEqual("", (target / "flow_cookies.txt").read_text(encoding="utf-8"))
         self.assertIn("created", info)
@@ -202,33 +207,48 @@ class DoctorTests(unittest.TestCase):
 
 
 class ToolkitGuardTests(unittest.TestCase):
-    def setUp(self) -> None:
-        from vforge.cli import common as cli_common
+    """One gate in `vf` main(): every operating command refuses to run while the Core is not exactly as installed."""
 
-        self.vf = cli_common
-        self.args = argparse.Namespace(allow_dirty=False, json=True)
+    def setUp(self) -> None:
+        from vforge.core import integrity
+
+        self.integrity = integrity
         self._env = mock.patch.dict(os.environ, {k: v for k, v in os.environ.items() if k != "VF_DEV"}, clear=True)
         self._env.start()
         self.addCleanup(self._env.stop)
 
-    def _state(self, clean, files=()):
-        return mock.patch.object(paths, "toolkit_state", lambda: {"git": clean is not None, "clean": clean, "dirty_files": list(files)})
+    def _state(self, clean, mode="dev", files=()):
+        state = {"mode": mode, "clean": clean, "modified": list(files), "missing": [], "extra": [], "core": "x"}
+        return mock.patch.object(self.integrity, "check", lambda root=None: state)
 
     def test_dirty_toolkit_blocks_operating_commands(self) -> None:
-        with self._state(False, ["vforge/flow/worker.py"]), mock.patch.object(self.vf, "emit_output") as emit:
-            self.assertEqual(1, self.vf.toolkit_guard(self.args, "gen"))
-            self.assertFalse(emit.call_args[0][0]["ok"])
-            self.assertIn("worker.py", emit.call_args[0][0]["dirty_files"][0])
+        with self._state(False, files=["vforge/flow/worker.py"]):
+            blocked = self.integrity.operating_block("gen")
+        self.assertFalse(blocked["ok"])
+        self.assertIn("worker.py", blocked["modified"][0])
+        with self._state(False, mode="installed", files=["vf.py"]):
+            self.assertIn("Core đã cài", self.integrity.operating_block("new")["summary"])
 
-    def test_clean_unknown_or_overridden_toolkit_is_allowed(self) -> None:
-        with self._state(True):
-            self.assertIsNone(self.vf.toolkit_guard(self.args, "gen"))
+    def test_unknown_state_fails_closed(self) -> None:
         with self._state(None):
-            self.assertIsNone(self.vf.toolkit_guard(self.args, "gen"))
-        with self._state(False, ["x.py"]):
-            self.assertIsNone(self.vf.toolkit_guard(argparse.Namespace(allow_dirty=True, json=True), "gen"))
+            self.assertIsNotNone(self.integrity.operating_block("gen"))
+
+    def test_clean_exempt_or_developer_is_allowed(self) -> None:
+        with self._state(True):
+            self.assertIsNone(self.integrity.operating_block("gen"))
+        with self._state(False, files=["x.py"]):
+            for command in ("check-clean", "verify", "workspace", "new-workspace", "guard-hook"):
+                self.assertIsNone(self.integrity.operating_block(command), command)
             with mock.patch.dict(os.environ, {"VF_DEV": "1"}):
-                self.assertIsNone(self.vf.toolkit_guard(self.args, "gen"))
+                self.assertIsNone(self.integrity.operating_block("gen"))
+
+    def test_an_installed_core_ignores_the_developer_switches(self) -> None:
+        with mock.patch.object(paths, "is_installed_core", lambda: True), \
+                mock.patch.dict(os.environ, {"VF_DEV": "1", "VF_ALLOW_LEGACY": "1"}):
+            self.assertFalse(paths.dev_mode())
+            self.assertFalse(paths.legacy_allowed())
+            with self._state(False, mode="installed", files=["vf.py"]):
+                self.assertIsNotNone(self.integrity.operating_block("gen"))
 
 
 def _fake_old_repo(base: Path) -> Path:

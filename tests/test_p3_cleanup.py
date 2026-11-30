@@ -67,7 +67,7 @@ class PackagingRuleTests(unittest.TestCase):
 class NoBrandDataInCodeTests(unittest.TestCase):
     def test_source_files_do_not_hard_code_brand_data(self) -> None:
         offenders = []
-        for rel in ("vf.py", "viralforge.py", "vforge/core/database.py", "vforge/studio/server.py",
+        for rel in ("vf.py", "vforge/core/database.py", "vforge/studio/server.py",
                     "vforge/flow/worker.py", "vforge/flow/common.py"):
             text = (REPO / rel).read_text(encoding="utf-8").lower()
             offenders += [f"{rel}: {brand}" for brand in ("saiza", "papacart", "max-kleen", "work_saiza") if brand in text]

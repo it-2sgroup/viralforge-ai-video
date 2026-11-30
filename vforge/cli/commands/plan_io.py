@@ -3,12 +3,11 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
 import re
-import sys
 import time
 from pathlib import Path
 
+from vforge.config import defaults
 from vforge.cli import common as C
 from vforge.core import campaigns as campaign_helpers
 
@@ -42,15 +41,10 @@ def export_project_to_plan_json(project_id: int, out_json_path: Path) -> dict:
         "video_genre": p_dict["video_genre"],
         "aspect_ratio": p_dict["aspect_ratio"],
         "target_duration": p_dict["target_duration"],
-        "speed_multiplier": float(p_dict.get("speed_multiplier") or 1.55),
+        "speed_multiplier": defaults.speed(p_dict.get("speed_multiplier")),
         "topic_or_product": p_dict["topic_or_product"],
         "ref_video_url": p_dict.get("ref_video_url", ""),
-        "locked_models": {
-            "image_model": os.environ.get("FLOW_IMAGE_MODEL", "Nano Banana"),
-            "video_model": os.environ.get("FLOW_VIDEO_MODEL", "Omni 1.2 Flash"),
-            "voice_model": os.environ.get("ELEVENLABS_MODEL_ID", "eleven_v3"),
-            "voice_id": os.environ.get("ELEVENLABS_VOICE_ID", "pNInz6obpgDQGcFmaJgB"),
-        },
+        "locked_models": defaults.locked_models(),
         "style_bible": json.loads(p_dict.get("style_bible_json") or "{}"),
         "reference_assets": json.loads(p_dict.get("reference_assets_json") or "[]"),
         "scenes": [],
@@ -116,7 +110,7 @@ def import_plan_json_to_db(plan_json_path: Path, campaign_id: int = 0) -> int:
     title = data.get("title") or "Dự Án Video ViralForge"
     genre = data.get("video_genre") or "viral-url-clone"
     ar = data.get("aspect_ratio") or "9:16"
-    spd = float(data.get("speed_multiplier") or 1.55)
+    spd = defaults.speed(data.get("speed_multiplier"))
     topic = data.get("topic_or_product") or title
     ref_url = data.get("ref_video_url") or ""
     bible_json = json.dumps(data.get("style_bible") or {}, ensure_ascii=False)
@@ -228,27 +222,16 @@ def import_plan_json_to_db(plan_json_path: Path, campaign_id: int = 0) -> int:
     return pid
 
 
-def cmd_plan(args: argparse.Namespace) -> None:
+def cmd_plan_export(args: argparse.Namespace) -> int:
+    """Write the scenes as they are now in the Studio DB (edited on the Web Studio) to projects/<slug>/02_plan/plan.from-db.json."""
     C.load_dotenv_file()
     C.init_db()
-
-    if args.import_json:
-        in_path = Path(args.import_json).resolve()
-        pid = import_plan_json_to_db(in_path)
-        print(f"✅ [STAGE 2] Đã nạp `project_plan.json` vào Database -> Project #{pid} sẵn sàng tạo Ảnh/Video/Voice!")
-        return
-
-    conn = C.get_db()
-    if args.project_id > 0:
-        row = conn.execute("SELECT id FROM projects WHERE id = ?", (args.project_id,)).fetchone()
-    else:
-        row = conn.execute("SELECT id FROM projects ORDER BY id DESC LIMIT 1").fetchone()
-    conn.close()
-    if not row:
-        print("❌ Không tìm thấy dự án nào trong DB.")
-        sys.exit(1)
-
-    pid = row["id"]
-    out_path = Path(args.export_json or f"studio_storage/proj_{pid}/project_plan.json").resolve()
+    slug = C.normalize_slug(args.slug)
+    pdir = C.get_project_dir(slug)
+    pid = C._ensure_synced_db_project(slug)
+    if pid <= 0:
+        raise C.InputError(f"Video `{slug}` chưa có cảnh trong DB (chạy `vf plan-validate {slug}` trước).")
+    out_path = C.vf_paths.ensure_in_workspace(pdir / "02_plan" / "plan.from-db.json", root=C.PROJECT_ROOT)
     plan = export_project_to_plan_json(pid, out_path)
-    print(f"✅ [STAGE 2] Đã xuất Kế hoạch Dự án #{pid} ({len(plan['scenes'])} cảnh, tốc độ {plan['speed_multiplier']}x) ra file:\n   - {out_path}")
+    C.emit_output({"ok": True, "command": "plan-export", "summary": f"Đã xuất {len(plan['scenes'])} cảnh từ DB.", "plan": str(out_path)}, as_json=args.json)
+    return 0

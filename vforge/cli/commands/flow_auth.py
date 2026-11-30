@@ -6,6 +6,7 @@ import os
 import time
 from typing import Optional
 
+from vforge.config import defaults
 from vforge.cli import common as C
 
 
@@ -48,8 +49,8 @@ def cmd_flow_doctor(args: argparse.Namespace) -> int:
     el_key = os.environ.get("ELEVENLABS_API_KEY", "").strip()
     elevenlabs = {
         "elevenlabs_api_key_configured": bool(el_key),
-        "elevenlabs_model": os.environ.get("ELEVENLABS_MODEL_ID", "eleven_v3"),
-        "elevenlabs_voice_id": os.environ.get("ELEVENLABS_VOICE_ID", "pNInz6obpgDQGcFmaJgB"),
+        "elevenlabs_model": defaults.get("voice_model"),
+        "elevenlabs_voice_id": defaults.get("voice_id"),
     }
     login_hint = (
         "Nếu `google_flow_cookie_alive=false`, hãy chạy `python vf.py flow-login [--account N]` để đăng nhập 1 lần trong cửa sổ "

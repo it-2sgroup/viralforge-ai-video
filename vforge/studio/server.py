@@ -16,6 +16,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
+from vforge.config import defaults
 from vforge.core.database import (
     MEDIA_STORAGE_DIR,
     PROJECT_ROOT,
@@ -210,8 +211,8 @@ class CreateProjectReq(BaseModel):
     video_genre: str = "viral-url-clone"
     aspect_ratio: str = "9:16"
     scene_count: int = 9
-    target_duration: float = 37.5
-    speed_multiplier: float = 1.55
+    target_duration: float = 0.0  # 0 = the configured default
+    speed_multiplier: float = 0.0  # 0 = the configured default
     topic_or_product: str = ""
     custom_script: str = ""
     viral_url: str = ""
@@ -687,10 +688,10 @@ def api_create_project(req: CreateProjectReq, user: dict = Depends(get_current_u
                     genre="product-demo",
                     aspect_ratio=ar,
                     scene_count=len(merged),
-                    target_duration=req.target_duration or 37.5,
+                    target_duration=req.target_duration or defaults.get("target_duration_sec"),
                     style_bible=bible,
                 )
-                scale_factor = (req.target_duration or 37.5) / max(dec.duration, 1.0)
+                scale_factor = (req.target_duration or defaults.get("target_duration_sec")) / max(dec.duration, 1.0)
                 for idx, (m_shot, b_sc) in enumerate(zip(merged, built), 1):
                     mid_t = round((float(m_shot["start"]) + float(m_shot["end"])) / 2.0, 2)
                     kf_path = kf_dir / f"kf_scene_{idx:02d}.jpg"
@@ -729,7 +730,7 @@ def api_create_project(req: CreateProjectReq, user: dict = Depends(get_current_u
         )
 
     total_dur = round(sum(float(s["duration_sec"]) for s in dynamic_scenes), 2)
-    spd = max(0.5, min(2.5, float(req.speed_multiplier or 1.55)))
+    spd = defaults.speed(req.speed_multiplier)
 
     default_refs: list = []  # product images come from the user (upload-asset), never from built-in brand files
 
@@ -1010,7 +1011,7 @@ def api_update_project(project_id: int, req: UpdateProjectReq, user: dict = Depe
     p_dict = dict(proj)
     title = req.title.strip() if req.title else proj["title"]
     ar = req.aspect_ratio if req.aspect_ratio else proj["aspect_ratio"]
-    spd = float(req.speed_multiplier) if req.speed_multiplier is not None else float(p_dict.get("speed_multiplier") or 1.55)
+    spd = defaults.speed(req.speed_multiplier if req.speed_multiplier is not None else p_dict.get("speed_multiplier"))
     topic = req.topic_or_product.strip() if req.topic_or_product is not None else proj["topic_or_product"]
     bible_str = json.dumps(req.style_bible, ensure_ascii=False) if req.style_bible is not None else proj["style_bible_json"]
     move_to = None

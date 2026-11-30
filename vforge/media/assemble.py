@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import List
 from typing import Optional
 
+from vforge.config import defaults
 from vforge.core import database as core_db
 from vforge.flow import tracker as flow_tracker
 
@@ -59,7 +60,7 @@ def assemble_project_video(
         return None
 
     proj_dict = dict(proj)
-    speed = float(speed_override or proj_dict.get("speed_multiplier") or 1.55)
+    speed = defaults.speed(speed_override or proj_dict.get("speed_multiplier"))
     speed = max(0.5, min(2.5, round(speed, 2)))
 
     w, h = aspect_to_size(proj["aspect_ratio"])

@@ -6,6 +6,7 @@ import json
 import shutil
 import subprocess
 
+from vforge.config import defaults
 from vforge.cli import common as C
 
 
@@ -15,9 +16,6 @@ def cmd_retry(args: argparse.Namespace) -> int:
     wiping the old cached clip/first-frame/silent-backup, regenerating on Google Flow
     with force_regenerate=True, re-muxing the existing fitted ElevenLabs v3 voiceover,
     and re-assembling the 1.55x master video."""
-    blocked = C.toolkit_guard(args, "retry")
-    if blocked is not None:
-        return blocked
     C.load_dotenv_file()
     C.init_db()
     slug = args.slug.strip().lower()
@@ -103,7 +101,7 @@ def cmd_retry(args: argparse.Namespace) -> int:
     conn.commit()
     conn.close()
 
-    parallel_window = max(1, int(getattr(args, "parallel_window", 5) or 5))
+    parallel_window = max(1, int(getattr(args, "parallel_window", 0) or defaults.get("parallel_window")))
     print(
         f"🔄 [RETRY PIPELINE] Đang tạo lại Cảnh {wanted_orders} của Dự án #{pid} (`{slug}`) "
         f"với ảnh tham chiếu chuẩn (Song song: {parallel_window} cảnh/đợt)..."
@@ -146,7 +144,12 @@ def cmd_retry(args: argparse.Namespace) -> int:
 
     # Re-mux existing fitted ElevenLabs v3 voiceover into the newly regenerated scene clip(s) and re-assemble master video
     from vforge.cli.commands.edit import cmd_postprod
-    spd = float(args.speed or 1.55)
+    conn = C.get_db()
+    try:
+        proj_row = conn.execute("SELECT speed_multiplier FROM projects WHERE id = ?", (pid,)).fetchone()
+    finally:
+        conn.close()
+    spd = defaults.speed(args.speed or (proj_row["speed_multiplier"] if proj_row else None))
     warnings: list[str] = []
     for r in rows:
         sid, od, dur = r["id"], r["scene_order"], float(r["duration_sec"] or 3.5)

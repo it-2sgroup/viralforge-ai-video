@@ -1,4 +1,5 @@
-"""Workspace lifecycle: `init` (create), `doctor` (inspect) and `migrate` (copy data out of an old in-repo layout).
+"""Workspace lifecycle: `init` / `new-workspace` (create), `upgrade` (refresh generated files), `doctor` and `verify`
+(inspect) and `migrate` (copy data out of an old in-repo layout).
 
 A workspace is a folder OUTSIDE the toolkit repository that holds every piece of runtime data. Its relative layout is
 identical to the old in-repo layout (projects/, reference/, studio_storage/, flow_studio.db, .env, ...), so the paths
@@ -7,27 +8,41 @@ stored in the database keep working after a migration without any rewriting.
 from __future__ import annotations
 
 import hashlib
+import importlib.util
 import json
 import os
+import re
 import shutil
 import sqlite3
+import stat
 import sys
 import time
 from pathlib import Path
 from typing import Dict, List, Optional
 
-from vforge.core import paths
+from vforge.core import integrity, paths
 
 TEMPLATE_DIR = paths.TOOLKIT_ROOT / "templates" / "workspace"
-WORKSPACE_DIRS = ["projects", "reference", "studio_storage", "downloads", "debug", "issues", "tools", ".cache"]
+WORKSPACE_DIRS = ["projects", "reference", "niches", "studio_storage", "downloads", "debug", "issues", "edit_requests",
+                  "backups", "tools", ".cache"]
+# Generated from templates; `workspace upgrade` regenerates them (backing up the old copy) when the Core moves or changes.
 RENDERED_FILES = {
     "AGENTS.md.tmpl": "AGENTS.md",
     "CLAUDE.md.tmpl": "CLAUDE.md",
     "claude-settings.json.tmpl": ".claude/settings.json",
     "vf.cmd.tmpl": "vf.cmd",
+    "vf.ps1.tmpl": "vf.ps1",
+    "vf.sh.tmpl": "vf",
     "gitignore.tmpl": ".gitignore",
 }
+# Created once from a template and then owned by the user: never overwritten.
+USER_FILES = {"config.json.tmpl": "config.json"}
 OPTIONAL_ENV_KEYS = ["ELEVENLABS_API_KEY"]  # only the voice step needs it
+ENV_WORKSPACES = "VF_WORKSPACES"  # parent folder of the workspaces made by `vf new-workspace`
+REQUIRED_MODULES = ["fastapi", "uvicorn", "pydantic", "multipart", "requests", "playwright", "numpy"]
+OPTIONAL_MODULES = {"cv2": "research-add (opencv-python)", "yt_dlp": "research-add (yt-dlp)",
+                    "faster_whisper": "research-add (faster-whisper)"}
+MIN_PYTHON = (3, 10)
 
 
 def _posix(path: Path) -> str:
@@ -50,7 +65,9 @@ def _render(template: str, workspace: Path) -> str:
         "{{TOOLKIT_POSIX}}": _posix(toolkit),
         "{{TOOLKIT_DENY}}": claude_deny_pattern(toolkit),
         "{{WORKSPACE}}": str(workspace),
+        "{{WORKSPACE_POSIX}}": _posix(workspace),
         "{{PYTHON}}": sys.executable,
+        "{{PYTHON_POSIX}}": _posix(Path(sys.executable)),
         "{{VERSION}}": paths.toolkit_version(),
     }
     for key, val in values.items():
@@ -86,26 +103,15 @@ def init_workspace(target: str | Path, set_default: bool = False, with_example: 
             folder.mkdir(parents=True)
             created.append(name + "/")
 
-    marker = {
-        "layout_version": paths.LAYOUT_VERSION,
-        "created_at": existing.get("created_at") or time.strftime("%Y-%m-%dT%H:%M:%S%z"),
-        "toolkit_path": str(toolkit),
-        "toolkit_version": paths.toolkit_version(),
-        "python": sys.executable,
-    }
-    marker_path.write_text(json.dumps(marker, ensure_ascii=False, indent=2), encoding="utf-8")
+    _write_marker(target, existing)
     (created if not existing else kept).append(paths.MARKER)
 
-    for tmpl_name, dest_rel in RENDERED_FILES.items():
+    for tmpl_name, dest_rel in {**RENDERED_FILES, **USER_FILES}.items():
         dest = target / dest_rel
         if dest.exists():
-            kept.append(dest_rel)  # never overwrite what the user may have edited
+            kept.append(dest_rel)  # never overwrite what the user may have edited (`workspace upgrade` refreshes)
             continue
-        text = _render((TEMPLATE_DIR / tmpl_name).read_text(encoding="utf-8"), target)
-        dest.parent.mkdir(parents=True, exist_ok=True)
-        newline = "\r\n" if dest_rel.endswith(".cmd") else "\n"
-        with open(dest, "w", encoding="utf-8", newline=newline) as fh:
-            fh.write(text)
+        _write_rendered(tmpl_name, dest, target)
         created.append(dest_rel)
 
     env_dest = target / ".env"
@@ -157,8 +163,94 @@ def init_workspace(target: str | Path, set_default: bool = False, with_example: 
         "next_steps": [
             f"Điền khoá vào `{env_dest}` (không dán khoá vào chat).",
             f"Mở agent trong thư mục: cd \"{target}\"",
-            "Trong workspace dùng lệnh ngắn: .\\vf status <slug>",
+            "Trong workspace dùng lệnh ngắn: .\\vf status <slug> (Windows) hoặc ./vf status <slug> (macOS/Linux)",
         ],
+    }
+
+
+def _write_marker(target: Path, existing: dict) -> None:
+    marker = {
+        "layout_version": paths.LAYOUT_VERSION,
+        "created_at": existing.get("created_at") or time.strftime("%Y-%m-%dT%H:%M:%S%z"),
+        "toolkit_path": str(paths.TOOLKIT_ROOT.resolve()),
+        "toolkit_version": paths.toolkit_version(),
+        "python": sys.executable,
+    }
+    (target / paths.MARKER).write_text(json.dumps(marker, ensure_ascii=False, indent=2), encoding="utf-8")
+
+
+def _write_rendered(tmpl_name: str, dest: Path, workspace: Path) -> None:
+    text = _render((TEMPLATE_DIR / tmpl_name).read_text(encoding="utf-8"), workspace)
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    newline = "\r\n" if dest.suffix == ".cmd" else "\n"
+    with open(dest, "w", encoding="utf-8", newline=newline) as fh:
+        fh.write(text)
+    if tmpl_name == "vf.sh.tmpl" and os.name != "nt":
+        dest.chmod(dest.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+
+
+def workspaces_root(root: str = "") -> Path:
+    """Parent folder of named workspaces: --root, else $VF_WORKSPACES, else ~/viralforge-workspaces."""
+    text = (root or os.environ.get(ENV_WORKSPACES) or "").strip()
+    return Path(text).expanduser() if text else Path.home() / "viralforge-workspaces"
+
+
+def new_workspace(name: str, root: str = "", set_default: bool = False, with_example: bool = False) -> dict:
+    """`vf new-workspace <name>`: a workspace at <workspaces root>/<name> (name: letters, digits, '-', '_')."""
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}", name or ""):
+        raise paths.WorkspaceError(f"Tên workspace không hợp lệ: `{name}` (chỉ chữ, số, '-' và '_', tối đa 64 ký tự).")
+    target = workspaces_root(root) / name
+    if (target / paths.MARKER).is_file():
+        raise paths.WorkspaceError(f"Workspace `{target}` đã tồn tại. Dùng `vf workspace upgrade \"{target}\"` để làm mới.")
+    return init_workspace(target, set_default=set_default, with_example=with_example)
+
+
+# ---------------------------------------------------------------------------------------------------- upgrade
+def upgrade_workspace(target: str | Path = "") -> dict:
+    """Regenerate the template files (launchers, agent rules, Claude settings) for the current Core; the previous
+    copies go to backups/templates-<time>/. Data, .env, cookies and config.json are never touched."""
+    target = Path(target).expanduser().resolve() if target else paths.require_workspace()
+    if not (target / paths.MARKER).is_file():
+        raise paths.WorkspaceError(f"`{target}` chưa phải workspace (thiếu `{paths.MARKER}`).")
+    toolkit = paths.TOOLKIT_ROOT.resolve()
+    if target == toolkit or paths.is_inside(target, toolkit) or paths.is_inside(toolkit, target):
+        raise paths.WorkspaceError(f"Workspace `{target}` và Core `{toolkit}` không được lồng nhau.")
+    try:
+        existing = paths.read_marker(target)
+    except (OSError, ValueError) as exc:
+        raise paths.WorkspaceError(f"`{target / paths.MARKER}` hỏng: {exc}") from exc
+    if int(existing.get("layout_version", 0)) > paths.LAYOUT_VERSION:
+        raise paths.WorkspaceError("Workspace này dùng layout mới hơn Core; hãy cập nhật Core trước.")
+    backup_dir = target / "backups" / time.strftime("templates-%Y%m%d-%H%M%S")
+    created, refreshed, unchanged, backed_up = [], [], [], []
+    for name in WORKSPACE_DIRS:
+        if not (target / name).exists():
+            (target / name).mkdir(parents=True)
+            created.append(name + "/")
+    for tmpl_name, dest_rel in RENDERED_FILES.items():
+        dest = target / dest_rel
+        old = dest.read_bytes() if dest.is_file() else None
+        _write_rendered(tmpl_name, dest, target)
+        if old is None:
+            created.append(dest_rel)
+        elif old == dest.read_bytes():
+            unchanged.append(dest_rel)
+        else:
+            keep = backup_dir / dest_rel
+            keep.parent.mkdir(parents=True, exist_ok=True)
+            keep.write_bytes(old)
+            backed_up.append(dest_rel)
+            refreshed.append(dest_rel)
+    for tmpl_name, dest_rel in USER_FILES.items():
+        if not (target / dest_rel).exists():
+            _write_rendered(tmpl_name, target / dest_rel, target)
+            created.append(dest_rel)
+    _write_marker(target, existing)
+    return {
+        "workspace": str(target), "core": str(toolkit), "layout_version": paths.LAYOUT_VERSION,
+        "previous_layout_version": int(existing.get("layout_version", 0)), "previous_core": existing.get("toolkit_path", ""),
+        "created": created, "refreshed": refreshed, "unchanged": unchanged,
+        "backup_dir": str(backup_dir) if backed_up else "",
     }
 
 
@@ -179,26 +271,16 @@ def _env_key_state(env_path: Path) -> Dict[str, object]:
 
 
 def _find_chrome() -> Optional[str]:
-    candidates = []
-    for base in (os.environ.get("ProgramFiles"), os.environ.get("ProgramFiles(x86)"), os.environ.get("LocalAppData")):
-        if base:
-            candidates += [
-                ("chrome", Path(base) / "Google" / "Chrome" / "Application" / "chrome.exe"),
-                ("msedge", Path(base) / "Microsoft" / "Edge" / "Application" / "msedge.exe"),
-            ]
-    for name, path in candidates:
-        if path.is_file():
-            return name
-    for exe in ("chrome", "google-chrome", "msedge", "microsoft-edge"):
-        if shutil.which(exe):
-            return exe
-    return None
+    from vforge.core.browsers import find_chrome_or_edge
+
+    found = find_chrome_or_edge()
+    return found[0] if found else None
 
 
 def doctor() -> dict:
     res = paths.get_resolution()
     root = res.path
-    state = paths.toolkit_state()
+    state = integrity.check()
     kit = paths.kit_root()
     problems: List[str] = []
     warnings: List[str] = []
@@ -216,8 +298,19 @@ def doctor() -> dict:
     chrome = _find_chrome()
     if not chrome:
         warnings.append("Không thấy Chrome hoặc Edge cài sẵn (Playwright dùng channel chrome/msedge để chạy Google Flow).")
+    dirty = state["modified"] + state["missing"] + state["extra"]
     if state["clean"] is False:
-        warnings.append(f"Toolkit có {len(state['dirty_files'])} file đã sửa (không phải môi trường vận hành sạch).")
+        warnings.append(f"Core có {len(dirty)} tệp khác bản gốc (chi tiết: vf check-clean); lệnh vận hành sẽ bị chặn.")
+    elif state["clean"] is None:
+        warnings.append("Không kiểm tra được Core (thiếu git, chưa cài bằng setup); lệnh vận hành sẽ bị chặn.")
+    marker_layout = 0
+    if res.mode == "workspace":
+        try:
+            marker_layout = int(paths.read_marker(root).get("layout_version", 0))
+        except (OSError, ValueError):
+            marker_layout = 0
+        if marker_layout < paths.LAYOUT_VERSION:
+            warnings.append(f"Workspace dùng layout {marker_layout}; chạy `vf workspace upgrade` để làm mới launcher và luật cho agent.")
     if not (kit / "skill").exists():
         warnings.append(f"Chưa có `short-video-kit` tại `{kit}`: bỏ qua phân tích nhịp cắt và biên dịch `project.json`.")
 
@@ -255,8 +348,10 @@ def doctor() -> dict:
         "layout_version": paths.LAYOUT_VERSION,
         "toolkit_path": str(paths.TOOLKIT_ROOT),
         "toolkit_version": paths.toolkit_version(),
+        "toolkit_mode": state["mode"],
         "toolkit_clean": state["clean"],
-        "toolkit_dirty_files": state["dirty_files"][:20],
+        "toolkit_dirty_files": dirty[:20],
+        "workspace_layout_version": marker_layout,
         "python": sys.executable,
         "ffmpeg": bool(ffmpeg),
         "ffprobe": bool(ffprobe),
@@ -270,6 +365,34 @@ def doctor() -> dict:
         "problems": problems,
         "warnings": warnings,
     }
+
+
+# ---------------------------------------------------------------------------------------------------- verify
+def verify() -> dict:
+    """`vf verify`: everything `doctor` checks, plus the Python version and the packages, in one go/no-go answer."""
+    info = doctor()
+    problems: List[str] = list(info["problems"])
+    warnings: List[str] = list(info["warnings"])
+    py_ok = sys.version_info[:2] >= MIN_PYTHON
+    if not py_ok:
+        problems.append(f"Cần Python {MIN_PYTHON[0]}.{MIN_PYTHON[1]}+ (đang chạy {sys.version.split()[0]}).")
+    missing = [m for m in REQUIRED_MODULES if importlib.util.find_spec(m) is None]
+    if missing:
+        problems.append("Thiếu thư viện Python: " + ", ".join(missing) + " (chạy lại setup).")
+    optional_missing = {m: why for m, why in OPTIONAL_MODULES.items() if importlib.util.find_spec(m) is None}
+    for why in optional_missing.values():
+        warnings.append(f"Chưa cài thư viện tuỳ chọn cho {why}.")
+    if info["mode"] != "workspace":
+        problems.append("Chưa có workspace hợp lệ: vf new-workspace <tên>  (hoặc đặt VF_WORKSPACE).")
+    if info["toolkit_clean"] is not True:
+        problems.append("Core không sạch hoặc không kiểm tra được (chi tiết: vf check-clean).")
+    info.update({
+        "python_version": sys.version.split()[0], "python_ok": py_ok, "missing_packages": missing,
+        "missing_optional_packages": sorted(optional_missing), "problems": problems, "warnings": warnings,
+        "ok": not problems, "core_installed": paths.is_installed_core(), "core_home_default": str(paths.default_core_home()),
+    })
+    info["exit_code"] = 0 if not problems else 1
+    return info
 
 
 # --------------------------------------------------------------------------------------------------- migrate

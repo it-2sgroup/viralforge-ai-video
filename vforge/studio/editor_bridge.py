@@ -22,6 +22,7 @@ import time
 from pathlib import Path
 from typing import List, Optional
 
+from vforge.config import defaults
 from vforge.core import database as core_db
 
 DEFAULT_PORT = 3100
@@ -246,7 +247,7 @@ def build_manifest(conn, project_id: int) -> Optional[dict]:
         "project_id": project_id,
         "title": proj["title"],
         "aspect_ratio": proj["aspect_ratio"] or "9:16",
-        "speed_multiplier": float(proj["speed_multiplier"] or 1.55),
+        "speed_multiplier": defaults.speed(proj["speed_multiplier"]),
         "scene_total": len(scenes),
         "ready": bool(scenes) and not missing,
         "missing_scenes": missing,

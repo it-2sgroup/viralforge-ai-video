@@ -1,19 +1,21 @@
-"""`research-add` and the research commands (`research-niche`, `analyze-url`)."""
+"""`research-add`: download / take reference videos, deconstruct them and extract the keyframes into the project."""
 from __future__ import annotations
 
 import argparse
 import json
 import subprocess
-import sys
 import time
 from pathlib import Path
 from typing import List
 
+from vforge.config import defaults
 from vforge.cli import common as C
 from vforge.cli.commands.project import cmd_new
 
 
 def cmd_research_add(args: argparse.Namespace) -> int:
+    args.scenes = int(args.scenes or defaults.get("scene_count"))
+    args.target_duration = float(args.target_duration or defaults.get("target_duration_sec"))
     C.load_dotenv_file()
     C.init_db()
     slug = C.normalize_slug(args.slug)
@@ -29,8 +31,7 @@ def cmd_research_add(args: argparse.Namespace) -> int:
 
     C.safe_report_step(slug, "analysis", "running", f"Đang tải video mẫu và giải phẫu ({len(args.urls or []) + len(args.videos or [])} nguồn)...")
     try:
-        # Reuse cmd_analyze_url from viralforge.py writing directly to 01_research/refs
-        cmd_analyze_url(
+        analyze_references(
             argparse.Namespace(
                 urls=args.urls,
                 videos=args.videos,
@@ -81,120 +82,6 @@ def cmd_research_add(args: argparse.Namespace) -> int:
     return 0
 
 
-def cmd_research_niche(args: argparse.Namespace) -> None:
-    C.load_dotenv_file()
-    C.init_db()
-
-    out_dir = Path(args.out).resolve()
-    out_dir.mkdir(parents=True, exist_ok=True)
-    usps = [u.strip() for u in (args.usps or "").split("|") if u.strip()]
-
-    print(f"🔎 [STAGE 1A] Đang nghiên cứu Content Viral đa nền tảng cho mảng/sản phẩm: '{args.idea}'...")
-    profile = C.expand_idea(args.idea, custom_usps=usps)
-    C.save_research_profile(profile, out_dir)
-
-    # Expand search URLs to 7 platforms: TikTok VN, Douyin, Facebook Reels, YouTube Shorts, Xiaohongshu, Shopee Video, Web
-    import urllib.parse
-    q_vi = urllib.parse.quote(profile.idea)
-    q_zh = urllib.parse.quote(profile.product_name_zh)
-    q_en = urllib.parse.quote(profile.product_name_en)
-
-    multi_platform_hubs = {
-        "tiktok_vn": profile.search_urls.get("tiktok_vi", []),
-        "douyin_cn": profile.search_urls.get("douyin_zh", []),
-        "facebook_reels": [
-            f"https://www.facebook.com/search/videos/?q={q_vi}%20review",
-            f"https://www.facebook.com/reels/search/?q={q_vi}",
-        ],
-        "youtube_shorts": [
-            f"https://www.youtube.com/results?search_query={q_vi}+#shorts",
-            f"https://www.youtube.com/results?search_query={q_en}+review+#shorts",
-        ],
-        "xiaohongshu_red": [
-            f"https://www.xiaohongshu.com/search_result?keyword={q_zh}",
-        ],
-        "google_web_trends": [
-            f"https://www.google.com/search?q={q_vi}+review+tiktok+viral",
-        ],
-    }
-
-    brief_data = {
-        "stage": "01_VIRAL_CONTENT_BRIEF",
-        "mode": "niche_discovery",
-        "idea": profile.idea,
-        "category": profile.category,
-        "product_name_vi": profile.product_name_vi,
-        "product_name_zh": profile.product_name_zh,
-        "product_name_en": profile.product_name_en,
-        "usps": profile.usps,
-        "pain_points": profile.pain_points,
-        "visual_triggers": profile.visual_triggers,
-        "visual_anchors": profile.visual_anchors,
-        "multi_platform_search_urls": multi_platform_hubs,
-        "recommended_viral_structures": [
-            {
-                "structure_id": "mirror-result-first-ugc",
-                "name_vi": "Mở đầu bằng Kết Quả Hoàn Hảo (Mirror Result Hook) -> Giải Phẫu Cơ Chế 5 Giây -> Demo Thực Tế -> Lifestyle Chốt Đơn",
-                "recommended_scenes": 9,
-                "recommended_duration_sec": 37.5,
-                "recommended_speed": 1.55,
-            },
-            {
-                "structure_id": "extreme-stain-transformation",
-                "name_vi": "Cận Cảnh Vết Bẩn Nặng -> 1 Đường Kéo Sạch Bóng -> Thử Nghiệm Hòa Tan -> Kiểm Chứng Khăn Giấy Trắng",
-                "recommended_scenes": 9,
-                "recommended_duration_sec": 36.0,
-                "recommended_speed": 1.55,
-            },
-            {
-                "structure_id": "ai-reverse-loop-4-scenes",
-                "name_vi": "Video Ngắn 4 Cảnh (20s) Mở Cửa Phòng Sạch Bóng -> Macro Độ Bóng -> Thả Viên Sủi -> Kéo Chia Đôi Màn Hình",
-                "recommended_scenes": 4,
-                "recommended_duration_sec": 20.0,
-                "recommended_speed": 1.50,
-            },
-        ],
-        "agent_next_step_instructions": (
-            "AI Agent: Hãy đọc file này (`01_viral_content_brief.json`), kết hợp với hình ảnh sản phẩm của người dùng "
-            "(hoặc tìm thêm trên web bằng công cụ search_web/browser nếu cần), sau đó chạy lệnh "
-            "`python viralforge.py plan --from-brief ...` hoặc tạo trực tiếp `project_plan.json` cho Giai đoạn 2."
-        ),
-    }
-
-    brief_json = out_dir / "01_viral_content_brief.json"
-    brief_md = out_dir / "01_viral_content_brief.md"
-    brief_json.write_text(json.dumps(brief_data, ensure_ascii=False, indent=2), encoding="utf-8")
-
-    md_lines = [
-        f"# 📋 HỒ SƠ NGHIÊN CỨU & BRIEF CONTENT VIRAL ĐA NỀN TẢNG — {profile.product_name_vi}",
-        "",
-        f"- **Ý tưởng gốc:** `{profile.idea}` | **Danh mục:** `{profile.category}`",
-        f"- **Tên sản phẩm (VN):** {profile.product_name_vi}",
-        f"- **Từ khóa Douyin (抖音):** `{profile.product_name_zh}` | **Global:** `{profile.product_name_en}`",
-        "",
-        "## 1. Nỗi Đau Khách Hàng (Customer Pain Points)",
-        *[f"- ❌ {p}" for p in profile.pain_points],
-        "",
-        "## 2. Điểm Nổ Thị Giác Giữ Chân 3 Giây Đầu (Visual Triggers)",
-        *[f"- ⚡ {v}" for v in profile.visual_triggers],
-        "",
-        "## 3. Khóa Đồng Nhất Hình Ảnh (`[CONSISTENCY LOCK]` Visual Anchors)",
-        f"- **Product Anchor:** `{profile.visual_anchors.get('product_anchor', '')}`",
-        f"- **Environment Anchor:** `{profile.visual_anchors.get('environment_anchor', '')}`",
-        f"- **Character Anchor:** `{profile.visual_anchors.get('character_anchor', '')}`",
-        f"- **Camera Style:** `{profile.visual_anchors.get('camera_style', '')}`",
-        "",
-        "## 4. Link Tìm Kiếm Video Viral Trên 6 Nền Tảng",
-    ]
-    for plat, ulist in multi_platform_hubs.items():
-        md_lines.append(f"### 🌐 {plat.upper()}")
-        for u in ulist[:4]:
-            md_lines.append(f"- {u}")
-    brief_md.write_text("\n".join(md_lines) + "\n", encoding="utf-8")
-
-    print(f"✅ [STAGE 1A HOÀN TẤT] Đã xuất Content Brief tại:\n   - {brief_json}\n   - {brief_md}")
-
-
 def build_contact_sheet(kf_dir: Path, out_path: Path, count: int, cols: int = 3) -> bool:
     """Tile keyframe_01.jpg .. keyframe_NN.jpg into one grid image. Uses ffmpeg's numbered-sequence reader
     (`keyframe_%02d.jpg`), which works on Windows, unlike `-pattern_type glob`. Returns True when the sheet exists."""
@@ -216,11 +103,12 @@ def build_contact_sheet(kf_dir: Path, out_path: Path, count: int, cols: int = 3)
     return res.returncode == 0 and out_path.exists()
 
 
-def cmd_analyze_url(args: argparse.Namespace) -> None:
+def analyze_references(args: argparse.Namespace) -> None:
+    """Download / take the reference videos and write the analysis and keyframes into `args.out` (inside the workspace)."""
     C.load_dotenv_file()
     C.init_db()
 
-    out_dir = Path(args.out).resolve()
+    out_dir = C.vf_paths.ensure_in_workspace(args.out, root=C.PROJECT_ROOT)
     out_dir.mkdir(parents=True, exist_ok=True)
     dl_dir = out_dir / "downloaded_videos"
     kf_dir = out_dir / "keyframes"
@@ -237,8 +125,7 @@ def cmd_analyze_url(args: argparse.Namespace) -> None:
         top_k=max(1, len(raw_urls) + len(video_files)),
     )
     if not cands:
-        print("❌ Không tải hoặc tìm thấy video mẫu nào. Hãy kiểm tra lại link hoặc đường dẫn file .mp4!")
-        sys.exit(1)
+        raise C.InputError("Không tải hoặc tìm thấy video mẫu nào. Hãy kiểm tra lại link hoặc đường dẫn file .mp4.")
 
     primary = cands[0]
     print(f"✅ Đã nạp video mẫu: {Path(primary.file_path).name} ({primary.duration_sec}s, {primary.width}x{primary.height})")
@@ -294,7 +181,7 @@ def cmd_analyze_url(args: argparse.Namespace) -> None:
 
     # Extract high-resolution Golden Keyframe images for each scene so the AI Agent can view them with `read_file`
     src_mp4 = Path(primary.file_path)
-    target_total_dur = float(args.target_duration or 37.5)
+    target_total_dur = float(args.target_duration or defaults.get("target_duration_sec"))
     scale_factor = target_total_dur / max(dec.duration, 1.0)
 
     for shot in merged_shots:
@@ -323,7 +210,7 @@ def cmd_analyze_url(args: argparse.Namespace) -> None:
         "title": primary.title,
         "source_duration_sec": dec.duration,
         "target_duration_sec": target_total_dur,
-        "recommended_speed_multiplier": float(args.speed or 1.55),
+        "recommended_speed_multiplier": defaults.speed(args.speed),
         "full_transcript_original": dec.full_transcript,
         "keyframes_dir": str(kf_dir),
         "scenes_anatomy": merged_shots,

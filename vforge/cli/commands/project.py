@@ -3,9 +3,9 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
 import time
 
+from vforge.config import defaults
 from vforge.cli import common as C
 from vforge.core import campaigns as campaign_helpers
 
@@ -47,16 +47,11 @@ def cmd_new(args: argparse.Namespace) -> int:
         "product_or_topic": args.product or args.title or slug,
         "created_at": now_iso,
         "updated_at": now_iso,
-        "aspect_ratio": os.environ.get("DEFAULT_ASPECT_RATIO", "9:16"),
-        "speed_multiplier": float(os.environ.get("DEFAULT_SPEED_MULTIPLIER", "1.55")),
-        "target_duration_sec": float(args.duration or 37.5),
-        "target_scene_count": int(args.scenes or 9),
-        "locked_models": {
-            "image_model": os.environ.get("FLOW_IMAGE_MODEL", "Nano Banana"),
-            "video_model": os.environ.get("FLOW_VIDEO_MODEL", "Omni 1.2 Flash"),
-            "voice_model": os.environ.get("ELEVENLABS_MODEL_ID", "eleven_v3"),
-            "voice_id": os.environ.get("ELEVENLABS_VOICE_ID", "pNInz6obpgDQGcFmaJgB"),
-        },
+        "aspect_ratio": defaults.get("aspect_ratio"),
+        "speed_multiplier": defaults.speed(),
+        "target_duration_sec": float(args.duration or defaults.get("target_duration_sec")),
+        "target_scene_count": int(args.scenes or defaults.get("scene_count")),
+        "locked_models": defaults.locked_models(),
         "db_project_id": 0,
     }
     if campaign_slug:
@@ -161,7 +156,7 @@ def cmd_status(args: argparse.Namespace) -> int:
     elif len(vo_files) == 0:
         next_action = f"Tạo giọng đọc biểu cảm ElevenLabs v3: `python vf.py gen {slug} --step voice`"
     elif not master_mp4.exists():
-        next_action = f"Ghép hậu kỳ 1.55x & xuất gói short-video-kit: `python vf.py edit {slug}`"
+        next_action = f"Ghép hậu kỳ (tăng tốc) & xuất gói short-video-kit: `python vf.py edit {slug}`"
     else:
         next_action = f"Dự án đã hoàn tất 100%! File xuất: `{master_mp4}`"
 

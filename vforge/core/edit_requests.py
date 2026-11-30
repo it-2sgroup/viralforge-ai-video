@@ -11,6 +11,7 @@ import time
 from pathlib import Path
 from typing import List, Optional
 
+from vforge.config import defaults
 from vforge.core import database as core_db
 from vforge.core import paths as core_paths
 
@@ -160,7 +161,7 @@ def brief_markdown(conn, request_id: int) -> str:
         "",
         f"- **Người yêu cầu:** {req['requested_by'] or 'không rõ'} · lúc {time.strftime('%Y-%m-%d %H:%M', time.localtime(req['created_at']))}",
         f"- **Chiến dịch:** {camp['title'] if camp else '-'}",
-        f"- **Video:** `{slug or 'không có thư mục dự án (tạo trên Web Studio)'}` (id {proj['id']}) · {len(scenes)} cảnh · {total:.1f}s sau tăng tốc · {proj['aspect_ratio']} · tốc độ {float(proj['speed_multiplier'] or 1.55):g}x",
+        f"- **Video:** `{slug or 'không có thư mục dự án (tạo trên Web Studio)'}` (id {proj['id']}) · {len(scenes)} cảnh · {total:.1f}s sau tăng tốc · {proj['aspect_ratio']} · tốc độ {defaults.speed(proj['speed_multiplier']):g}x",
         f"- **Giọng đọc:** {'có' if has_voice else 'chưa có (bản master không tiếng)'} · **bản master hiện tại:** `{master or 'chưa có'}`",
         f"- **Cảnh quan trọng (Veo 3 Quality):** {', '.join(key_scenes) if key_scenes else 'chưa đánh dấu'}",
         f"- **short-video-kit:** `{kit}` ({'tìm thấy' if kit_ok else 'KHÔNG tìm thấy, báo người dùng rồi dừng'})",

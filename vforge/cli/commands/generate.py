@@ -4,13 +4,11 @@ from __future__ import annotations
 import argparse
 import sys
 
+from vforge.config import defaults
 from vforge.cli import common as C
 
 
 def cmd_gen(args: argparse.Namespace) -> int:
-    blocked = C.toolkit_guard(args, "gen")
-    if blocked is not None:
-        return blocked
     C.load_dotenv_file()
     C.init_db()
     slug = args.slug.strip().lower()
@@ -23,7 +21,7 @@ def cmd_gen(args: argparse.Namespace) -> int:
     step = step_map.get(args.step.lower(), "all")
 
     worker_errors: list[str] = []
-    parallel_window = max(1, int(getattr(args, "parallel_window", 5) or 5))
+    parallel_window = max(1, int(getattr(args, "parallel_window", 0) or defaults.get("parallel_window")))
 
     def _run(scene_orders: list[int] | None, pw: int = parallel_window) -> bool:
         """Run one worker pass. False when the worker itself failed (expired login, busy/unknown account, dead
@@ -134,7 +132,7 @@ def cmd_generate(args: argparse.Namespace) -> None:
         scene_ids = [s["id"] for s in scenes]
 
     account_id = getattr(args, "account_id", None)
-    parallel_window = int(getattr(args, "parallel_window", 5) or 5)
+    parallel_window = int(getattr(args, "parallel_window", 0) or defaults.get("parallel_window"))
     parallel_accounts = bool(getattr(args, "parallel_accounts", True))
     step = (args.step or "all").lower()
     print(

@@ -1,7 +1,26 @@
 {
   "permissions": {
     "deny": [
-      "Edit({{TOOLKIT_DENY}})"
+      "Edit({{TOOLKIT_DENY}})",
+      "Write({{TOOLKIT_DENY}})",
+      "NotebookEdit({{TOOLKIT_DENY}})",
+      "Read(./.env)",
+      "Read(./flow_cookies.txt)",
+      "Read(./flow_studio.db)",
+      "Read(./.initial_admin_password)"
+    ]
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Edit|Write|MultiEdit|NotebookEdit|Bash|PowerShell",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"{{PYTHON_POSIX}}\" \"{{TOOLKIT_POSIX}}/vf.py\" guard-hook"
+          }
+        ]
+      }
     ]
   }
 }

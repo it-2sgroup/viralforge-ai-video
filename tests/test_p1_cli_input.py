@@ -34,14 +34,14 @@ class SlugSafetyTests(unittest.TestCase):
             self.assertEqual([], [p for p in sb.projects.iterdir()])
 
     def test_research_add_uses_the_same_slug_normalisation_as_new(self) -> None:
-        with H.sandbox() as sb, mock.patch.object(research_cmd, "cmd_analyze_url", lambda a: None):
+        with H.sandbox() as sb, mock.patch.object(research_cmd, "analyze_references", lambda a: None):
             code, _ = H.run_vf("research-add", "My Project", "--urls", "x", "--json")
             self.assertEqual(0, code)
             self.assertTrue((sb.projects / "my-project" / "01_research" / "refs").is_dir())
             self.assertFalse((sb.projects / "my project").exists())
 
     def test_research_add_traversal_slug_stays_inside_projects(self) -> None:
-        with H.sandbox() as sb, mock.patch.object(research_cmd, "cmd_analyze_url", lambda a: None):
+        with H.sandbox() as sb, mock.patch.object(research_cmd, "analyze_references", lambda a: None):
             H.run_vf("research-add", "../evil", "--urls", "x", "--json")
             self.assertFalse((sb.root / "evil").exists())
             self.assertTrue((sb.projects / "evil").is_dir())

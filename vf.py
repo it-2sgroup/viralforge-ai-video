@@ -16,6 +16,11 @@ import vf_boot  # noqa: E402
 
 vf_boot.configure(sys.argv)  # honours --workspace / VF_WORKSPACE, keeps bytecode out of the repo
 
+if sys.argv[1:2] == ["guard-hook"]:  # Claude Code hook: answer fast, without importing the whole package
+    from vforge.core import guard_hook  # noqa: E402
+
+    sys.exit(guard_hook.main(TOOLKIT_ROOT))
+
 from vforge.core.console import ensure_utf8_streams  # noqa: E402
 
 ensure_utf8_streams()

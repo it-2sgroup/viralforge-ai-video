@@ -4,15 +4,14 @@ Command modules reference these as `C.<name>` (looked up when the command runs),
 """
 from __future__ import annotations
 
-import argparse
 import json
 import re
 import shutil
 import sys
 import time
 from pathlib import Path
-from typing import Optional
 
+from vforge.config import defaults
 from vforge.core import campaigns as campaign_helpers, paths as vf_paths, research as research_helpers
 from vforge.core.database import MEDIA_STORAGE_DIR, PROJECT_ROOT, get_db, init_db, load_dotenv_file
 from vforge.flow.batch import run_batch
@@ -31,7 +30,7 @@ from vforge.flow.worker import (
 )
 from vforge.research.deconstructor import KIT_ROOT, deconstruct_single_video, get_python_executable
 from vforge.research.harvester import collect_videos_from_inputs
-from vforge.research.keywords import expand_idea, save_research_profile
+from vforge.research.keywords import expand_idea
 
 TOOLKIT_ROOT = vf_paths.TOOLKIT_ROOT  # the code (this repository); data lives in the workspace
 EXIT_OK, EXIT_INPUT, EXIT_RUNTIME = 0, 1, 2  # 0 ok, 1 input error (missing/invalid input), 2 runtime failure (render, ffmpeg, services)
@@ -61,27 +60,6 @@ def get_project_dir(slug: str) -> Path:
     if not s or ".." in s or any(ch in s for ch in "/\\:"):
         raise InputError(f"Tên dự án không hợp lệ: `{slug}` (chỉ dùng chữ, số, '-' và '_').")
     return PROJECTS_DIR / s
-
-
-def toolkit_guard(args: argparse.Namespace, command: str) -> Optional[int]:
-    """Operating commands refuse to run while tracked toolkit files are modified (an agent must not change logic while
-    making videos). `--allow-dirty` or VF_DEV=1 lifts it for developers."""
-    if getattr(args, "allow_dirty", False) or vf_paths.dev_mode():
-        return None
-    state = vf_paths.toolkit_state()
-    if state["clean"] is False:
-        emit_output(
-            {
-                "ok": False,
-                "command": command,
-                "summary": "Toolkit (repo) đang có file bị sửa nên lệnh vận hành bị chặn để tránh đổi logic khi tạo video. "
-                           "Hoàn tác thay đổi, hoặc (cho dev) dùng --allow-dirty / VF_DEV=1.",
-                "dirty_files": state["dirty_files"][:10],
-            },
-            as_json=getattr(args, "json", False),
-        )
-        return EXIT_INPUT
-    return None
 
 
 def emit_output(payload: dict, as_json: bool = False) -> None:
@@ -140,7 +118,7 @@ def register_video(slug: str) -> int:
             (
                 int(owner["id"]) if owner else 1, campaign_id, m.get("title") or slug, m.get("aspect_ratio") or "9:16",
                 float(m.get("target_duration_sec") or 0), m.get("product_or_topic") or m.get("title") or slug,
-                float(m.get("speed_multiplier") or 1.55), now, now, slug,
+                defaults.speed(m.get("speed_multiplier")), now, now, slug,
             ),
         )
         pid = int(cur.lastrowid)

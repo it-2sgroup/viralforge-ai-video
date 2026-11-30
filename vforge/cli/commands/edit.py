@@ -7,14 +7,12 @@ import subprocess
 import sys
 from typing import List
 
+from vforge.config import defaults
 from vforge.cli import common as C
 from vforge.cli import svk_plan
 
 
 def cmd_edit(args: argparse.Namespace) -> int:
-    blocked = C.toolkit_guard(args, "edit")
-    if blocked is not None:
-        return blocked
     C.load_dotenv_file()
     C.init_db()
     slug = args.slug.strip().lower()
@@ -32,7 +30,7 @@ def cmd_edit(args: argparse.Namespace) -> int:
             "ok": merged_ok,
             "command": "edit",
             "summary": (
-                f"Đã hoàn tất hậu kỳ {args.speed:.2f}x & xuất gói `short-video-kit` tại `projects/{slug}/04_edit/`"
+                f"Đã hoàn tất hậu kỳ {float(post.get('speed') or 0):.2f}x & xuất gói `short-video-kit` tại `projects/{slug}/04_edit/`"
                 if merged_ok
                 else f"Không tạo được `merged_master.mp4` cho `{slug}`: kiểm tra clip từng cảnh (`vf status {slug}`) và ffmpeg."
             ),
@@ -65,7 +63,7 @@ def cmd_postprod(args: argparse.Namespace) -> dict:
     scenes = conn.execute("SELECT * FROM scenes WHERE project_id = ? ORDER BY scene_order ASC", (pid,)).fetchall()
     conn.close()
 
-    speed = float(args.speed or p_dict.get("speed_multiplier") or 1.55)
+    speed = defaults.speed(args.speed or p_dict.get("speed_multiplier"))  # --speed, else the project's own speed
     proj_dir = C.MEDIA_STORAGE_DIR / f"proj_{pid}"
     proj_dir.mkdir(parents=True, exist_ok=True)
 
@@ -144,4 +142,4 @@ def cmd_postprod(args: argparse.Namespace) -> dict:
         p2p["reason"] = f"Không thấy short-video-kit tại {C.KIT_ROOT}; bỏ qua bước biên dịch `project.json`."
         print(f"  ⚠️ {p2p['reason']}")
 
-    return {"merged": rel_merged, "plan_to_project": p2p, "issues": issues}
+    return {"merged": rel_merged, "plan_to_project": p2p, "issues": issues, "speed": speed}

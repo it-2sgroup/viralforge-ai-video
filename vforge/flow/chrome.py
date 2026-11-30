@@ -4,7 +4,7 @@ from __future__ import annotations
 import json
 import re
 import os
-import shutil
+import platform
 import socket
 import subprocess
 import sys
@@ -17,6 +17,7 @@ from typing import Dict
 from typing import List
 from typing import Optional
 
+from vforge.core import browsers
 from vforge.flow.common import parse_cookies_any_format
 from vforge.core import database as core_db
 from vforge.flow import accounts as flow_accounts
@@ -57,17 +58,42 @@ def record_rotation(key: str, alive: bool, base: dict) -> dict:
 
 
 def _cleanup_stale_profile_processes(profile_dir: Optional[Path] = None) -> None:
-    """Wait briefly if another process is finishing with the profile directory."""
-    lockfile = (profile_dir or flow_accounts.CHROME_PROFILE_DIR) / "lockfile"
-    t0 = time.time()
-    while lockfile.exists() and time.time() - t0 < 12:
+    """Wait briefly if another process is finishing with the profile directory, then clear a stale lock.
+
+    Windows: `lockfile` cannot be deleted while Chrome holds it, so deleting it is safe. macOS / Linux: `SingletonLock`
+    is a link to `<host>-<pid>`; it is removed (with SingletonSocket / SingletonCookie) only when that pid is gone."""
+    pdir = Path(profile_dir or flow_accounts.CHROME_PROFILE_DIR)
+    if os.name == "nt":
+        lockfile = pdir / "lockfile"
+        t0 = time.time()
+        while lockfile.exists() and time.time() - t0 < 12:
+            try:
+                lockfile.unlink()
+                break
+            except PermissionError:
+                time.sleep(1.0)
+            except Exception:
+                break
+        return
+    singleton = pdir / "SingletonLock"
+    try:
+        target = os.readlink(singleton)
+    except OSError:
+        return
+    pid_text = target.rsplit("-", 1)[-1]
+    if pid_text.isdigit():
         try:
-            lockfile.unlink()
-            break
-        except PermissionError:
-            time.sleep(1.0)
-        except Exception:
-            break
+            os.kill(int(pid_text), 0)
+            return  # that Chrome is still running
+        except ProcessLookupError:
+            pass
+        except OSError:
+            return
+    for lock in browsers.profile_lock_files(pdir):
+        try:
+            lock.unlink()
+        except OSError:
+            pass
 
 
 def open_persistent_flow_context(
@@ -104,15 +130,24 @@ def open_persistent_flow_context(
     except Exception as exc:
         if "ProcessSingleton" in str(exc) or "lock file" in str(exc).lower():
             raise
-        context = playwright_inst.chromium.launch_persistent_context(
-            user_data_dir=str(pdir),
-            channel="msedge",
-            headless=headless,
-            viewport={"width": 1440, "height": 900},
-            accept_downloads=True,
-            args=launch_args,
-            ignore_default_args=ignore_defaults,
-        )
+        context = None
+        for channel in ("msedge", "chromium"):  # Edge, then the Chromium bundled with Playwright (Linux without Chrome)
+            try:
+                context = playwright_inst.chromium.launch_persistent_context(
+                    user_data_dir=str(pdir),
+                    channel=channel,
+                    headless=headless,
+                    viewport={"width": 1440, "height": 900},
+                    accept_downloads=True,
+                    args=launch_args,
+                    ignore_default_args=ignore_defaults,
+                )
+                break
+            except Exception as inner:
+                if "ProcessSingleton" in str(inner) or "lock file" in str(inner).lower():
+                    raise
+        if context is None:
+            raise exc
 
     seed_marker = pdir / ".last_cookie_seed_ts"
     last_seed_ts = 0.0
@@ -179,10 +214,21 @@ def _real_chrome_identity(user_agent: str) -> Optional[dict]:
     return {
         "userAgent": ua,
         "userAgentMetadata": {
-            "brands": brands, "fullVersionList": full_list, "fullVersion": full, "platform": "Windows",
-            "platformVersion": "10.0.0", "architecture": "x86", "model": "", "mobile": False, "bitness": "64", "wow64": False,
+            "brands": brands, "fullVersionList": full_list, "fullVersion": full, **_client_platform(),
+            "model": "", "mobile": False, "bitness": "64", "wow64": False,
         },
     }
+
+
+def _client_platform() -> dict:
+    """Sec-CH-UA platform fields matching the machine we run on (a Windows identity on a Mac would be inconsistent)."""
+    machine = platform.machine().lower()
+    arch = "arm" if machine.startswith(("arm", "aarch")) else "x86"
+    if sys.platform == "win32":
+        return {"platform": "Windows", "platformVersion": "10.0.0", "architecture": arch}
+    if sys.platform == "darwin":
+        return {"platform": "macOS", "platformVersion": platform.mac_ver()[0] or "14.0.0", "architecture": arch}
+    return {"platform": "Linux", "platformVersion": "", "architecture": arch}
 
 
 def _apply_identity(context, page) -> bool:
@@ -278,23 +324,10 @@ def refresh_flow_cookie_session_once(
 
 
 def _find_chrome_or_edge_exe() -> Optional[str]:
-    """Locate genuine Google Chrome or Microsoft Edge binary so interactive login launches cleanly
+    """Locate genuine Google Chrome or Microsoft Edge (Windows, macOS, Linux) so interactive login launches cleanly
     in a visible desktop window without Playwright's anti-signin flags (`--use-mock-keychain`, `SW_HIDE`)."""
-    candidates: List[str] = []
-    if sys.platform == "win32":
-        for env_key in ("PROGRAMFILES", "PROGRAMFILES(X86)", "LOCALAPPDATA"):
-            base = os.environ.get(env_key)
-            if base:
-                candidates.append(str(Path(base) / "Google" / "Chrome" / "Application" / "chrome.exe"))
-                candidates.append(str(Path(base) / "Microsoft" / "Edge" / "Application" / "msedge.exe"))
-    for name in ("google-chrome", "chrome", "msedge", "microsoft-edge"):
-        found = shutil.which(name)
-        if found:
-            candidates.append(found)
-    for c in candidates:
-        if c and Path(c).is_file():
-            return c
-    return None
+    found = browsers.find_chrome_or_edge()
+    return found[1] if found else None
 
 
 def _free_tcp_port() -> int:

@@ -24,9 +24,6 @@ def _last_json(text: str) -> dict:
 
 
 def cmd_batch(args: argparse.Namespace) -> int:
-    blocked = C.toolkit_guard(args, "batch")
-    if blocked is not None:
-        return blocked
     C.load_dotenv_file()
     C.init_db()
     slugs = [s.strip().lower() for s in args.slugs if s.strip()]
@@ -79,7 +76,7 @@ def cmd_batch(args: argparse.Namespace) -> int:
         res: dict = {"ok": gen.returncode == 0, "summary": info.get("summary", ""), "missing_scenes": info.get("missing_scenes", [])}
         if res["ok"] and args.step == "videos" and not args.no_edit:
             ed = subprocess.run(
-                [sys.executable, str(C.TOOLKIT_ROOT / "vf.py"), "edit", slug, "--speed", str(args.speed), "--json"],
+                [sys.executable, str(C.TOOLKIT_ROOT / "vf.py"), "edit", slug, *(["--speed", str(args.speed)] if args.speed else []), "--json"],
                 capture_output=True, text=True, encoding="utf-8", errors="replace", cwd=str(C.PROJECT_ROOT), env=env,
             )
             res["ok"] = ed.returncode == 0

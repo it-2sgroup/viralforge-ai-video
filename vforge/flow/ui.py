@@ -223,7 +223,7 @@ def _submit_scene_to_flow_composer(
     pbox.click(force=True)
     page.wait_for_timeout(150)
     try:
-        page.keyboard.press("Control+A")
+        page.keyboard.press("ControlOrMeta+A")
         page.keyboard.press("Backspace")
     except Exception:
         pass

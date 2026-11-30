@@ -119,7 +119,7 @@ def create_flow_project(page, title: str, log: Callable[[str], None]) -> str:
         box = page.locator("input[aria-label*='tiêu đề'], input[aria-label*='title' i], input[type='text']").first
         if box.count() > 0 and box.is_visible():
             box.click(timeout=3000)
-            page.keyboard.press("Control+A")
+            page.keyboard.press("ControlOrMeta+A")
             page.keyboard.type(title, delay=15)
             page.keyboard.press("Enter")
             page.wait_for_timeout(1200)

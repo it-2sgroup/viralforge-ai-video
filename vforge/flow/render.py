@@ -11,6 +11,7 @@ from typing import Dict
 from typing import List
 from typing import Optional
 
+from vforge.config import defaults
 from vforge.flow.common import _attach_reference_image_if_present
 from vforge.flow.common import _count_rendering_cards_on_page
 from vforge.flow.common import _extract_all_video_urls_on_page
@@ -288,8 +289,8 @@ def run_project_scenes_worker(
                 # STEP 1: PARALLEL IMAGE GENERATION (Nano Banana 2.1 - 0 credits) WITH REFERENCE IMAGE
                 if gen_mode in ("image", "both"):
                     locked_img_model = flow_ui._configure_flow_settings_dynamic(
-                        page, media_type="image", aspect_ratio=aspect_ratio, fixed_model_name="Nano Banana 2.1"
-                    ) or "Nano Banana 2.1"
+                        page, media_type="image", aspect_ratio=aspect_ratio, fixed_model_name=defaults.DEFAULTS["image_model"]
+                    ) or defaults.DEFAULTS["image_model"]
                     tracker.log(f"🔒 [KHÓA MODEL HÌNH ẢNH CỐ ĐỊNH]: {locked_img_model} · Chế độ Bắn Song Song {parallel_window} cảnh/lô · {aspect_ratio} · x1")
                     known_imgs = set(flow_ui._extract_all_image_urls(page))
 
@@ -569,7 +570,7 @@ def run_quick_playground_worker(user_id: int, creation_id: int) -> None:
 
                 pbox = page.locator('div[contenteditable="true"]').first
                 pbox.click()
-                page.keyboard.press("Control+A")
+                page.keyboard.press("ControlOrMeta+A")
                 page.keyboard.press("Backspace")
                 pbox.fill(prompt.split("--ar")[0].strip())
                 page.wait_for_timeout(500)

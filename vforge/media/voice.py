@@ -6,6 +6,7 @@ import time
 from pathlib import Path
 from typing import List
 
+from vforge.config import defaults
 from vforge.core import database as core_db
 from vforge.media import assemble as media_assemble
 from vforge.flow import tracker as flow_tracker
@@ -70,8 +71,8 @@ def run_elevenlabs_voice_worker(
     tracker = flow_tracker.get_user_tracker(user_id)
 
     api_key = (api_key_override or os.environ.get("ELEVENLABS_API_KEY") or "").strip()
-    voice_id = (voice_id_override or os.environ.get("ELEVENLABS_VOICE_ID") or "pNInz6obpgDQGcFmaJgB").strip()
-    model_id = (os.environ.get("ELEVENLABS_MODEL_ID") or "eleven_v3").strip()
+    voice_id = (voice_id_override or defaults.get("voice_id")).strip()
+    model_id = defaults.get("voice_model").strip()
 
     if not api_key:
         tracker.start("Tạo Giọng Đọc Biểu Cảm ElevenLabs v3", 1)
@@ -96,7 +97,7 @@ def run_elevenlabs_voice_worker(
         return
 
     p_dict = dict(proj)
-    speed = max(0.5, min(2.5, float(p_dict.get("speed_multiplier") or 1.55)))
+    speed = defaults.speed(p_dict.get("speed_multiplier"))
     ar = p_dict.get("aspect_ratio") or "9:16"
     w, h = media_assemble.aspect_to_size(ar)
 
@@ -170,7 +171,7 @@ def run_elevenlabs_voice_worker(
                 tempo = 1.0
 
             fitted_wav = voice_dir / f"scene_{sc_order:02d}_fitted.wav"
-            af_chain = f"atempo={tempo:.3f},loudnorm=I=-14:TP=-1.0:LRA=9,apad=whole_dur={dur:.3f}"
+            af_chain = f"atempo={tempo:.3f},loudnorm=I={defaults.get('loudness_lufs'):g}:TP={defaults.get('true_peak_db'):g}:LRA=9,apad=whole_dur={dur:.3f}"
             subprocess.run(
                 [
                     "ffmpeg", "-y", "-i", str(trimmed_wav),
