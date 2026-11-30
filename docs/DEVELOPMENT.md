@@ -1,33 +1,45 @@
 # DEVELOPMENT — sửa chính toolkit (vai trò DEVELOPER)
 
-Đọc file này khi bạn **thêm tính năng hoặc sửa lỗi của toolkit**. Khi chỉ tạo video, bạn là OPERATOR: đọc `AGENTS.md` và **không sửa repo**.
+Đọc file này khi bạn **thêm tính năng hoặc sửa lỗi của toolkit**. Khi chỉ tạo video, bạn là OPERATOR: đọc `AGENTS.md` và **không sửa Core**.
 
 ## Nguyên tắc
-1. Repo là **toolkit cố định**: chỉ đổi khi có tính năng hoặc sửa lỗi có chủ đích. Dữ liệu chạy (dự án, DB, cookie, `.env`, hồ sơ Chrome, video) nằm trong **workspace** ngoài repo; code không bao giờ ghi vào repo.
-2. Mọi đường dẫn dữ liệu đi qua `vforge/core/paths.py` (`data_root()`, `kit_root()`, `debug_path()`, `safe_join()`); không dùng `Path(__file__)` cho dữ liệu.
-3. Không hai phiên agent dùng chung một thư mục: phiên **dev** làm trong repo trên nhánh riêng, phiên **operator** làm trong workspace.
-4. Không đổi hành vi khi refactor. Hành vi chỉ đổi trong commit riêng, có test, có dòng trong `CHANGELOG.md`.
+1. Có hai bản code: **repo phát triển** (bản clone để sửa, trên nhánh riêng) và **Core đã cài** (`$VF_HOME`, chỉ đọc, do `setup` tạo). Không bao giờ sửa Core đã cài; sửa ở repo phát triển rồi cài lại bằng `setup`.
+2. Dữ liệu chạy (dự án, DB, cookie, `.env`, hồ sơ Chrome, video) nằm trong **workspace**; code không bao giờ ghi vào Core. Mọi đường dẫn dữ liệu đi qua `vforge/core/paths.py` (`data_root()`, `kit_root()`, `safe_join()`, `ensure_in_workspace()`); không dùng `Path(__file__)` cho dữ liệu.
+3. Mọi giá trị mặc định nằm trong `vforge/config/defaults.py`. Không viết tên sản phẩm, thương hiệu, ngành, thị trường hay đường dẫn tuyệt đối vào code, test, tài liệu; dữ liệu ngách là JSON (`examples/niches/` hoặc `<workspace>/niches/`).
+4. Không hai phiên agent dùng chung một thư mục: phiên **dev** làm trong repo phát triển, phiên **operator** làm trong workspace.
+5. Không đổi hành vi khi refactor. Hành vi chỉ đổi trong commit riêng, có test, có dòng trong `CHANGELOG.md`.
 
 ## Quy trình
 ```powershell
 git switch -c feat/<tên>            # hoặc fix/<tên>
 $env:PYTHONUTF8 = "1"
-python -m unittest discover -s tests -t . -v      # bộ test đầy đủ (khoảng 40 giây, không cần Google Flow)
+python -m unittest discover -s tests -t . -v      # bộ test đầy đủ (khoảng 1 phút, không cần Google Flow)
+python vf.py check-clean                          # trước khi commit: không có tệp lạ trong repo
 ```
-`tests/__init__.py` đặt `VF_DEV=1` (cho phép chạy lệnh vận hành khi cây làm việc đang sửa dở) và `VF_ALLOW_LEGACY=1` (test dùng cách xác định đường dẫn cũ, đã chuyển hướng sang thư mục tạm). Người vận hành không bao giờ cần hai biến này. Khi chạy tay lệnh `gen`/`edit`/`retry`/`batch` trong lúc repo đang sửa dở, dùng `--allow-dirty` hoặc `$env:VF_DEV = "1"`.
+`tests/__init__.py` đặt `VF_DEV=1` (cho phép lệnh vận hành chạy khi cây làm việc đang sửa dở) và `VF_ALLOW_LEGACY=1` (test dùng cách xác định đường dẫn cũ, đã chuyển hướng sang thư mục tạm). Hai biến này chỉ có tác dụng trong repo phát triển; Core đã cài bỏ qua chúng. Khi chạy tay lệnh vận hành trong repo phát triển đang sửa dở: `$env:VF_DEV = "1"`.
 
-Viết lỗi → viết **test tái hiện trước** (phải đỏ trên code cũ) → sửa → xanh → commit. Test không bao giờ được chạm dữ liệu thật hoặc ghi vào repo: dùng `sandbox()` trong `tests/parity/harness.py` (thư mục tạm; nó cố tình báo lỗi nếu một đường dẫn cần chuyển hướng không tồn tại).
+Viết lỗi → viết **test tái hiện trước** (phải đỏ trên code cũ) → sửa → xanh → commit. Test không bao giờ chạm dữ liệu thật hoặc ghi vào repo: dùng `sandbox()` trong `tests/parity/harness.py`.
+
+## Thử như máy mới
+```powershell
+$T = "$env:TEMP\vf-try"
+.\setup.ps1 -CoreHome "$T\core" -Venv "$T\venv" -Workspace "$T\ws" -WithExample -SkipDeps   # dùng Python đang có, không cài gì
+& "$T\ws\vf.cmd" plan-validate demo-product --json
+& "$T\ws\vf.cmd" check-clean
+```
+Trên macOS/Linux: `./setup.sh --core-home /tmp/vf-try/core --venv /tmp/vf-try/venv --workspace /tmp/vf-try/ws --with-example --skip-deps`. `setup` chỉ cài những gì đã **commit**. Xoá thư mục thử: gỡ chỉ đọc trước (`attrib -R "$T\*" /S /D` hoặc `chmod -R u+w`).
 
 ## Các lớp bằng chứng
 | Lớp | Ở đâu | Bắt được gì |
 |---|---|---|
 | Unit/integration | `tests/test_*.py` | logic từng phần, kể cả server FastAPI thật qua HTTP |
 | Parity golden | `tests/parity/` | thay đổi ngoài ý muốn của: văn bản `-h` mọi lệnh, route/model Studio, schema DB, luồng dự án, ghép ffmpeg |
-| Repo sạch | `tests/parity/test_repo_stays_clean.py`, `tests/test_workspace.py` | code vận hành ghi vào repo (kể cả bytecode) |
+| Repo sạch | `tests/parity/test_repo_stays_clean.py`, `tests/test_workspace.py`, `vf check-clean` | code vận hành ghi vào repo (kể cả bytecode) |
+| Bảo vệ Core | `tests/test_core_protection.py` | niêm phong, cổng toàn vẹn, hook, `ensure_in_workspace`, cấu hình |
 | Không tên chưa định nghĩa | `tests/test_undefined_names.py` | sót tên khi chuyển code giữa module |
-| Hợp đồng | `tests/test_p7_examples_schemas.py` + `tests/contract/fingerprint.json` | đổi CLI/Studio/schema/layout mà không tăng `VERSION` |
+| Hợp đồng | `tests/test_examples_contract.py` + `tests/contract/fingerprint.json` | đổi CLI/Studio/schema/layout mà không tăng `VERSION` |
 
-Phần Playwright điều khiển Google Flow **không** kiểm thử tự động được: sau thay đổi ở `vforge/flow/{ui,render,chrome}.py` hãy render thử 1 cảnh thật (cần `vf flow-login`; tốn tín dụng).
+Phần Playwright điều khiển Google Flow **không** kiểm thử tự động được: sau thay đổi ở `vforge/flow/{ui,ui_labels,render,chrome,cleanup}.py` hãy render thử 1 cảnh thật (cần `vf flow-login`; tốn tín dụng).
 
 ## Khi nào đổi golden
 - Commit refactor: golden **không được** đổi.
@@ -36,16 +48,17 @@ Phần Playwright điều khiển Google Flow **không** kiểm thử tự độ
 python tests/parity/capture_golden.py --check            # xem lệch ở đâu
 python tests/parity/capture_golden.py --only cli_help    # ghi lại một bộ
 ```
-- Plan thật của bạn (không đưa vào repo vì có thể chứa thương hiệu): `python tests/parity/capture_real_plans.py --projects <thư-mục-projects> --out <file-ngoài-repo>.json [--check]`.
 
-## Thay đổi hợp đồng công khai
-Hợp đồng = tên lệnh/cờ, endpoint/model Studio, `schemas/*.json`, `layout_version`. Quy trình: sửa code → cập nhật golden → tăng `VERSION` (semver: sửa lỗi = PATCH, thêm lệnh/cờ/trường = MINOR, đổi/xoá = MAJOR) → thêm mục `## [x.y.z]` trong `CHANGELOG.md` → `python tests/contract/update_fingerprint.py` (từ chối chạy nếu quên tăng `VERSION`).
+## Thay đổi hợp đồng công khai và phát hành
+Hợp đồng = tên lệnh/cờ, endpoint/model Studio, `schemas/*.json`, `layout_version`, danh sách tệp sinh ra trong workspace. Quy trình: sửa code → cập nhật golden → tăng `VERSION` (semver: sửa lỗi = PATCH, thêm lệnh/cờ/trường = MINOR, đổi/xoá = MAJOR) → thêm mục `## [x.y.z]` trong `CHANGELOG.md` → `python tests/contract/update_fingerprint.py`. Phát hành: merge vào `main`, gắn tag `vX.Y.Z`; mỗi máy cập nhật bằng `setup.ps1 -Ref vX.Y.Z` (hoặc `./setup.sh --ref vX.Y.Z`) rồi `vf workspace upgrade` cho từng workspace.
 
 ## Thêm một thứ mới
-- **Lệnh CLI:** tạo `vforge/cli/commands/<họ>.py` (hàm `cmd_x(args) -> int`), đăng ký parser và `handlers` trong `vforge/cli/main.py`. Truy cập dịch vụ dùng chung qua `C.<tên>` (`from vforge.cli import common as C`) để test patch được một chỗ. Trả mã thoát `0/1/2`; hỗ trợ `--json`.
+- **Lệnh CLI:** tạo `vforge/cli/commands/<họ>.py` (hàm `cmd_x(args) -> int`), đăng ký parser và `handlers` trong `vforge/cli/main.py`. Truy cập dịch vụ dùng chung qua `C.<tên>` (`from vforge.cli import common as C`). Trả mã thoát `0/1/2`; hỗ trợ `--json`. Lệnh mới tự đi qua cổng toàn vẹn; chỉ thêm vào `integrity.EXEMPT_COMMANDS` nếu lệnh chỉ kiểm tra hoặc sửa chính bản cài.
+- **Ghi tệp:** đường dẫn đến từ người dùng hoặc DB phải qua `paths.ensure_in_workspace()` (ghi) hoặc `paths.safe_join()` (đọc).
+- **Giá trị mặc định mới:** thêm vào `DEFAULTS` (và `ENV_OVERRIDES` nếu cần) trong `vforge/config/defaults.py`.
 - **Endpoint Studio:** `vforge/studio/server.py`; ghi dữ liệu phải qua kiểm tra quyền (`_require_project_write`, `_require_scene_write`).
-- **Selector Google Flow:** chỉ trong `vforge/flow/ui.py` (và `common.py` cho phần dò DOM dùng chung).
-- **Dữ liệu ngách:** JSON trong `examples/niches/` (ví dụ) hoặc `<workspace>/niches/` (của bạn), không viết vào code.
+- **Selector Google Flow:** chỉ trong `vforge/flow/ui.py` / `common.py`; chữ trên nút đặt trong `vforge/flow/ui_labels.py` (đủ tiếng Việt và tiếng Anh).
+- **Tệp sinh ra trong workspace:** template trong `templates/workspace/`, khai báo ở `RENDERED_FILES` (làm mới được bằng `vf workspace upgrade`) hoặc `USER_FILES` (tạo một lần); tăng `LAYOUT_VERSION` khi bố cục đổi.
 
 ## Kiểm tra tay trước khi merge
-`python vf.py -h`, `python viralforge.py -h`, `python vf.py workspace doctor`, `python flow_web_studio.py --workspace <ws>` đăng nhập và xem một dự án. Không push nhánh hay merge `main` nếu người sở hữu repo chưa yêu cầu.
+`python vf.py -h`, `python vf.py check-clean`, thử cài như máy mới (mục trên), `vf studio` đăng nhập và xem một dự án. Không push nhánh hay merge `main` nếu người sở hữu repo chưa yêu cầu.

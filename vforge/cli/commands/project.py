@@ -66,6 +66,7 @@ def cmd_new(args: argparse.Namespace) -> int:
             "product_name_vi": manifest["product_or_topic"],
             "category": "product-demo",
             "mode": "discover_or_clone",
+            "_hint": "Thay mọi giá trị mẫu bằng dữ liệu thật từ nghiên cứu (insights.json, concepts.json); xoá khoá _hint.",
             "usps": [
                 "Điểm mạnh cốt lõi #1 của sản phẩm (USP 1)",
                 "Điểm mạnh cốt lõi #2 của sản phẩm (USP 2)",
@@ -76,14 +77,14 @@ def cmd_new(args: argparse.Namespace) -> int:
                 "Nỗi đau khách hàng #2 khi chưa có sản phẩm",
             ],
             "visual_triggers": [
-                "Hook 3 giây đầu: Kết quả hoàn hảo bóng như gương hoặc tương phản trước/sau",
-                "Cơ chế sản phẩm hoạt động trực quan trong 5 giây",
+                "Điểm nổ thị giác 3 giây đầu (lấy từ ý tưởng được chọn trong concepts.json)",
+                "Khoảnh khắc nhìn thấy sản phẩm hoạt động hoặc bằng chứng kết quả",
             ],
             "visual_anchors": {
-                "character_anchor": "Same 28-year-old Vietnamese woman with fair skin, tied-back dark hair, wearing matching dark-navy home loungewear",
-                "environment_anchor": "Same spacious sunlit Vietnamese living room with 80x80cm mirror-glossy white porcelain floor tiles",
+                "character_anchor": "Same <person: age, look, outfit> in every scene (or 'no person' / 'hands only')",
+                "environment_anchor": "Same <place: room or setting, light, key surfaces> in every scene",
                 "product_anchor": f"Exact reference product ({manifest['product_or_topic']})",
-                "camera_style": "9:16 vertical TikTok UGC review aesthetic, iPhone 16 Pro 4K 60fps, natural daylight, 1.55x speed",
+                "camera_style": f"{manifest['aspect_ratio']} vertical short-video look, natural light, handheld UGC",
             },
             "reference_images": [],
         }

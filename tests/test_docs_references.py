@@ -13,10 +13,13 @@ DOCS = ["AGENTS.md", "README.md", "README.vi.md", "CLAUDE.md", "docs/ARCHITECTUR
         ".claude/skills/viralforge-video/SKILL.md", ".agents/skills/viralforge-video/SKILL.md"]
 TEMPLATES = sorted(str(p.relative_to(REPO)).replace("\\", "/") for p in (REPO / "templates" / "workspace").glob("*.tmpl"))
 PREFIXES = ("vforge/", "examples/", "schemas/", "tests/", "docs/", "templates/")
-ROOT_FILES = ("vf.py", "viralforge.py", "flow_web_studio.py", "vf_boot.py", "run_web_studio.bat", "setup.ps1", "setup.bat",
+ROOT_FILES = ("vf.py", "flow_web_studio.py", "vf_boot.py", "setup.ps1", "setup.sh", "setup.bat", "viralforge.py", "run_web_studio.bat",
               "requirements.txt", "VERSION", "CHANGELOG.md", "AGENTS.md", "CLAUDE.md", "LICENSE", ".env.example", "flow_cookies.example.txt")
 REMOVED = ("cleanup_flow_cloud", "flow_auto", "viral_cloner", "generate_elevenlabs_voice_and_mux", "AGENT_GUIDE",
-           "prepare_fixed_model", "clear_studio_media", "ANALYSIS-AND-ROADMAP", "work_saiza", "flow_studio_app")
+           "prepare_fixed_model", "clear_studio_media", "ANALYSIS-AND-ROADMAP", "work_saiza", "flow_studio_app",
+           "viralforge.py", "run_web_studio.bat", "research-niche", "analyze-url", "--allow-dirty", "cleanup_tool", "cloud_cleanup")
+# Absolute paths of one machine never belong in the docs; examples use <workspace>, <thư-mục>, ~/...
+MACHINE_PATHS = ("D:\\project", "D:/project", "C:\\Users", "/Users/", "/home/")
 
 
 def read(rel: str) -> str:
@@ -42,6 +45,13 @@ class DocsTests(unittest.TestCase):
         for rel in DOCS + TEMPLATES:
             text = read(rel)
             offenders += [f"{rel}: {name}" for name in REMOVED if name in text]
+        self.assertEqual([], offenders)
+
+    def test_docs_hold_no_machine_specific_absolute_path(self) -> None:
+        offenders = []
+        for rel in DOCS + TEMPLATES:
+            text = read(rel)
+            offenders += [f"{rel}: {needle}" for needle in MACHINE_PATHS if needle in text]
         self.assertEqual([], offenders)
 
     def test_agents_md_commands_are_real_vf_commands(self) -> None:

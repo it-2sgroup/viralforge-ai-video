@@ -34,6 +34,13 @@ class NicheKnowledgeTests(unittest.TestCase):
         self.assertEqual("product-demo", profile.category)
         self.assertIn("đồ chơi cho mèo", profile.product_name_en)
 
+    def test_fallback_only_searches_douyin_with_a_real_chinese_name(self) -> None:
+        profile = ke.expand_idea("đồ chơi cho mèo", niche_dirs=[EXAMPLE_DIR])
+        self.assertEqual(("", [], [], []), (profile.product_name_zh, profile.douyin_zh_queries, profile.hashtags_zh, profile.search_urls["douyin_zh"]))
+        zh = ke.expand_idea("猫玩具", niche_dirs=[EXAMPLE_DIR])
+        self.assertEqual("猫玩具", zh.product_name_zh)
+        self.assertTrue(zh.douyin_zh_queries and all(q.startswith("猫玩具") for q in zh.douyin_zh_queries))
+
     def test_earlier_folder_wins_over_later_folder(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             mine = Path(tmp)

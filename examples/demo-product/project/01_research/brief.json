@@ -12,15 +12,19 @@
     "Bình thường hay rò rỉ làm ướt sách vở, túi xách"
   ],
   "visual_triggers": [
-    "Hook 3 giây đầu: cận cảnh hơi nước bốc lên khi rót nước nóng vào bình",
-    "Chứng minh: viên đá vẫn còn nguyên sau nhiều giờ trong bình"
+    "Hook 3 giây đầu: đồng hồ bấm giờ 8 tiếng bắt đầu chạy cạnh bình đá đặt trên giấy trắng",
+    "Chứng minh: đồng hồ về 0, giấy vẫn khô và đá còn nguyên trong cùng một khung hình"
   ],
   "visual_anchors": {
     "character_anchor": "Same 30-year-old creator with short black hair, wearing a plain grey hoodie",
     "environment_anchor": "Same bright minimal studio with a white desk and soft daylight",
     "product_anchor": "Exact reference product: matte blue 500ml insulated bottle with a white screw cap",
-    "camera_style": "9:16 vertical short-form video, crisp focus, natural light, 1.55x speed"
+    "camera_style": "9:16 vertical short-form video, crisp focus, natural light"
   },
-  "reference_images": ["reference/demo_product_front.png"],
-  "packaging_ref_images": ["reference/demo_product_front.png"]
+  "reference_images": [
+    "reference/demo_product_front.png"
+  ],
+  "packaging_ref_images": [
+    "reference/demo_product_front.png"
+  ]
 }

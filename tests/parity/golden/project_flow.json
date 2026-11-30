@@ -1,5 +1,6 @@
 {
   "brief_template": {
+    "_hint": "Thay mọi giá trị mẫu bằng dữ liệu thật từ nghiên cứu (insights.json, concepts.json); xoá khoá _hint.",
     "category": "product-demo",
     "mode": "discover_or_clone",
     "pain_points": [
@@ -14,14 +15,14 @@
       "Điểm mạnh cốt lõi #3 của sản phẩm (USP 3)"
     ],
     "visual_anchors": {
-      "camera_style": "9:16 vertical TikTok UGC review aesthetic, iPhone 16 Pro 4K 60fps, natural daylight, 1.55x speed",
-      "character_anchor": "Same 28-year-old Vietnamese woman with fair skin, tied-back dark hair, wearing matching dark-navy home loungewear",
-      "environment_anchor": "Same spacious sunlit Vietnamese living room with 80x80cm mirror-glossy white porcelain floor tiles",
+      "camera_style": "9:16 vertical short-video look, natural light, handheld UGC",
+      "character_anchor": "Same <person: age, look, outfit> in every scene (or 'no person' / 'hands only')",
+      "environment_anchor": "Same <place: room or setting, light, key surfaces> in every scene",
       "product_anchor": "Exact reference product (Demo Product)"
     },
     "visual_triggers": [
-      "Hook 3 giây đầu: Kết quả hoàn hảo bóng như gương hoặc tương phản trước/sau",
-      "Cơ chế sản phẩm hoạt động trực quan trong 5 giây"
+      "Điểm nổ thị giác 3 giây đầu (lấy từ ý tưởng được chọn trong concepts.json)",
+      "Khoảnh khắc nhìn thấy sản phẩm hoạt động hoặc bằng chứng kết quả"
     ]
   },
   "brief_validate_bad": {
@@ -152,7 +153,7 @@
   "exported_plan": {
     "aspect_ratio": "9:16",
     "locked_models": {
-      "image_model": "Nano Banana",
+      "image_model": "Nano Banana 2.1",
       "video_model": "Omni 1.2 Flash",
       "voice_id": "pNInz6obpgDQGcFmaJgB",
       "voice_model": "eleven_v3"
@@ -232,7 +233,7 @@
     "aspect_ratio": "9:16",
     "db_project_id": 1,
     "locked_models": {
-      "image_model": "Nano Banana",
+      "image_model": "Nano Banana 2.1",
       "video_model": "Omni 1.2 Flash",
       "voice_id": "pNInz6obpgDQGcFmaJgB",
       "voice_model": "eleven_v3"
@@ -248,7 +249,7 @@
     "aspect_ratio": "9:16",
     "db_project_id": 1,
     "locked_models": {
-      "image_model": "Nano Banana",
+      "image_model": "Nano Banana 2.1",
       "video_model": "Omni 1.2 Flash",
       "voice_id": "pNInz6obpgDQGcFmaJgB",
       "voice_model": "eleven_v3"

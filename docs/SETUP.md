@@ -1,195 +1,94 @@
-# Hướng Dẫn Cài Đặt (Setup) Trên Máy Mới — Giữ Repo Luôn Sạch 100%
+# SETUP — cài trên một máy mới (Windows, macOS, Linux)
 
-Tài liệu này hướng dẫn chi tiết cách clone và thiết lập **ViralForge AI Video** trên một máy tính mới để tạo video thương mại AI (Google Flow Veo/Omni song song + giọng đọc biểu cảm ElevenLabs v3 + hậu kỳ `1.55x`) mà **không bao giờ làm bẩn thư mục mã nguồn (Toolkit)**.
+Sau khi cài, máy có ba thứ tách biệt:
 
----
+| | Vị trí mặc định | Ghi chú |
+|---|---|---|
+| **Core** (code, chỉ đọc) | `~/.viralforge/core` | đổi bằng biến `VF_HOME` hoặc `-CoreHome` / `--core-home` |
+| **Môi trường Python** | `~/.viralforge/venv` | nằm ngoài Core |
+| **Workspace** (mọi dữ liệu) | do bạn chọn, ví dụ `~/viralforge-workspaces/<tên>` | `.env`, cookie, DB, dự án, video |
 
-## 1. Nguyên Tắc Cốt Lõi: Hai Thư Mục Tách Biệt
+## 1. Chuẩn bị
+- **Python 3.10+** (đã kiểm thử với 3.12) và **git**: bắt buộc.
+- **ffmpeg + ffprobe** trong `PATH`: cần cho bước ghép video. Windows: `winget install Gyan.FFmpeg`; macOS: `brew install ffmpeg`; Debian/Ubuntu: `sudo apt install ffmpeg`.
+- **Google Chrome** hoặc **Microsoft Edge** (hoặc Chromium trên Linux): cần cho Google Flow. Đăng nhập Flow cần màn hình (không chạy trên máy chủ không giao diện).
+- *(Tuỳ chọn)* **short-video-kit** clone riêng vào `<workspace>/tools/short-video-kit` (hoặc đặt biến `SVK_ROOT`) để `vf edit` biên dịch dự án Remotion.
 
-Khi cài đặt trên máy mới, hệ thống luôn tách thành **2 thư mục nằm cạnh nhau**:
+## 2. Cài Core và tạo workspace
+Clone repo về một chỗ bất kỳ (đây là bản để lấy setup; Core sẽ được cài sang chỗ cố định), rồi chạy:
 
-```text
-D:\project\
-  ├── viralforge-ai-video\      <-- 1. TOOLKIT (chỉ đọc, chứa code chuẩn từ GitHub, luôn sạch 100%)
-  │     ├── setup.ps1 / setup.bat
-  │     ├── vf.py / flow_web_studio.py / run_web_studio.bat
-  │     └── .venv\              <-- môi trường ảo Python (đã nằm trong .gitignore)
-  │
-  └── viralforge-workspace\     <-- 2. WORKSPACE (nơi mở AI Agent & lưu toàn bộ dự án, video, khóa)
-        ├── workspace.json      <-- đánh dấu đây là Workspace hợp lệ
-        ├── vf.cmd              <-- lệnh tắt gọi thẳng Python của `.venv` và `vf.py`
-        ├── AGENTS.md           <-- hướng dẫn tự động cho AI Agent (Claude Code, Antigravity, Cursor...)
-        ├── .env                <-- nơi duy nhất điền khóa API (ElevenLabs, cấu hình mặc định)
-        ├── flow_cookies.txt    <-- cookie dự phòng của tài khoản Flow #1
-        ├── flow_studio.db      <-- cơ sở dữ liệu dự án & tài khoản
-        ├── reference\          <-- ảnh sản phẩm thật dùng chung
-        ├── projects\<slug>\    <-- các dự án video AI
-        └── studio_storage\     <-- hồ sơ Chrome cố định (`chrome_flow_profile`) + file render
-```
-
-> **Quy tắc vàng:** Chỉ clone và chạy setup trong `viralforge-ai-video` đúng 1 lần đầu tiên. Khi làm video hằng ngày, **luôn mở AI Agent (Antigravity / Claude Code / Cursor) tại thư mục `viralforge-workspace`**.
-
----
-
-## 2. Phần Mềm Cần Cài Trước Trên Máy Mới (Prerequisites)
-
-Trước khi clone repo, máy mới cần cài sẵn 4 công cụ nền tảng sau:
-
-1. **Git**: tải tại https://git-scm.com/downloads (hoặc `winget install Git.Git`).
-2. **Python 3.12 trở lên**: tải tại https://www.python.org/downloads/
-   - **Quan trọng trên Windows:** Tích chọn ô **`Add python.exe to PATH`** ở màn hình cài đặt đầu tiên.
-3. **FFmpeg & FFprobe** (bắt buộc để ghép video `1.55x`, trích khung hình khóa và xử lý âm thanh `-14 LUFS`):
-   ```powershell
-   winget install Gyan.FFmpeg
-   ```
-   *(Sau khi cài xong `ffmpeg`, hãy tắt cửa sổ PowerShell cũ và mở cửa sổ mới để cập nhật `PATH`, kiểm tra bằng `ffmpeg -version`).*
-4. **Google Chrome** hoặc **Microsoft Edge** bản chính thức cài trên máy:
-   - Hệ thống điều khiển trực tiếp Chrome/Edge thật với hồ sơ cố định để giữ phiên Google Flow bền vững (**không** cần chạy `playwright install chromium`).
-
-*(Tuỳ chọn nâng cao)* Nếu muốn dùng thêm tính năng phân tích nhịp cắt tự động hoặc biên dịch sang dự án đồ họa chuyển động Remotion, sau khi tạo Workspace xong bạn có thể clone riêng bộ `short-video-kit` vào `<workspace>\tools\short-video-kit`, hoặc dùng bản đã có sẵn trên máy: `cmd /c mklink /J <workspace>\tools\short-video-kit D:\project\short-video-kit` (hoặc đặt biến môi trường `SVK_ROOT`). Khi có kit, `vf edit` tự biên dịch `project.json` cho Remotion.
-
----
-
-## 3. Cách 1: Cài Đặt Tự Động Bằng 1 Lệnh (`setup.ps1` / `setup.bat` — Khuyên Dùng)
-
-Mở **PowerShell** tại thư mục bạn muốn đặt dự án (ví dụ `D:\project`) và chạy:
-
+**Windows (PowerShell)**
 ```powershell
-git clone https://github.com/it-2sgroup/viralforge-ai-video.git
+git clone <url-repo> viralforge-ai-video
 cd viralforge-ai-video
-powershell -ExecutionPolicy Bypass -File .\setup.ps1
+.\setup.ps1 -Workspace "$HOME\viralforge-workspaces\main" -WithExample -SetDefault
 ```
-
-*(Hoặc mở File Explorer vào thư mục `viralforge-ai-video` vừa clone về và bấm đúp file `setup.bat`).*
-
-Nếu muốn đặt Workspace ở đường dẫn tuỳ chọn (ví dụ ổ `E:\my-video-workspace`):
-```powershell
-powershell -ExecutionPolicy Bypass -File .\setup.ps1 -Workspace "E:\my-video-workspace"
-```
-
-Script `setup.ps1` sẽ tự động thực hiện tuần tự 5 bước sạch sẽ:
-1. Kiểm tra phiên bản Python (`>= 3.12`), `ffmpeg`/`ffprobe` và Chrome/Edge.
-2. Tạo môi trường ảo `.venv` và cài toàn bộ thư viện trong `requirements.txt`.
-3. Khởi tạo thư mục `..\viralforge-workspace` ngoài repo kèm dự án mẫu trung tính (`demo-product`) và ghi con trỏ mặc định toàn máy (`~/.viralforge/workspace`).
-4. Chạy `.\vf workspace doctor` và `.\vf plan-validate demo-product` để xác nhận hệ thống hoạt động chuẩn.
-5. Giữ thư mục `viralforge-ai-video` sạch 100% (`toolkit_clean: true`).
-
----
-
-## 4. Cách 2: Cài Đặt Thủ Công Từng Lệnh
-
-Nếu bạn muốn tự chạy từng bước trên PowerShell (hoặc trên macOS / Linux):
-
-```powershell
-# 1. Clone toolkit và tạo môi trường ảo Python
-git clone https://github.com/it-2sgroup/viralforge-ai-video.git
+**macOS / Linux**
+```bash
+git clone <url-repo> viralforge-ai-video
 cd viralforge-ai-video
-python -m venv .venv
-.\.venv\Scripts\Activate.ps1
-pip install --upgrade pip
-pip install -r requirements.txt
-
-# 2. Khởi tạo Workspace ở NGOÀI thư mục repo (+ dự án mẫu + đặt làm mặc định toàn máy)
-python vf.py workspace init D:\project\viralforge-workspace --with-example --set-default
-
-# 3. Chuyển sang Workspace và kiểm tra sức khỏe hệ thống
-cd D:\project\viralforge-workspace
-.\vf workspace doctor
-.\vf plan-validate demo-product --no-sync-db
+./setup.sh --workspace ~/viralforge-workspaces/main --with-example --set-default
 ```
+`setup` làm, theo thứ tự (chạy lại bao nhiêu lần cũng được):
+1. kiểm tra Python, git, ffmpeg, trình duyệt;
+2. clone (hoặc cập nhật) Core vào `~/.viralforge/core`, ghim theo `-Ref` / `--ref` (tag, nhánh hoặc commit; mặc định nhánh chính của nguồn);
+3. tạo `~/.viralforge/venv` và cài `requirements.txt`;
+4. niêm phong Core (`.vf-install.json` chứa SHA-256 từng tệp) và đặt Core **chỉ đọc**;
+5. tạo workspace (hoặc làm mới launcher của workspace có sẵn);
+6. chạy `vf verify`.
 
----
+`setup` không đổi cài đặt hệ thống và không ghi biến môi trường. Muốn đặt Core chỗ khác: `-CoreHome <thư-mục>` / `--core-home <thư-mục>`, hoặc đặt biến `VF_HOME` trước khi chạy.
 
-## 5. Cấu Hình Khóa API (`.env`) & Đăng Nhập Google Flow Lần Đầu
-
-### Bước 5.1 — Điền khóa vào `<workspace>\.env`
-
-Mở file `.env` bên trong Workspace (tuyệt đối **không** tạo `.env` trong thư mục Toolkit và **không** dán API key vào khung chat với AI Agent):
-
-```powershell
-notepad D:\project\viralforge-workspace\.env
-```
-
-Các biến quan trọng trong `.env` (kế thừa từ `.env.example`):
+## 3. Điền khoá (người dùng tự làm)
+Mở `<workspace>/.env` bằng trình soạn thảo và điền khoá. **Không** dán khoá vào khung chat với agent, **không** tạo `.env` trong Core.
 
 | Biến | Ý nghĩa |
 |---|---|
-| `ELEVENLABS_API_KEY` | Khóa API ElevenLabs để tạo giọng đọc biểu cảm (`eleven_v3`) |
-| `ELEVENLABS_VOICE_ID` | ID giọng đọc mặc định (mặc định: `pNInz6obpgDQGcFmaJgB`) |
-| `ELEVENLABS_MODEL_ID` | Model giọng đọc (giữ cố định `eleven_v3`) |
-| `FLOW_PROJECT_URL` | Link project trên `https://flow.google.com` (để nguyên `YOUR_PROJECT_ID` hệ thống sẽ tự nhận/tạo) |
-| `FLOW_VIDEO_MODEL` | Model tạo video cố định (mặc định: `Omni 1.2 Flash`) |
-| `FLOW_IMAGE_MODEL` | Model tạo ảnh cố định (mặc định: `Nano Banana`) |
-| `DEFAULT_SPEED_MULTIPLIER` | Tốc độ hậu kỳ mặc định (`1.55`) |
-| `VF_ADMIN_PASSWORD` | *(Tuỳ chọn)* Đặt mật khẩu cố định cho tài khoản `admin` của Web Studio khi khởi tạo lần đầu |
+| `ELEVENLABS_API_KEY` | khoá ElevenLabs cho bước giọng đọc |
+| `ELEVENLABS_VOICE_ID`, `ELEVENLABS_MODEL_ID` | giọng và model (mặc định trong `vforge/config/defaults.py`) |
+| `FLOW_VIDEO_MODEL` | model video mặc định cho cảnh thường |
+| `DEFAULT_SPEED_MULTIPLIER`, `DEFAULT_ASPECT_RATIO` | tốc độ hậu kỳ và khung hình mặc định |
+| `VF_LANGUAGE`, `VF_MARKET` | ngôn ngữ và thị trường mặc định cho nghiên cứu và khung kịch bản |
+| `VF_STUDIO_PORT` | cổng Web Studio (mặc định 8765) |
+| `VF_ADMIN_PASSWORD` | *(tuỳ chọn)* mật khẩu ban đầu của tài khoản `admin` trên Web Studio |
 
-### Bước 5.2 — Đăng nhập Google Flow 1 lần duy nhất (`flow-login`)
+Các giá trị không bí mật cũng đặt được trong `<workspace>/config.json` (ví dụ `{"speed_multiplier": 1.4, "language": "en", "market": "US"}`).
 
-Tại thư mục Workspace (`D:\project\viralforge-workspace`), chạy:
-
+## 4. Đăng nhập Google Flow một lần
+Trong thư mục workspace (Windows: `.\vf`, macOS/Linux: `./vf`):
 ```powershell
 .\vf flow-login
+.\vf flow-doctor --json
 ```
+Một cửa sổ Chrome riêng (hồ sơ ở `<workspace>/studio_storage/chrome_flow_profile`) mở trang Flow; đăng nhập tài khoản Google có gói Flow. `flow-doctor` báo `"google_flow_cookie_alive": true` và `"elevenlabs_api_key_configured": true` là sẵn sàng. Nhiều tài khoản: `.\vf flow-accounts add --label "Flow #2"` rồi `.\vf flow-login --account 2`.
 
-- Một cửa sổ Google Chrome riêng biệt (lưu hồ sơ tại `<workspace>\studio_storage\chrome_flow_profile`) sẽ mở trang `https://labs.google/fx/vi/tools/flow`.
-- Bạn đăng nhập tài khoản Google (có gói Google AI Ultra / Flow) trực tiếp trên cửa sổ đó. Ngay khi vào được giao diện Flow, công cụ sẽ tự trích xuất cookie, lưu vào DB + `flow_cookies.txt` và đóng trình duyệt.
-- Kiểm tra lại trạng thái phiên đăng nhập và khóa ElevenLabs:
-  ```powershell
-  .\vf flow-doctor --json
-  ```
-  Kết quả báo `"google_flow_cookie_alive": true` và `"elevenlabs_key_present": true` là sẵn sàng 100%!
-
-### Bước 5.3 — *(Tuỳ chọn)* Thêm nhiều tài khoản Google Flow để render siêu tốc song song
-
-Khi có từ 2 tài khoản Google Flow trở lên, hệ thống tự động chia cảnh của 1 dự án qua tất cả tài khoản rảnh cùng lúc (mỗi tài khoản đồng thời bắn 5 cảnh song song `Fire-and-Collect`):
-
+## 5. Web Studio
 ```powershell
-.\vf flow-accounts add --label "Flow #2"
-.\vf flow-login --account 2
-.\vf flow-doctor --all --json
+.\vf studio            # http://127.0.0.1:8765
+```
+Đăng nhập lần đầu: tài khoản `admin`, mật khẩu là `VF_ADMIN_PASSWORD` hoặc nằm trong `<workspace>/.initial_admin_password` (đổi mật khẩu rồi xoá tệp đó). Khi Studio chạy, tiến trình nền giữ phiên Flow sống mỗi 15 phút.
+
+## 6. Làm việc với agent
+1. Mở Claude Code / Cursor / Antigravity **trong thư mục workspace** (không mở trong Core). Workspace đã có `AGENTS.md`, `CLAUDE.md` và `.claude/settings.json` (chặn ghi vào Core, chặn đọc bí mật).
+2. Bỏ ảnh sản phẩm thật vào `<workspace>/reference/`.
+3. Giao việc bằng tiếng Việt; agent làm theo 5 giai đoạn trong `AGENTS.md` của Core.
+
+## 7. Cập nhật và kiểm tra
+```powershell
+.\setup.ps1 -Ref v2.0.0                  # cập nhật Core (macOS/Linux: ./setup.sh --ref v2.0.0)
+.\vf workspace upgrade                   # làm mới launcher và luật agent của workspace hiện tại
+.\vf verify                              # Python, thư viện, ffmpeg, trình duyệt, Core, workspace
+.\vf check-clean                         # Core có còn đúng bản đã niêm phong không
+.\vf new-workspace khach-hang-b          # thêm một workspace (ở ~/viralforge-workspaces/ hoặc $VF_WORKSPACES)
 ```
 
----
-
-## 6. Khởi Chạy Giao Diện Web Studio (`http://127.0.0.1:8765`)
-
-Nhờ đã bật `--set-default` khi khởi tạo Workspace, bạn có thể bật Web Studio bằng 1 trong 2 cách:
-
-- **Cách nhanh (bấm đúp):** Bấm đúp file `run_web_studio.bat` trong thư mục `viralforge-ai-video`.
-- **Cách dòng lệnh:**
-  ```powershell
-  D:\project\viralforge-ai-video\.venv\Scripts\python.exe D:\project\viralforge-ai-video\flow_web_studio.py --port 8765
-  ```
-
-**Thông tin đăng nhập lần đầu trên máy mới:**
-- Tên đăng nhập: `admin`
-- Mật khẩu: Nếu bạn không đặt sẵn `VF_ADMIN_PASSWORD` trong `.env`, hệ thống tự sinh mật khẩu ngẫu nhiên an toàn và lưu tại file `<workspace>\.initial_admin_password`. Mở file đó để lấy mật khẩu đăng nhập rồi đổi mật khẩu ngay trên Web Studio (và xoá file `.initial_admin_password`).
-- Khi Web Studio đang chạy nền, luồng tự động xoay cookie (`keep-alive daemon`) sẽ đánh thức hồ sơ Chrome ngầm mỗi 15 phút để giữ phiên Google Flow luôn sống.
-
----
-
-## 7. Mở AI Agent & Bắt Đầu Sản Xuất Video Hằng Ngày
-
-1. Mở **Antigravity / Claude Code / Cursor** và chọn **Open Folder** vào đúng thư mục **`D:\project\viralforge-workspace`** (không mở vào `viralforge-ai-video`).
-2. Bỏ ảnh chụp thật của sản phẩm (rõ bao bì mặt trước, phụ kiện...) vào thư mục `D:\project\viralforge-workspace\reference\`.
-3. Giao yêu cầu cho AI Agent bằng tiếng Việt (ví dụ: *"Tạo video 15 cảnh 38s cho sản phẩm trong thư mục reference theo kịch bản..."* hoặc đưa link TikTok mẫu). Agent sẽ tự đọc `AGENTS.md` và điều khiển lệnh `.\vf` theo chuẩn 5 giai đoạn:
-   ```powershell
-   .\vf new ten-du-an --title "Tên Dự Án" --product "Tên Sản Phẩm" --scenes 12 --duration 36
-   .\vf brief-validate ten-du-an --json
-   .\vf plan-validate ten-du-an --json
-   .\vf gen ten-du-an --step videos --parallel-window 5
-   .\vf gen ten-du-an --step voice
-   .\vf edit ten-du-an --speed 1.55 --json
-   ```
-
----
-
-## 8. Xử Lý Nhanh Các Tình Huống Thường Gặp Trên Máy Mới
-
-| Triệu chứng | Nguyên nhân & Cách xử lý |
+## 8. Xử lý nhanh
+| Triệu chứng | Cách xử lý |
 |---|---|
-| `Workspace ... nằm trong thư mục toolkit` | Bạn đặt đường dẫn Workspace nằm bên trong `viralforge-ai-video`. Hãy chọn thư mục nằm ngoài repo (ví dụ `D:\project\viralforge-workspace`). |
-| `Toolkit đang có file bị sửa` khi chạy `gen`/`edit` | Bạn lỡ sửa một file đã commit trong `viralforge-ai-video`. Chạy `git -C D:\project\viralforge-ai-video checkout -- .` để khôi phục repo về trạng thái sạch. |
-| `google_flow_cookie_alive: false` | Phiên đăng nhập hết hạn hoặc chưa đăng nhập. Chạy `.\vf flow-login` trong Workspace để làm mới phiên. |
-| Báo thiếu `ffmpeg` dù vừa chạy `winget install` | Cửa sổ PowerShell/IDE chưa nạp lại biến `PATH` mới. Hãy đóng hẳn Terminal / IDE rồi mở lại. |
-| Lần đầu chạy `research-add` hơi lâu (~1–2 phút) | Thư viện `faster-whisper` tự tải model nhận diện giọng nói về cache máy trong lần chạy đầu tiên; các lần sau chạy tức thì. |
+| `Core đã cài bị thay đổi ... bị chặn` | Có tệp trong Core bị sửa, xoá hoặc thêm (`vf check-clean` liệt kê). Chạy lại `setup` để khôi phục. |
+| `Workspace ... nằm trong thư mục toolkit` / `chứa cả thư mục toolkit` | Chọn workspace là thư mục riêng, không lồng với Core. |
+| `Chưa cấu hình workspace` | Chạy lệnh trong thư mục workspace, hoặc dùng `--workspace <thư-mục>` / biến `VF_WORKSPACE`. |
+| `google_flow_cookie_alive: false` | Phiên hết hạn: `vf flow-login`. |
+| Thiếu `ffmpeg` dù vừa cài | Mở lại terminal / IDE để nạp `PATH` mới. |
+| Lần đầu `research-add` chậm | `faster-whisper` tải model nhận dạng giọng nói về máy ở lần đầu (hỏi người dùng trước khi chạy). |
+| Không xoá được thư mục Core cũ | Core chỉ đọc: gỡ trước bằng `attrib -R <core>\* /S /D` (Windows) hoặc `chmod -R u+w <core>`. |

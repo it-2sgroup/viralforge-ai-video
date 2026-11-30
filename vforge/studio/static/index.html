@@ -4,8 +4,8 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Flow Studio — Xưởng Video AI</title>
-  <script src="/static/js/theme.js?v=20261204"></script>
-  <link rel="stylesheet" href="/static/styles.css?v=20261204" />
+  <script src="/static/js/theme.js?v=20261130"></script>
+  <link rel="stylesheet" href="/static/styles.css?v=20261130" />
 </head>
 <body>
 
@@ -322,7 +322,7 @@
         </div>
         <div class="field-col">
           <label for="quickPromptInput">Prompt (Anh hoặc Việt)</label>
-          <input type="text" id="quickPromptInput" placeholder="VD: Cinematic macro shot of pouring hot espresso over ice cubes in morning sunlight..." />
+          <input type="text" id="quickPromptInput" placeholder="VD: Cinematic macro shot of &lt;sản phẩm&gt; on a clean table in soft morning light, slow push-in..." />
         </div>
         <button type="button" class="btn-primary" data-ui="submitQuickCreation"><svg class="ic"><use href="#i-rocket"/></svg>Tạo ngay</button>
       </div>
@@ -413,7 +413,7 @@
       </div>
       <div class="field-col" id="mvNewWrap" hidden>
         <label for="mvNewTitle">Tên chiến dịch mới</label>
-        <input type="text" id="mvNewTitle" placeholder="VD: Cà phê ủ lạnh — đợt 12.12" />
+        <input type="text" id="mvNewTitle" placeholder="VD: &lt;Tên sản phẩm&gt; — đợt khuyến mãi" />
       </div>
       <div class="note-box">Kịch bản, ảnh, clip và video final đi theo video. Nếu chiến dịch cũ chỉ là chiến dịch tự tạo cho riêng video này thì sẽ được xóa khi trống.</div>
       <div class="modal-actions">
@@ -435,11 +435,11 @@
       </div>
       <div class="field-col">
         <label for="ncTitle">Tên chiến dịch</label>
-        <input type="text" id="ncTitle" placeholder="VD: Cà phê ủ lạnh — đợt 12.12" />
+        <input type="text" id="ncTitle" placeholder="VD: &lt;Tên sản phẩm&gt; — đợt khuyến mãi" />
       </div>
       <div class="field-col">
         <label for="ncTopic">Sản phẩm / chủ đề chính</label>
-        <input type="text" id="ncTopic" placeholder="VD: Cà phê ủ lạnh NHẸ" />
+        <input type="text" id="ncTopic" placeholder="VD: &lt;Tên sản phẩm hoặc dịch vụ&gt;" />
       </div>
       <div class="field-col">
         <label for="ncNotes">Ghi chú <span class="hint">(tuỳ chọn)</span></label>
@@ -496,7 +496,7 @@
       </div>
       <div class="field-col">
         <label for="npTitle">Tên video</label>
-        <input type="text" id="npTitle" placeholder="VD: TVC máy pha cà phê mini / Phim ngắn / Review sản phẩm..." />
+        <input type="text" id="npTitle" placeholder="VD: &lt;Tên sản phẩm&gt; — review / TVC / phim ngắn..." />
       </div>
       <div class="grid-ratio">
         <div class="field-col">
@@ -519,7 +519,7 @@
       <div class="grid-topic">
         <div class="field-col">
           <label for="npTopic">Chủ đề / nhân vật / sản phẩm chính</label>
-          <input type="text" id="npTopic" placeholder="VD: Bình giữ nhiệt inox 304..." />
+          <input type="text" id="npTopic" placeholder="VD: &lt;Tên sản phẩm, dịch vụ hoặc chủ đề&gt;..." />
         </div>
         <div class="field-col">
           <label for="npSceneCount">Số cảnh</label>
@@ -717,11 +717,11 @@
       </div>
       <div class="field-col">
         <label for="nuUsername">Tên đăng nhập</label>
-        <input type="text" id="nuUsername" placeholder="VD: editor_minh" />
+        <input type="text" id="nuUsername" placeholder="VD: editor_01 (chữ thường, không dấu)" />
       </div>
       <div class="field-col">
         <label for="nuDisplayName">Tên hiển thị</label>
-        <input type="text" id="nuDisplayName" placeholder="VD: Minh (Video Editor)" />
+        <input type="text" id="nuDisplayName" placeholder="VD: Tên hiển thị (Vai trò)" />
       </div>
       <div class="field-col">
         <label for="nuPassword">Mật khẩu khởi tạo</label>
@@ -790,6 +790,6 @@
   <!-- Toasts -->
   <div id="toastStack" class="toast-stack" aria-live="polite"></div>
 
-  <script type="module" src="/static/js/studio.js?v=20261204"></script>
+  <script type="module" src="/static/js/studio.js?v=20261130"></script>
 </body>
 </html>

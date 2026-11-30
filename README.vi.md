@@ -2,76 +2,68 @@
 
 [English](README.md) | **Tiếng Việt**
 
-Biến một ý tưởng thành video dọc ngắn hoàn chỉnh (TikTok Shop / Reels / Shorts) bằng AI: nghiên cứu nội dung đã viral, dựng lại từng cảnh, tạo clip bằng Google Flow (Veo / Omni), lồng giọng ElevenLabs, ghép video chính.
+Biến một ý tưởng về bất kỳ chủ đề nào thành video dọc ngắn hoàn chỉnh (TikTok Shop / Reels / Shorts) bằng AI: nghiên cứu video đã viral, dựng lại từng cảnh, tạo clip bằng Google Flow (Veo / Omni), thêm giọng đọc ElevenLabs, ghép video hoàn chỉnh.
 
-AI agent là bộ não sáng tạo (viết `brief.json` và `plan.json`); toolkit này là đôi tay chính xác: kiểm tra, render, thử lại, ghép. **Không cần API LLM bên ngoài.**
+AI agent là bộ não sáng tạo (viết `brief.json` và `plan.json`); toolkit này là tay chân thực thi: kiểm tra, render, làm lại cảnh lỗi và ghép video. **Không cần API LLM bên ngoài.** Code không gắn với sản phẩm, thương hiệu hay ngách nào: kiến thức ngách là dữ liệu JSON, giá trị mặc định nằm ở `vforge/config/defaults.py`.
 
-## Hai thư mục, hai vai trò
+## Core và workspace
 
-| | Toolkit (repo này) | Workspace |
+| | Core (repo này, cài chỉ đọc) | Workspace |
 |---|---|---|
-| Chứa | code, schema, template, ví dụ, tài liệu, test | dự án, ảnh sản phẩm, database, `.env`, cookie, hồ sơ Chrome, video |
-| Khi tạo video | chỉ đọc, luôn sạch | nơi duy nhất được ghi |
-| Đổi khi nào | có tính năng mới / sửa lỗi (nhánh riêng + test + `CHANGELOG.md`) | liên tục |
+| Ở đâu | `~/.viralforge/core` (hoặc `$VF_HOME`) | thư mục bất kỳ, ví dụ `~/viralforge-workspaces/<tên>` |
+| Chứa | code, schema, template, ví dụ, tài liệu, test | dự án, ảnh sản phẩm, DB, `.env`, cookie, hồ sơ Chrome, video |
+| Khi làm video | chỉ đọc, niêm phong SHA-256 | nơi duy nhất được ghi |
+| Thay đổi khi | cài bản phát hành mới bằng `setup` | liên tục |
 
-Agent vận hành được dặn không sửa toolkit (`AGENTS.md` của workspace, cộng luật quyền trong `.claude/settings.json`); các lệnh vận hành từ chối chạy nếu file đã commit của toolkit bị sửa.
+Nhiều lớp ngăn agent sửa Core: luật trong `AGENTS.md`, cài chỉ đọc, một cổng kiểm tra toàn vẹn trước mọi lệnh `vf`, kiểm tra đường dẫn trước mọi lần ghi, luật chặn và hook `PreToolUse` của Claude Code trong mỗi workspace. Xem [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## Cài đặt (máy mới)
 
-Cần Python 3.12+, `ffmpeg`/`ffprobe` trong PATH và đã cài Chrome hoặc Edge. Xem hướng dẫn đầy đủ từng bước tại [docs/SETUP.md](docs/SETUP.md) (hoặc chạy tự động bằng `setup.ps1` / `setup.bat`):
+Cần Python 3.10+, git, `ffmpeg`/`ffprobe` trong PATH và Chrome, Edge hoặc Chromium. Hướng dẫn đầy đủ: [docs/SETUP.md](docs/SETUP.md).
 
 ```powershell
-git clone https://github.com/it-2sgroup/viralforge-ai-video.git
-cd viralforge-ai-video
-powershell -ExecutionPolicy Bypass -File .\setup.ps1   # tự tạo .venv, cài gói và khởi tạo ..\viralforge-workspace
+git clone <url-repo> viralforge-ai-video ; cd viralforge-ai-video
+.\setup.ps1 -Workspace "$HOME\viralforge-workspaces\main" -WithExample -SetDefault      # Windows
 ```
-
-Hoặc cài thủ công từng lệnh:
-
-```powershell
-python -m venv .venv ; .venv\Scripts\activate
-pip install -r requirements.txt
-
-python vf.py workspace init D:\project\viralforge-workspace --with-example --set-default
-notepad D:\project\viralforge-workspace\.env                                  # tự điền khoá vào đây
-cd D:\project\viralforge-workspace                                            # mở agent tại đây
-.\vf workspace doctor                                                         # kiểm tra workspace, ffmpeg, Chrome, .env (không in bí mật)
-.\vf plan-validate demo-product                                               # thử dự án mẫu
+```bash
+git clone <url-repo> viralforge-ai-video && cd viralforge-ai-video
+./setup.sh --workspace ~/viralforge-workspaces/main --with-example --set-default        # macOS / Linux
 ```
-Bộ dựng `short-video-kit` clone riêng vào `<workspace>\tools\short-video-kit` (tuỳ chọn; cần cho đồ hoạ chuyển động và phân tích nhịp cắt).
+`setup` cài Core vào `~/.viralforge/core`, môi trường Python vào `~/.viralforge/venv`, niêm phong Core và đặt chỉ đọc, tạo workspace rồi chạy `vf verify`. Chạy lại bất cứ lúc nào để cập nhật (`-Ref <tag>` / `--ref <tag>`) hoặc sửa lành. Sau đó tự điền khoá vào `<workspace>/.env` và mở agent trong thư mục workspace.
 
-## Dùng hằng ngày
+## Dùng hằng ngày (trong workspace: `.\vf` trên Windows, `./vf` trên macOS/Linux)
 
 ```powershell
-.\vf new video-cua-toi --title "Video của tôi" --product "Sản phẩm"   # khung dự án
-# agent viết projects\video-cua-toi\01_research\brief.json và 02_plan\plan.json (schemas\*.json)
+.\vf new video-cua-toi --title "Video của tôi" --product "Sản phẩm của tôi"   # thư mục projects/video-cua-toi/
+# agent nghiên cứu rồi viết 01_research/brief.json và 02_plan/plan.json (schemas/*.json)
 .\vf plan-validate video-cua-toi --json
-.\vf flow-login                                                       # 1 lần: đăng nhập Google Flow trong hồ sơ Chrome cố định
-.\vf gen video-cua-toi --step videos                                  # render (nhiều cảnh song song; hỗ trợ nhiều tài khoản Flow)
-.\vf edit video-cua-toi --speed 1.55 --json                           # video chính 04_edit\merged_master.mp4
-.\vf retry video-cua-toi --scenes 3 --ref reference\mat-truoc.png     # tạo lại cảnh lỗi
-python flow_web_studio.py --workspace D:\project\viralforge-workspace # Web Studio tại http://localhost:8765
+.\vf flow-login                                                    # một lần: đăng nhập Google Flow trong hồ sơ Chrome riêng
+.\vf gen video-cua-toi --step videos                               # render (nhiều cảnh song song, hỗ trợ nhiều tài khoản Flow)
+.\vf edit video-cua-toi --json                                     # video hoàn chỉnh 04_edit/merged_master.mp4
+.\vf retry video-cua-toi --scenes 3 --ref reference/mat-truoc.png  # tạo lại một cảnh lỗi
+.\vf studio                                                        # Web Studio tại http://127.0.0.1:8765
+.\vf verify ; .\vf check-clean ; .\vf new-workspace khach-hang-b   # kiểm tra cài đặt, thêm workspace
 ```
-`vf -h` liệt kê mọi lệnh; tất cả hỗ trợ `--json` và thoát với `0` ổn, `1` lỗi đầu vào, `2` lỗi lúc chạy. Dữ liệu của bố cục cũ (nằm trong repo) chuyển bằng `vf workspace migrate --from <repo cũ> --dry-run` (chỉ sao chép, không xoá).
+`vf -h` liệt kê mọi lệnh; mọi lệnh hỗ trợ `--json` và thoát với `0` thành công, `1` lỗi đầu vào, `2` lỗi lúc chạy.
 
-## Cấu trúc toolkit
+## Bố cục Core
 
 ```text
-vf.py, viralforge.py     entrypoint mỏng           vforge/cli      lệnh (mỗi họ lệnh một module)
-vforge/core              paths/workspace, database vforge/flow     Google Flow: accounts, lock, chrome, ui, render ...
-vforge/media             ghép ffmpeg, giọng nói    vforge/studio   Web Studio (FastAPI)
-vforge/research          từ khoá, harvester, deconstructor, tiktok
-schemas/  examples/  templates/workspace/  tests/  docs/  VERSION  CHANGELOG.md
+vf.py, flow_web_studio.py   entrypoint mỏng         vforge/cli      lệnh (mỗi họ lệnh một module)
+vforge/config               giá trị mặc định        vforge/core     paths, integrity, workspace, database ...
+vforge/flow                 tự động hoá Google Flow vforge/media    ghép ffmpeg, giọng đọc
+vforge/studio               Web Studio (FastAPI)    vforge/research playbook, evidence, keywords ...
+schemas/  examples/  templates/workspace/  integrations/  tests/  docs/  setup.ps1  setup.sh  VERSION  CHANGELOG.md
 ```
-Chi tiết: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Làm việc trên chính toolkit: [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md). Cho AI agent: [AGENTS.md](AGENTS.md).
+Sửa chính toolkit: [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md). Dành cho AI agent: [AGENTS.md](AGENTS.md). Nâng cấp từ 1.x: xem `CHANGELOG.md` (2.0.0, mục "Chuyển đổi").
 
 ## Bảo mật
 
-`.env`, `flow_cookies.txt`, `*.db`, hồ sơ Chrome và media nằm trong workspace và bị git bỏ qua; **không bao giờ commit cookie hay khoá API**. Web Studio chỉ bind `127.0.0.1`, cần đăng nhập, chỉ phục vụ media cho phiên đã đăng nhập và chỉ từ thư mục dự án.
+`.env`, `flow_cookies.txt`, `*.db`, hồ sơ Chrome và media sinh ra nằm trong workspace và bị git bỏ qua; **không bao giờ commit cookie hay API key**. Web Studio chỉ nghe `127.0.0.1`, cần đăng nhập, chỉ phục vụ media cho phiên đã đăng nhập và chỉ từ thư mục dự án.
 
-## Tuyên bố miễn trừ
+## Miễn trừ trách nhiệm
 
-Dự án tự động hoá dịch vụ web của bên thứ ba bằng cookie tài khoản của chính bạn; hãy bảo đảm việc dùng tuân thủ điều khoản của họ. TikTok, Google Flow/Veo và ElevenLabs là nhãn hiệu của chủ sở hữu và dự án này không liên kết với họ.
+Dự án tự động hoá các dịch vụ web bên thứ ba bằng cookie tài khoản của chính bạn; hãy bảo đảm việc sử dụng tuân thủ điều khoản của các dịch vụ đó. TikTok, Google Flow/Veo và ElevenLabs là thương hiệu của chủ sở hữu tương ứng; dự án này không liên kết với họ.
 
 ## Giấy phép
 

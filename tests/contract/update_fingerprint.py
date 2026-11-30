@@ -14,7 +14,7 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO))
 
-from tests.test_p7_examples_schemas import ContractTests  # noqa: E402
+from tests.test_examples_contract import ContractTests  # noqa: E402
 
 
 def main() -> int:

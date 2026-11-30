@@ -10,6 +10,7 @@ from typing import Optional
 from vforge.flow.common import FLOW_BASE_URL
 from vforge.flow.common import parse_cookies_any_format
 from vforge.core import database as core_db
+from vforge.core import paths
 from vforge.flow import lock as flow_lock
 
 
@@ -28,7 +29,11 @@ def profile_dir_for(acc: Optional[dict]) -> Path:
         return CHROME_PROFILE_DIR
     custom = (acc.get("profile_dir") or "").strip()
     if custom:
-        return core_db.MEDIA_STORAGE_DIR / custom  # an absolute path stays absolute
+        # A custom profile folder must stay inside the workspace (never in the Core, never anywhere else).
+        safe = paths.safe_join(core_db.MEDIA_STORAGE_DIR, custom)
+        if safe is None:
+            raise ValueError(f"profile_dir `{custom}` của tài khoản Flow #{acc.get('id')} phải là đường dẫn tương đối trong studio_storage/.")
+        return safe
     if int(acc.get("id") or 1) == 1:
         return CHROME_PROFILE_DIR
     return core_db.MEDIA_STORAGE_DIR / f"chrome_flow_profile_{int(acc['id'])}"

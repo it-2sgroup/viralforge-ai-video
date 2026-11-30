@@ -40,7 +40,7 @@ def _prompt_match_score(candidate_text: str, scene_prompt: str) -> float:
         return 0.75
 
     # Token Jaccard / coverage on distinctive words (>= 4 chars)
-    stop = {"with", "from", "into", "that", "this", "same", "shot", "video", "commercial", "vertical", "floor", "white"}
+    stop = {"with", "from", "into", "that", "this", "same", "shot", "video", "commercial", "vertical"}
     sig_tokens = {w for w in re.findall(r"[a-z0-9_à-ỹ]{4,}", sig) if w not in stop}
     if not sig_tokens:
         return 0.0

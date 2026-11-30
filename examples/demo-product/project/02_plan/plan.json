@@ -4,7 +4,9 @@
   "aspect_ratio": "9:16",
   "speed_multiplier": 1.55,
   "topic_or_product": "Bình giữ nhiệt Demo 500ml",
-  "reference_assets": ["reference/demo_product_front.png"],
+  "reference_assets": [
+    "reference/demo_product_front.png"
+  ],
   "scenes": [
     {
       "scene_order": 1,
@@ -13,12 +15,14 @@
       "framing": "CLOSE-UP / POV",
       "camera_move": "push 1.00>1.10",
       "transition_type": "pushCut",
-      "description_vi": "Cận cảnh hơi nước bốc lên từ miệng bình khi rót nước nóng.",
-      "voiceover_vi": "[excited gasp] Bạn có bao giờ mở bình ra mà nước đã nguội ngắt chưa?",
-      "on_screen_text": "NƯỚC NGUỘI SAU 2 GIỜ?",
+      "description_vi": "Bình đá đặt trên tờ giấy trắng, cạnh đồng hồ bấm giờ đặt 8 tiếng; người sáng tạo bấm nút bắt đầu.",
+      "voiceover_vi": "[excitedly] Tám tiếng nữa tôi mới mở nắp. Cược không?",
+      "on_screen_text": "8 TIẾNG. MỞ NẮP.",
       "ref_image_relpath": "reference/demo_product_front.png",
-      "image_prompt": "[CONSISTENCY LOCK: Same 30-year-old creator with short black hair, grey hoodie; same bright minimal studio with a white desk; same product (matte blue 500ml insulated bottle with a white screw cap)] Close-up of steam rising from the open mouth of the blue bottle on the white desk, soft daylight.",
-      "video_prompt": "[CONSISTENCY LOCK: Same 30-year-old creator with short black hair, grey hoodie; same bright minimal studio with a white desk; same product (matte blue 500ml insulated bottle with a white screw cap)] Close-up: the creator pours hot water into the blue bottle, steam rises, slow push-in, handheld feel."
+      "image_prompt": "[CONSISTENCY LOCK: Same 30-year-old creator with short black hair, grey hoodie; same bright minimal studio with a white desk; same product (matte blue 500ml insulated bottle with a white screw cap)] Close-up on the white desk: the blue bottle stands on a sheet of plain white paper next to a digital timer showing 08:00:00, the creator's finger about to press start, soft daylight.",
+      "video_prompt": "[CONSISTENCY LOCK: Same 30-year-old creator with short black hair, grey hoodie; same bright minimal studio with a white desk; same product (matte blue 500ml insulated bottle with a white screw cap)] Close-up: the creator presses start on a digital timer showing 08:00:00 next to the blue bottle standing on a sheet of plain white paper, slow push-in, handheld feel.",
+      "key_scene": true,
+      "key_reason": "Hook 3 giây: thử thách 8 tiếng có đồng hồ chạy (ý tưởng c1 được chọn)"
     },
     {
       "scene_order": 2,
@@ -27,12 +31,12 @@
       "framing": "MEDIUM / POV",
       "camera_move": "push 1.00>1.10",
       "transition_type": "pushCut",
-      "description_vi": "Đậy nắp bằng một tay, xoay chặt, đặt bình lên bàn.",
-      "voiceover_vi": "[cheerfully] Rót nước nóng vào bình giữ nhiệt này, đậy nắp một tay là xong.",
+      "description_vi": "Thả đá vào bình, đậy nắp bằng một tay rồi đặt bình lại lên tờ giấy trắng.",
+      "voiceover_vi": "[cheerfully] Đá đầy bình, đậy nắp một tay, đặt lên giấy trắng để xem có rò không.",
       "on_screen_text": "",
       "ref_image_relpath": "reference/demo_product_front.png",
-      "image_prompt": "[CONSISTENCY LOCK: Same 30-year-old creator with short black hair, grey hoodie; same bright minimal studio with a white desk; same product (matte blue 500ml insulated bottle with a white screw cap)] Medium shot of the creator closing the white cap of the blue bottle with one hand.",
-      "video_prompt": "[CONSISTENCY LOCK: Same 30-year-old creator with short black hair, grey hoodie; same bright minimal studio with a white desk; same product (matte blue 500ml insulated bottle with a white screw cap)] Medium shot: the creator twists the white cap shut with one hand and sets the bottle on the white desk, smooth handheld camera."
+      "image_prompt": "[CONSISTENCY LOCK: Same 30-year-old creator with short black hair, grey hoodie; same bright minimal studio with a white desk; same product (matte blue 500ml insulated bottle with a white screw cap)] Medium shot of the creator dropping ice cubes into the blue bottle, a sheet of white paper and a digital timer on the white desk.",
+      "video_prompt": "[CONSISTENCY LOCK: Same 30-year-old creator with short black hair, grey hoodie; same bright minimal studio with a white desk; same product (matte blue 500ml insulated bottle with a white screw cap)] Medium shot: the creator drops ice cubes into the blue bottle, twists the white cap shut with one hand and sets the bottle back on the sheet of white paper next to the timer, smooth handheld camera."
     },
     {
       "scene_order": 3,
@@ -41,12 +45,14 @@
       "framing": "CLOSE-UP / POV",
       "camera_move": "push 1.00>1.10",
       "transition_type": "pushCut",
-      "description_vi": "Mở nắp sau nhiều giờ: hơi nước vẫn bốc lên, đá vẫn còn nguyên.",
-      "voiceover_vi": "[excitedly] Nhiều giờ sau, hơi nước vẫn bốc lên, đá vẫn còn nguyên.",
-      "on_screen_text": "",
+      "description_vi": "Đồng hồ hiện 00:00:00, tờ giấy dưới đáy bình vẫn khô; mở nắp thấy đá còn nguyên.",
+      "voiceover_vi": "[excited gasp] Tám tiếng rồi: giấy vẫn khô, đá vẫn còn nguyên!",
+      "on_screen_text": "GIẤY KHÔ. ĐÁ CÒN.",
       "ref_image_relpath": "reference/demo_product_front.png",
-      "image_prompt": "[CONSISTENCY LOCK: Same 30-year-old creator with short black hair, grey hoodie; same bright minimal studio with a white desk; same product (matte blue 500ml insulated bottle with a white screw cap)] Close-up looking into the opened blue bottle: ice cubes still intact.",
-      "video_prompt": "[CONSISTENCY LOCK: Same 30-year-old creator with short black hair, grey hoodie; same bright minimal studio with a white desk; same product (matte blue 500ml insulated bottle with a white screw cap)] Close-up: the creator unscrews the cap and tilts the bottle toward the camera showing intact ice cubes inside, slow push-in."
+      "image_prompt": "[CONSISTENCY LOCK: Same 30-year-old creator with short black hair, grey hoodie; same bright minimal studio with a white desk; same product (matte blue 500ml insulated bottle with a white screw cap)] Close-up in one frame: the digital timer showing 00:00:00, the dry white paper under the blue bottle, and the opened bottle with intact ice cubes inside.",
+      "video_prompt": "[CONSISTENCY LOCK: Same 30-year-old creator with short black hair, grey hoodie; same bright minimal studio with a white desk; same product (matte blue 500ml insulated bottle with a white screw cap)] Close-up: the timer reaches 00:00:00, the creator lifts the blue bottle to show the dry white paper underneath, unscrews the cap and tilts it toward the camera showing intact ice cubes, slow push-in.",
+      "key_scene": true,
+      "key_reason": "Điểm đột biến của c1: hai bằng chứng (thời gian, khô ráo) trong cùng một khung"
     },
     {
       "scene_order": 4,

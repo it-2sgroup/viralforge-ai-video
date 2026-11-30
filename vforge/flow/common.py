@@ -7,6 +7,8 @@ import json
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
+from vforge.flow import ui_labels
+
 FLOW_BASE_URL = "https://flow.google.com/u/0/project/YOUR_PROJECT_ID"
 
 
@@ -227,7 +229,7 @@ def _find_uploaded_item(overlay, name: str):
     """The visible tile of an uploaded file called `name`, or None.
 
     Exact name first. Only when no tile has exactly that text do we take a tile that merely CONTAINS it, and then the
-    one with the shortest text: `pouch_front.png` must never resolve to `zensip_pouch_front.png` (that is how another
+    one with the shortest text: `pouch_front.png` must never resolve to `product_b_pouch_front.png` (that is how another
     product's picture got attached)."""
     exact = overlay.get_by_text(name, exact=True)
     for i in range(min(exact.count(), 20)):
@@ -252,7 +254,9 @@ def _attach_reference_image_if_present(page, image_path: Optional[Path]) -> bool
     """Upload local Reference/First-Frame image to Google Flow (or reuse if already in 'Tệp tải lên') and attach it into the prompt composer."""
     if not image_path or not image_path.exists():
         return False
-    add_btn = page.locator('button[aria-label="Thêm thành phần vào ô nhập câu lệnh"]')
+    add_btn = ui_labels.first_present(
+        lambda label: page.locator(f"button[aria-label={ui_labels.quote(label)}]"), "add_ingredient_button"
+    )
     if add_btn.count() == 0:
         return False
 
@@ -262,7 +266,7 @@ def _attach_reference_image_if_present(page, image_path: Optional[Path]) -> bool
         page.wait_for_timeout(800)
         overlay = page.locator(".cdk-overlay-container")
 
-        up_tab = overlay.get_by_text("Tệp tải lên", exact=True)
+        up_tab = ui_labels.first_present(lambda label: overlay.get_by_text(label, exact=True), "uploads_tab")
         if up_tab.count() > 0 and up_tab.first.is_visible():
             up_tab.first.click()
             # Wait up to 1.4s for the uploaded asset list to populate
@@ -272,7 +276,7 @@ def _attach_reference_image_if_present(page, image_path: Optional[Path]) -> bool
                 if existing_item is not None:
                     existing_item.click()
                     page.wait_for_timeout(450)
-                    insert_btn = overlay.get_by_text("Thêm vào câu lệnh", exact=False)
+                    insert_btn = ui_labels.first_present(lambda label: overlay.get_by_text(label, exact=False), "add_to_prompt")
                     if insert_btn.count() > 0 and insert_btn.first.is_visible():
                         insert_btn.first.click()
                         page.wait_for_timeout(600)
@@ -280,7 +284,7 @@ def _attach_reference_image_if_present(page, image_path: Optional[Path]) -> bool
                         return True
 
         # 2. Not uploaded yet -> click 'Tải nội dung ...' to upload it
-        upload_btn = overlay.get_by_text("Tải nội dung", exact=False)
+        upload_btn = ui_labels.first_present(lambda label: overlay.get_by_text(label, exact=False), "upload_content")
         if upload_btn.count() > 0:
             with page.expect_file_chooser(timeout=10000) as fc_info:
                 upload_btn.first.click()
@@ -298,13 +302,14 @@ def _attach_reference_image_if_present(page, image_path: Optional[Path]) -> bool
             page.wait_for_timeout(1500)
 
         # 3. Re-open '+' modal -> 'Tệp tải lên' -> select the uploaded image -> 'Thêm vào câu lệnh'
-        if page.locator(".cdk-overlay-container").get_by_text("Thêm vào câu lệnh", exact=False).count() == 0:
+        overlay = page.locator(".cdk-overlay-container")
+        if ui_labels.first_present(lambda label: overlay.get_by_text(label, exact=False), "add_to_prompt").count() == 0:
             if add_btn.count() > 0:
                 add_btn.first.click()
                 page.wait_for_timeout(1400)
 
         overlay = page.locator(".cdk-overlay-container")
-        for tab_name in ("Tệp tải lên", "Hình ảnh"):
+        for tab_name in ui_labels.labels("uploads_tab") + ui_labels.labels("images_tab"):
             t_loc = overlay.get_by_text(tab_name, exact=True)
             if t_loc.count() > 0 and t_loc.first.is_visible():
                 t_loc.first.click()
@@ -316,7 +321,7 @@ def _attach_reference_image_if_present(page, image_path: Optional[Path]) -> bool
             item_loc.click()
             page.wait_for_timeout(600)
 
-        insert_btn = overlay.get_by_text("Thêm vào câu lệnh", exact=False)
+        insert_btn = ui_labels.first_present(lambda label: overlay.get_by_text(label, exact=False), "add_to_prompt")
         if insert_btn.count() > 0 and insert_btn.first.is_visible():
             insert_btn.first.click()
             page.wait_for_timeout(1000)

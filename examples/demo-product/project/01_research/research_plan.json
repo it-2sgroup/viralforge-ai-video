@@ -1,9 +1,9 @@
 {
   "depth": "quick",
   "product": {
-    "vi": "bình giữ nhiệt",
-    "en": "insulated bottle",
-    "zh": "保温杯",
+    "vi": "Bình giữ nhiệt Demo 500ml (sản phẩm ví dụ)",
+    "en": "Demo Insulated Bottle 500ml (example product)",
+    "zh": "示例保温杯 500ml",
     "category": "household-lifestyle"
   },
   "thresholds": {
@@ -31,10 +31,13 @@
       "step": "sources",
       "goal": "Biết ai đang bán gì, bằng góc nào, và góc nào đã bão hòa.",
       "queries": [
-        "bình giữ nhiệt top bán chạy",
-        "bình giữ nhiệt đối thủ",
-        "insulated bottle best seller",
-        "bình giữ nhiệt so sánh các loại"
+        "Bình giữ nhiệt Demo 500ml (sản phẩm ví dụ) top bán chạy",
+        "Bình giữ nhiệt Demo 500ml (sản phẩm ví dụ) đối thủ",
+        "Demo Insulated Bottle 500ml (example product) best seller",
+        "Bình giữ nhiệt Demo 500ml (sản phẩm ví dụ) so sánh các loại",
+        "Bình giữ nhiệt Demo 500ml (sản phẩm ví dụ) review",
+        "Bình giữ nhiệt Demo 500ml (sản phẩm ví dụ) so sánh",
+        "Bình giữ nhiệt Demo 500ml (sản phẩm ví dụ) kinh nghiệm"
       ],
       "deliverable": "Mỗi đối thủ một dòng `vf source add --kind competitor ...` và mục `market.competitors` trong insights.json."
     },
@@ -44,13 +47,21 @@
       "step": "sources",
       "goal": "Tìm video có lượt xem cao, bóc hook, cấu trúc, cảm xúc và lý do viral. Chỉ ghi video đã xem kỹ.",
       "queries": [
-        "thử bình giữ nhiệt 8 tiếng",
-        "bình giữ nhiệt review thật",
-        "bình giữ nhiệt trước và sau",
-        "bình giữ nhiệt thử nghiệm",
-        "bình giữ nhiệt sự thật",
-        "bình giữ nhiệt đừng mua nếu",
-        "#binhgiunhiet"
+        "bình giữ nhiệt",
+        "review bình giữ nhiệt",
+        "test bình giữ nhiệt giữ đá",
+        "bình giữ nhiệt có tốt không",
+        "Bình giữ nhiệt Demo 500ml (sản phẩm ví dụ) trước và sau",
+        "Bình giữ nhiệt Demo 500ml (sản phẩm ví dụ) thử nghiệm",
+        "Bình giữ nhiệt Demo 500ml (sản phẩm ví dụ) sự thật",
+        "Bình giữ nhiệt Demo 500ml (sản phẩm ví dụ) đừng mua nếu",
+        "#binhgiunhiet",
+        "#reviewthucte",
+        "#tiktokshopvn",
+        "保温杯 测评",
+        "保温杯 保冷 实测",
+        "insulated bottle review demo",
+        "insulated bottle ice test viral tiktok"
       ],
       "deliverable": "Ít nhất 3 video giải phẫu bằng `vf source add --kind viral --hook ... --structure ... --why-viral ...` trên 2 nền tảng."
     },
@@ -60,14 +71,14 @@
       "step": "insights",
       "goal": "Lấy nguyên văn điều khách khen, chê, thắc mắc và lý do chưa mua. Đây là nguồn của hook mạnh nhất.",
       "queries": [
-        "bình giữ nhiệt có tốt không",
-        "bình giữ nhiệt review thất vọng",
-        "bình giữ nhiệt review 5 sao",
-        "bình giữ nhiệt hỏi đáp",
-        "bình giữ nhiệt reddit",
-        "bình giữ nhiệt webtretho",
-        "Nước nguội nhanh nên phải mua đồ uống bên ngoài nên dùng gì",
-        "Bình rò rỉ làm ướt sách vở và túi nên dùng gì"
+        "Bình giữ nhiệt Demo 500ml (sản phẩm ví dụ) có tốt không",
+        "Bình giữ nhiệt Demo 500ml (sản phẩm ví dụ) review thất vọng",
+        "Bình giữ nhiệt Demo 500ml (sản phẩm ví dụ) review 5 sao",
+        "Bình giữ nhiệt Demo 500ml (sản phẩm ví dụ) hỏi đáp",
+        "Bình giữ nhiệt Demo 500ml (sản phẩm ví dụ) reddit",
+        "Bình giữ nhiệt Demo 500ml (sản phẩm ví dụ) diễn đàn",
+        "Nước nguội nhanh sau vài giờ nên phải mua đồ uống bên ngoài nên dùng gì",
+        "Bình thường hay rò rỉ làm ướt sách vở, túi xách nên dùng gì"
       ],
       "deliverable": "Ít nhất 2 nguồn khách hàng (`--kind comment|review|forum --quote \"...\"`) và insights.json với nỗi đau, mong muốn, phản đối, câu chữ nguyên văn."
     },
@@ -77,10 +88,13 @@
       "step": "insights",
       "goal": "Xem format nào đang lên, âm thanh nào đang dùng và góc nào còn trống.",
       "queries": [
-        "bình giữ nhiệt trend",
-        "bình giữ nhiệt xu hướng 2026",
-        "insulated bottle viral format",
-        "Google Trends: bình giữ nhiệt"
+        "Bình giữ nhiệt Demo 500ml (sản phẩm ví dụ) trend",
+        "Bình giữ nhiệt Demo 500ml (sản phẩm ví dụ) xu hướng 2026",
+        "Demo Insulated Bottle 500ml (example product) viral format",
+        "Google Trends: Bình giữ nhiệt Demo 500ml (sản phẩm ví dụ)",
+        "Bình giữ nhiệt Demo 500ml (sản phẩm ví dụ) review",
+        "Bình giữ nhiệt Demo 500ml (sản phẩm ví dụ) so sánh",
+        "Bình giữ nhiệt Demo 500ml (sản phẩm ví dụ) kinh nghiệm"
       ],
       "deliverable": "Ít nhất 1 khoảng trống trong `market.whitespace` và danh sách `market.saturated_angles`."
     },
@@ -97,7 +111,7 @@
     {
       "key": "inversion",
       "name": "Đảo ngược",
-      "how": "Liệt kê điều MỌI video cùng ngách đều làm, rồi làm điều ngược lại (ai cũng khoe sạch thì ta mở bằng cảnh bẩn nhất)."
+      "how": "Liệt kê điều MỌI video cùng ngách đều làm, rồi làm điều ngược lại (ai cũng mở bằng kết quả đẹp nhất thì ta mở bằng khoảnh khắc thất bại hoặc khó chịu nhất)."
     },
     {
       "key": "extreme-test",
@@ -192,7 +206,7 @@
     "emotional_pull": "Sức kéo cảm xúc (tò mò, thỏa mãn, đồng cảm, bất ngờ)",
     "hook_3s": "Sức giữ chân trong 3 giây đầu",
     "product_proof": "Sản phẩm tự chứng minh giá trị ngay trên hình",
-    "feasibility_ai": "Khả năng làm bằng AI (Flow, 9:16, 9 cảnh, nhân vật đồng nhất)",
+    "feasibility_ai": "Khả năng làm bằng AI (Flow, khung dọc, nhiều cảnh với nhân vật đồng nhất)",
     "compliance": "An toàn với chính sách quảng cáo và TikTok Shop"
   },
   "platforms": [
@@ -243,8 +257,8 @@
     "Ý tưởng đột biến phải khác biệt có chủ đích so với các video đã khảo sát (điền `twist` và dẫn `evidence`).",
     "Loại thẳng tay ý tầm thường và ghi lý do loại; chọn ý đầu tiên nghĩ ra là dấu hiệu nghiên cứu nông."
   ],
-  "idea": "bình giữ nhiệt",
   "niche_matched": true,
+  "idea": "Bình giữ nhiệt Demo 500ml (sản phẩm ví dụ)",
   "created_ts": 1700000000,
   "created_at": "2023-11-14T22:13:20+0000"
 }

@@ -3,10 +3,10 @@
  * Connects UI events, modals, multi-account controls, and live parallel scene reconciliation.
  */
 
-import { apiCall, escAttr, escHtml, fmtClock, fmtDuration, fmtFull, getAuthToken, icon, setAuthToken, showToast } from "./api.js?v=20261204";
-import { parseRenderingSceneOrders, reconcileQuickGallery, reconcileScenesGrid } from "./dom.js?v=20261204";
-import { renderCampaignDetail, renderCampaignGrid, renderVideoSwitch, stageTime } from "./campaigns.js?v=20261204";
-import { renderResearch } from "./research.js?v=20261204";
+import { apiCall, escAttr, escHtml, fmtClock, fmtDuration, fmtFull, getAuthToken, icon, setAuthToken, showToast } from "./api.js?v=20261130";
+import { parseRenderingSceneOrders, reconcileQuickGallery, reconcileScenesGrid } from "./dom.js?v=20261130";
+import { renderCampaignDetail, renderCampaignGrid, renderVideoSwitch, stageTime } from "./campaigns.js?v=20261130";
+import { renderResearch } from "./research.js?v=20261130";
 
 const state = {
   currentUser: null,

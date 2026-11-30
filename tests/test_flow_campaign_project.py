@@ -71,12 +71,12 @@ class FakePage:
         return FakeLocator(self, kind)
 
 
-def new_campaign(slug="saiza"):
+def new_campaign(slug="brand-a"):
     conn = db.get_db()
     try:
         from vforge.core import campaigns as helpers
         owner = conn.execute("SELECT id FROM users ORDER BY id LIMIT 1").fetchone()
-        cid = helpers.create(conn, int(owner["id"]), "SAIZA Max-Kleen", "", "", slug=slug)
+        cid = helpers.create(conn, int(owner["id"]), "Brand A Cleaner", "", "", slug=slug)
         conn.commit()
         return cid
     finally:
@@ -104,9 +104,9 @@ class StorageTests(unittest.TestCase):
             self.assertIsNone(cp.get(conn, cid, 1))
             with self.assertRaises(ValueError):
                 cp.save(conn, cid, 1, "https://evil.example/project/x")
-            cp.save(conn, cid, 1, URL_A + "?foo=1", "VF · SAIZA")
+            cp.save(conn, cid, 1, URL_A + "?foo=1", "VF · Brand A")
             self.assertEqual(URL_A, cp.get(conn, cid, 1)["project_url"])
-            cp.save(conn, cid, 1, URL_B, "VF · SAIZA")  # rebinding replaces, never duplicates
+            cp.save(conn, cid, 1, URL_B, "VF · Brand A")  # rebinding replaces, never duplicates
             self.assertEqual([URL_B], [r["project_url"] for r in cp.list_for_campaign(conn, cid)])
             cp.save(conn, cid, 2, URL_A)
             self.assertEqual(2, len(cp.list_for_campaign(conn, cid)))
@@ -127,7 +127,7 @@ class OpenCampaignProjectTests(unittest.TestCase):
             self.assertEqual(URL_B, url)
             self.assertEqual(["https://flow.google.com/u/0/"], page.visited)  # opened the list, NOT the shared project
             self.assertNotIn(ACC["project_url"], page.visited)
-            self.assertIn("VF · SAIZA Max-Kleen", page.typed)  # named after the campaign
+            self.assertIn("VF · Brand A Cleaner", page.typed)  # named after the campaign
             conn = db.get_db()
             self.assertEqual(URL_B, cp.get(conn, cid, 1)["project_url"])
             conn.close()
@@ -136,7 +136,7 @@ class OpenCampaignProjectTests(unittest.TestCase):
         with H.sandbox():
             cid = new_campaign()
             conn = db.get_db()
-            cp.save(conn, cid, 1, URL_A, "VF · SAIZA")
+            cp.save(conn, cid, 1, URL_A, "VF · Brand A")
             conn.close()
             page = FakePage(created_url=URL_B)
             self.assertEqual(URL_A, cp.open_campaign_project(page, ACC, cid, lambda _m: None))
@@ -144,7 +144,7 @@ class OpenCampaignProjectTests(unittest.TestCase):
 
     def test_two_campaigns_never_share_a_project(self) -> None:
         with H.sandbox():
-            a, b = new_campaign("saiza"), new_campaign("zensip")
+            a, b = new_campaign("brand-a"), new_campaign("brand-b")
             url_a = cp.open_campaign_project(FakePage(created_url=URL_A), ACC, a, lambda _m: None)
             url_b = cp.open_campaign_project(FakePage(created_url=URL_B), ACC, b, lambda _m: None)
             self.assertNotEqual(url_a, url_b)
@@ -177,16 +177,16 @@ class OpenCampaignProjectTests(unittest.TestCase):
 class CliTests(unittest.TestCase):
     def test_show_set_and_forget(self) -> None:
         with H.sandbox():
-            vf("campaign", "new", "saiza", "--title", "SAIZA")
-            code, res = vf("campaign", "flow-project", "saiza")
+            vf("campaign", "new", "brand-a", "--title", "Brand A")
+            code, res = vf("campaign", "flow-project", "brand-a")
             self.assertEqual((0, []), (code, res["flow_projects"]))
             self.assertIn("tự tạo", res["summary"])
-            code, res = vf("campaign", "flow-project", "saiza", "--set", URL_A)
+            code, res = vf("campaign", "flow-project", "brand-a", "--set", URL_A)
             self.assertEqual(0, code, res)
             self.assertEqual([URL_A], [p["url"] for p in res["flow_projects"]])
-            self.assertEqual(1, vf("campaign", "flow-project", "saiza", "--set", "https://evil.example/x")[0])
-            self.assertEqual(1, vf("campaign", "flow-project", "saiza", "--set", URL_A, "--forget")[0])
-            code, res = vf("campaign", "flow-project", "saiza", "--forget")
+            self.assertEqual(1, vf("campaign", "flow-project", "brand-a", "--set", "https://evil.example/x")[0])
+            self.assertEqual(1, vf("campaign", "flow-project", "brand-a", "--set", URL_A, "--forget")[0])
+            code, res = vf("campaign", "flow-project", "brand-a", "--forget")
             self.assertEqual((0, []), (code, res["flow_projects"]))
             self.assertEqual(1, vf("campaign", "flow-project", "ghost")[0])
 
@@ -224,14 +224,14 @@ class FakeMatches:
 
 class UploadedFileMatchTests(unittest.TestCase):
     def test_exact_name_wins_over_a_longer_name_that_contains_it(self) -> None:
-        zensip, saiza = FakeTile("zensip_pouch_front.png"), FakeTile("pouch_front.png")
-        picked = flow_common._find_uploaded_item(FakeOverlay([zensip, saiza]), "pouch_front.png")
-        self.assertIs(saiza, picked)
+        other, ours = FakeTile("product_b_pouch_front.png"), FakeTile("pouch_front.png")
+        picked = flow_common._find_uploaded_item(FakeOverlay([other, ours]), "pouch_front.png")
+        self.assertIs(ours, picked)
 
     def test_without_an_exact_tile_the_closest_name_is_taken_never_the_other_product(self) -> None:
-        zensip, saiza = FakeTile("zensip_pouch_front.png"), FakeTile("pouch_front.png (1)")
-        picked = flow_common._find_uploaded_item(FakeOverlay([zensip, saiza]), "pouch_front.png")
-        self.assertIs(saiza, picked)
+        other, ours = FakeTile("product_b_pouch_front.png"), FakeTile("pouch_front.png (1)")
+        picked = flow_common._find_uploaded_item(FakeOverlay([other, ours]), "pouch_front.png")
+        self.assertIs(ours, picked)
 
     def test_hidden_or_missing_tiles_give_none(self) -> None:
         self.assertIsNone(flow_common._find_uploaded_item(FakeOverlay([FakeTile("pouch_front.png", visible=False)]), "pouch_front.png"))

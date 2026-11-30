@@ -59,7 +59,7 @@ def cmd_plan_validate(args: argparse.Namespace) -> int:
         brief = C.read_json(pdir / "01_research" / "brief.json") if (pdir / "01_research" / "brief.json").exists() else {}
     except C.InputError:
         brief = {}
-    sheet_only_tokens = list(brief.get("sheet_only_refs") or ["sheets_ref"])
+    sheet_only_tokens = list(brief.get("sheet_only_refs") or [])  # declared per product in brief.json, no default
     packaging_refs = list(brief.get("packaging_ref_images") or [])
 
     if not scenes:
@@ -101,14 +101,17 @@ def cmd_plan_validate(args: argparse.Namespace) -> int:
 
         ref_parts = [p.strip() for p in ref_img.split("|") if p.strip()]
         for rp in ref_parts:
-            if not (C.PROJECT_ROOT / rp).exists():
+            ref_path = C.vf_paths.safe_join(C.PROJECT_ROOT, rp)  # same rule as the renderer: relative, inside the workspace
+            if ref_path is None:
+                errors.append(f"Cảnh #{idx:02d}: Ảnh tham chiếu `{rp}` phải là đường dẫn tương đối trong workspace (ví dụ reference/anh.png).")
+            elif not ref_path.exists():
                 errors.append(f"Cảnh #{idx:02d}: File ảnh tham chiếu `{rp}` không tồn tại.")
 
         # Warn if the prompt mentions pouch/bag/packaging but none of ref_parts include a packaging ref (all are sheet-only).
         if ref_parts and all(any(tok in rp for tok in sheet_only_tokens) for rp in ref_parts) and any(w in vid_p.lower() for w in ["pouch", "bag", "túi", "packaging", "pack"]):
             hint = f"`{packaging_refs[0]}`" if packaging_refs else "ảnh có mặt trước bao bì thật"
             warnings.append(
-                f"Cảnh #{idx:02d}: Prompt nhắc tới túi/bao bì nhưng đang gắn `{ref_img}` (chỉ có xấp giấy, dễ làm AI tự bịa bao bì). Đề xuất đổi sang {hint}."
+                f"Cảnh #{idx:02d}: Prompt nhắc tới túi/bao bì nhưng đang gắn `{ref_img}` (chỉ có phần sản phẩm bên trong, dễ làm AI tự bịa bao bì). Đề xuất đổi sang {hint}."
             )
 
     from vforge.flow import video_models

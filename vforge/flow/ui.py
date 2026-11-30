@@ -4,14 +4,15 @@ from __future__ import annotations
 import time
 from pathlib import Path
 from typing import List
-from typing import Optional
 
 from vforge.flow.common import _attach_reference_image_if_present
 from vforge.flow import matching as flow_matching
 from vforge.flow import tracker as flow_tracker
+from vforge.flow import ui_labels
 
 
-MODEL_MENU_TRIGGER = 'button[aria-label="Chọn nhóm mô hình"]'
+MODEL_MENU_TRIGGERS = tuple(f"button[aria-label={ui_labels.quote(label)}]" for label in ui_labels.labels("model_menu"))
+MODEL_MENU_TRIGGER = MODEL_MENU_TRIGGERS[0]  # the Vietnamese interface (verified on the real Flow page)
 MODEL_MENU_ITEM = "flow-menu-item.model-select-option"
 
 
@@ -29,7 +30,7 @@ def _select_flow_model(page, overlay, fixed_model_name: str, model_pattern) -> s
     def matches(text: str) -> bool:
         return bool(model_pattern.search(text)) if model_pattern is not None else fixed_model_name.lower() in text.lower()
 
-    trigger = overlay.locator(MODEL_MENU_TRIGGER)
+    trigger = ui_labels.first_present(overlay.locator, MODEL_MENU_TRIGGERS)
     if trigger.count() > 0:
         current = _model_text(trigger.first)
         if matches(current):
@@ -104,7 +105,7 @@ def _configure_flow_settings_dynamic(
             pass
 
     if media_type == "image":
-        tab = overlay.locator("mat-button-toggle").filter(has_text="Hình ảnh")
+        tab = ui_labels.first_present(lambda label: overlay.locator("mat-button-toggle").filter(has_text=label), "images_tab")
         if tab.count() > 0:
             tab.first.click()
             page.wait_for_timeout(600)
@@ -114,13 +115,13 @@ def _configure_flow_settings_dynamic(
             ar_btn.first.click()
             page.wait_for_timeout(400)
     else:
-        tab = overlay.locator("mat-button-toggle").filter(has_text="Video")
+        tab = ui_labels.first_present(lambda label: overlay.locator("mat-button-toggle").filter(has_text=label), "videos_tab")
         if tab.count() > 0:
             tab.first.click()
             page.wait_for_timeout(600)
         pick_model()
-        mode_text = "Khung hình" if use_frames_mode else "Thành phần"
-        m_btn = overlay.locator("mat-button-toggle").filter(has_text=mode_text)
+        mode_key = "frames_mode" if use_frames_mode else "ingredients_mode"
+        m_btn = ui_labels.first_present(lambda label: overlay.locator("mat-button-toggle").filter(has_text=label), mode_key)
         if m_btn.count() > 0:
             m_btn.first.click()
             page.wait_for_timeout(400)
@@ -154,10 +155,15 @@ def _extract_all_image_urls(page) -> List[str]:
     return list(dict.fromkeys(imgs))
 
 
+def create_button(page):
+    """The composer's submit button ('Bắt đầu tạo' / 'Create'); `count() == 0` when the page has none."""
+    return ui_labels.first_present(lambda label: page.locator(f"button[aria-label={ui_labels.quote(label)}]"), "create_button").first
+
+
 def _clear_composer_attachment_chip(page) -> None:
     try:
         for _ in range(5):
-            clear_btns = page.locator('button:has-text("close"), button[aria-label*="Xoá"], button[aria-label*="Xóa"]')
+            clear_btns = page.locator('button:has-text("close"), ' + ui_labels.css_attr("button", "aria-label", "remove_attachment", op="*="))
             if clear_btns.count() > 0 and clear_btns.first.is_visible():
                 clear_btns.first.click(timeout=1200)
                 page.wait_for_timeout(280)
@@ -176,7 +182,7 @@ def _submit_scene_to_flow_composer(
     tracker: flow_tracker.UserJobTracker,
 ) -> None:
     """Attach 1 or multiple reference images (up to 3 in Google Flow Ingredients mode), fill the prompt into
-    Google Flow's composer, and click 'Bắt đầu tạo' without waiting for the full render to finish."""
+    Google Flow's composer, and click the create button ('Bắt đầu tạo') without waiting for the full render to finish."""
     sc_id = int(sc["id"])
     sc_order = int(sc["scene_order"])
 
@@ -231,7 +237,7 @@ def _submit_scene_to_flow_composer(
     page.keyboard.type(" ")
     page.wait_for_timeout(350)
 
-    sbtn = page.locator('button[aria-label="Bắt đầu tạo"]').first
+    sbtn = create_button(page)
     if sbtn.count() > 0:
         sbtn.click()
     else:

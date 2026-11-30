@@ -9,7 +9,7 @@
   "target_duration_sec": 15.0,
   "target_scene_count": 4,
   "locked_models": {
-    "image_model": "Nano Banana",
+    "image_model": "Nano Banana 2.1",
     "video_model": "Omni 1.2 Flash",
     "voice_model": "eleven_v3",
     "voice_id": "pNInz6obpgDQGcFmaJgB"

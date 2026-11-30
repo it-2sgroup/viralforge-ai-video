@@ -134,7 +134,8 @@ def init_workspace(target: str | Path, set_default: bool = False, with_example: 
         if project_dest.exists():
             kept.append("projects/demo-product/")
         else:
-            shutil.copytree(example / "project", project_dest)
+            # copyfile, not copy2: the Core is read-only and its file attributes must not follow into the workspace
+            shutil.copytree(example / "project", project_dest, copy_function=shutil.copyfile)
             for sub in ("01_research/refs/keyframes", "03_assets/images", "03_assets/videos", "03_assets/voice", "04_edit/clips"):
                 (project_dest / sub).mkdir(parents=True, exist_ok=True)
             sources_file = project_dest / "01_research" / "sources.jsonl"
@@ -145,7 +146,7 @@ def init_workspace(target: str | Path, set_default: bool = False, with_example: 
         if image_dest.exists():
             kept.append("reference/demo_product_front.png")
         else:
-            shutil.copy2(example / "reference" / "demo_product_front.png", image_dest)
+            shutil.copyfile(example / "reference" / "demo_product_front.png", image_dest)
             created.append("reference/demo_product_front.png")
 
     pointer_written = ""

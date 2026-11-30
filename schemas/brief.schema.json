@@ -24,7 +24,7 @@
       }
     },
     "reference_images": {"type": "array", "items": {"type": "string"}, "description": "Ảnh sản phẩm, đường dẫn tính từ gốc workspace."},
-    "sheet_only_refs": {"type": "array", "items": {"type": "string"}, "description": "Chuỗi con của đường dẫn ảnh chỉ chụp phần sản phẩm bên trong (không có mặt trước bao bì). plan-validate cảnh báo nếu cảnh nhắc tới túi/bao bì mà dùng ảnh này. Mặc định: ['sheets_ref']."},
+    "sheet_only_refs": {"type": "array", "items": {"type": "string"}, "description": "Chuỗi con của đường dẫn ảnh chỉ chụp phần sản phẩm bên trong (không có mặt trước bao bì). plan-validate cảnh báo nếu cảnh nhắc tới túi/bao bì mà dùng ảnh này. Không có mặc định."},
     "packaging_ref_images": {"type": "array", "items": {"type": "string"}, "description": "Ảnh mặt trước bao bì thật; được gợi ý trong cảnh báo của plan-validate."}
   },
   "additionalProperties": true

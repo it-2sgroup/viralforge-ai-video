@@ -1,6 +1,7 @@
 """Research playbook as DATA + pure functions: how deep is "deep enough", which searches to run, which creative
 techniques to apply and how to score an idea. Used by `vf research-plan` (builds the plan), `vf research-check` (measures
-depth against it) and the Web Studio (shows the criteria). No network, no files: everything is deterministic and testable.
+depth against it) and the Web Studio (shows the criteria). No network, no files: everything is deterministic and testable (only the trend
+queries use the current year).
 
 Why thresholds and not "think harder": an agent that stops after three searches writes the average script. The depth levels
 below turn "research enough" into countable things (sources per platform, teardowns, customer evidence, rejected ideas ...)
@@ -8,6 +9,7 @@ that `vf research-check` verifies before the plan may be written.
 """
 from __future__ import annotations
 
+import datetime
 from typing import Dict, List, Optional
 
 # --- depth levels ---------------------------------------------------------------------------------------------------
@@ -64,7 +66,7 @@ HOOK_PATTERNS: Dict[str, str] = {
 }
 
 TECHNIQUES: List[Dict[str, str]] = [
-    {"key": "inversion", "name": "Đảo ngược", "how": "Liệt kê điều MỌI video cùng ngách đều làm, rồi làm điều ngược lại (ai cũng khoe sạch thì ta mở bằng cảnh bẩn nhất)."},
+    {"key": "inversion", "name": "Đảo ngược", "how": "Liệt kê điều MỌI video cùng ngách đều làm, rồi làm điều ngược lại (ai cũng mở bằng kết quả đẹp nhất thì ta mở bằng khoảnh khắc thất bại hoặc khó chịu nhất)."},
     {"key": "extreme-test", "name": "Thử nghiệm cực đoan", "how": "Đẩy sản phẩm tới giới hạn vô lý nhưng vẫn kiểm chứng được (dùng sai cách, quá tải, quá lâu) rồi ghi lại kết quả."},
     {"key": "juxtaposition", "name": "Ghép hai thế giới", "how": "Đặt sản phẩm vào bối cảnh, thể loại hoặc nhân vật không ai nghĩ tới (phóng sự điều tra, phim kinh dị nhẹ, nấu ăn...)."},
     {"key": "reverse-reveal", "name": "Mở bằng cái kết", "how": "Mở bằng khoảnh khắc cuối cùng hoặc kết quả, rồi quay ngược lại cho thấy vì sao."},
@@ -81,7 +83,7 @@ CONCEPT_SCORES: Dict[str, str] = {
     "emotional_pull": "Sức kéo cảm xúc (tò mò, thỏa mãn, đồng cảm, bất ngờ)",
     "hook_3s": "Sức giữ chân trong 3 giây đầu",
     "product_proof": "Sản phẩm tự chứng minh giá trị ngay trên hình",
-    "feasibility_ai": "Khả năng làm bằng AI (Flow, 9:16, 9 cảnh, nhân vật đồng nhất)",
+    "feasibility_ai": "Khả năng làm bằng AI (Flow, khung dọc, nhiều cảnh với nhân vật đồng nhất)",
     "compliance": "An toàn với chính sách quảng cáo và TikTok Shop",
 }
 
@@ -143,14 +145,14 @@ def build_plan(depth: str, product_vi: str, product_en: str = "", product_zh: st
         {
             "id": "W3", "title": "Giọng nói khách hàng thật", "step": "insights",
             "goal": "Lấy nguyên văn điều khách khen, chê, thắc mắc và lý do chưa mua. Đây là nguồn của hook mạnh nhất.",
-            "queries": _uniq([f"{pv} có tốt không", f"{pv} review thất vọng", f"{pv} review 5 sao", f"{pv} hỏi đáp", f"{pv} reddit", f"{pv} webtretho",
+            "queries": _uniq([f"{pv} có tốt không", f"{pv} review thất vọng", f"{pv} review 5 sao", f"{pv} hỏi đáp", f"{pv} reddit", f"{pv} diễn đàn",
                               *(f"{p} nên dùng gì" for p in pains[:3])]),
             "deliverable": f"Ít nhất {int(th['audience_evidence'])} nguồn khách hàng (`--kind comment|review|forum --quote \"...\"`) và insights.json với nỗi đau, mong muốn, phản đối, câu chữ nguyên văn.",
         },
         {
             "id": "W4", "title": "Xu hướng và khoảng trống", "step": "insights",
             "goal": "Xem format nào đang lên, âm thanh nào đang dùng và góc nào còn trống.",
-            "queries": _uniq([f"{pv} trend", f"{pv} xu hướng 2026", f"{pe} viral format", "Google Trends: " + pv, *(pq.get("web", [])[:3])]),
+            "queries": _uniq([f"{pv} trend", f"{pv} xu hướng {datetime.date.today().year}", f"{pe} viral format", "Google Trends: " + pv, *(pq.get("web", [])[:3])]),
             "deliverable": f"Ít nhất {int(th['whitespace'])} khoảng trống trong `market.whitespace` và danh sách `market.saturated_angles`.",
         },
         {

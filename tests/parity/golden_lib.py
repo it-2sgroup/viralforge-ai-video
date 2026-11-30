@@ -13,12 +13,12 @@ from tests.parity import harness as H
 GOLDEN_DIR = Path(__file__).resolve().parent / "golden"
 
 VF_COMMANDS = [
-    "new", "status", "flow-doctor", "flow-login", "flow-rotate", "research-add", "brief-validate",
-    "plan-validate", "gen", "edit", "retry", "flow-accounts", "batch", "workspace", "flow-cleanup",
-    "research-niche", "analyze-url", "plan", "generate", "postprod",  # the lower-level commands are vf subcommands too
+    "new", "campaign", "scene-model", "edit-request", "step", "status", "flow-doctor", "flow-login", "flow-rotate",
+    "research-add", "research-plan", "source", "research-check", "brief-validate", "plan-validate", "gen", "edit",
+    "retry", "flow-accounts", "batch", "flow-cleanup", "plan-export", "new-workspace", "verify", "check-clean",
+    "studio", "workspace",
 ]
-VF_SUBCOMMANDS = [("workspace", "init"), ("workspace", "doctor"), ("workspace", "migrate")]
-VIRALFORGE_COMMANDS = ["research-niche", "analyze-url", "plan", "generate", "postprod"]
+VF_SUBCOMMANDS = [("workspace", "init"), ("workspace", "doctor"), ("workspace", "upgrade"), ("workspace", "migrate")]
 TOLERANCE = {"duration": 0.15}
 
 
@@ -76,7 +76,6 @@ def compute_cli_help() -> dict:
             **{c: help_of("vf.py", c) for c in VF_COMMANDS},
             **{" ".join(c): help_of("vf.py", *c) for c in VF_SUBCOMMANDS},
         },
-        "viralforge": {"(root)": help_of("viralforge.py"), **{c: help_of("viralforge.py", c) for c in VIRALFORGE_COMMANDS}},
     }
 
 

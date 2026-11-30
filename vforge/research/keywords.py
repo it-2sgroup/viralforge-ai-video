@@ -1,17 +1,21 @@
 """Module 1: Idea-to-Keyword & Cross-Platform Search Query Expansion Engine.
 
-Expands a raw product/content idea (e.g., "miếng lau sàn") into:
+Expands a raw product/content idea (any product, service or topic) into:
 - Niche classification & target customer persona
 - Pain points (nỗi đau khách hàng) & Visual satisfaction triggers (điểm nổ thị giác)
 - Multi-platform search queries & direct URLs:
-  * TikTok Việt Nam (keywords, hashtags, hook search phrases)
-  * Douyin / 抖音 Trung Quốc (Chinese product terms, viral demonstration suffixes)
+  * TikTok in the configured audience language (keywords, hashtags, hook search phrases)
+  * Douyin / 抖音 (only when a real Chinese product name is known: from the niche data, or an idea written in Chinese)
   * TikTok Global (English viral product demo queries)
-- Compliance guardrails (Vietnamese Advertising Law & TikTok Shop moderation rules)
+- General advertising compliance guardrails (advertising law of the target market & platform ad policies)
+
+Niche-specific knowledge never lives in this file: it is read from JSON (see `niche_search_dirs()`). Ideas that match no
+niche get a generic fallback whose pains / USPs are HYPOTHESES to verify, not facts.
 """
 from __future__ import annotations
 
 import json
+import re
 import sys
 import urllib.parse
 from dataclasses import dataclass, field, asdict
@@ -82,12 +86,29 @@ def load_niche_knowledge_base(dirs: List[Path] | None = None) -> Dict[str, dict]
 
 
 COMPLIANCE_GUARDRAILS = [
-    "TUYỆT ĐỐI KHÔNG dùng từ tuyệt đối hóa bị cấm trên TikTok Shop & Luật Quảng Cáo VN: 'tốt nhất thị trường', 'số 1', 'độc quyền'.",
-    "KHÔNG cam kết hiệu quả tức thì/tuyệt đối: Thay 'tẩy sạch 100% mọi vết bẩn ngay lập tức' -> 'hỗ trợ làm sạch nhanh các vết bẩn bám trên sàn'.",
-    "KHÔNG cam kết hoàn tiền: Tránh các câu 'Không sạch hoàn tiền', 'Hổng sạch hổng lấy tiền' (dễ bị quét vi phạm chính sách TikTok Shop).",
-    "KHÔNG tự nhận chỉ số y tế khi chưa có giấy công bố trên màn hình: Thay 'Diệt khuẩn 99.9%' -> 'Làm sạch bụi bẩn, khử mùi hôi giúp sàn nhà thoáng sạch'.",
-    "Nếu dự định chạy Ads (Quảng cáo TikTok): Tránh chia đôi màn hình gắn nhãn chữ 'TRƯỚC / SAU' trực diện gây phản cảm; hãy để cảnh quay liền mạch (match-frame) tự chứng minh kết quả.",
+    "KHÔNG tuyệt đối hóa khi không có bằng chứng được công nhận: tránh 'nhất', 'số 1', 'tốt nhất thị trường', '100%', 'duy nhất', 'độc quyền'.",
+    "KHÔNG cam kết công dụng y tế, chữa bệnh, điều trị hay phòng bệnh; không nêu chỉ số kiểm nghiệm (vd 'diệt khuẩn 99,9%') khi chưa có giấy tờ công bố hợp lệ và hiển thị rõ.",
+    "KHÔNG so sánh hạ thấp, gọi tên, hoặc dùng hình ảnh / bao bì của đối thủ; so sánh (nếu có) phải trung thực và kiểm chứng được.",
+    "KHÔNG hứa hẹn kết quả không chứng minh được (hiệu quả tức thì, tuyệt đối, vĩnh viễn) hay cam kết hoàn tiền vô điều kiện; dùng cách nói có điều kiện ('hỗ trợ', 'giúp', 'tùy tình trạng').",
+    "Khuyến mãi phải ghi rõ điều kiện, thời hạn, số lượng; giá gốc và giá giảm phải là giá thật.",
+    "Cảnh trước / sau và lời chứng thực phải trung thực: không chỉnh sửa phóng đại, không bịa review; người nổi tiếng / KOL phải ghi rõ là hợp tác quảng cáo.",
+    "Tuân thủ luật quảng cáo của thị trường mục tiêu và chính sách quảng cáo của từng nền tảng (nội dung cấm, ngành hàng hạn chế, độ tuổi); nếu chạy Ads, tránh nhãn 'TRƯỚC / SAU' chia đôi màn hình gây phản cảm, để cảnh quay liền mạch tự chứng minh.",
 ]
+
+_CJK = re.compile("[%s-%s%s-%s]" % (chr(0x3400), chr(0x4DBF), chr(0x4E00), chr(0x9FFF)))  # CJK ideographs
+
+
+def _has_chinese(text: str) -> bool:
+    return bool(_CJK.search(text or ""))
+
+
+def _audience_language() -> str:
+    try:
+        from vforge.config import defaults
+
+        return str(defaults.get("language") or "vi").strip().lower()
+    except Exception:  # a broken workspace config must not break keyword expansion
+        return "vi"
 
 
 def expand_idea(idea: str, custom_usps: List[str] | None = None, niche_dirs: List[Path] | None = None) -> IdeaResearchProfile:
@@ -123,56 +144,68 @@ def expand_idea(idea: str, custom_usps: List[str] | None = None, niche_dirs: Lis
             compliance_rules=list(COMPLIANCE_GUARDRAILS),
         )
     else:
-        # Dynamic fallback for any arbitrary product/content idea
-        usps = custom_usps if custom_usps else [
-            f"Giải quyết nhanh gọn vấn đề truyền thống chỉ với 1 bước sử dụng {idea_clean}",
-            f"Thiết kế thông minh, tiết kiệm thời gian và công sức mỗi ngày",
-            f"Hiệu quả nhìn thấy rõ bằng mắt thường ngay trong lần thử đầu tiên",
-            f"Chi phí tiết kiệm, an toàn và tiện lợi cho gia đình hiện đại",
-        ]
+        # Generic fallback for any idea that matches no niche file. Everything here is a starting HYPOTHESIS for the agent
+        # to verify with real research; nothing assumes an industry, an object or a market.
+        vi = re.split(r"[-_]", _audience_language())[0] == "vi"
+        usps = custom_usps if custom_usps else ([
+            f"Giả thuyết cần kiểm chứng: lợi ích chính mà {idea_clean} mang lại cho người dùng",
+            f"Giả thuyết cần kiểm chứng: điểm khác biệt của {idea_clean} so với lựa chọn thay thế",
+            f"Giả thuyết cần kiểm chứng: kết quả nhìn thấy được trên hình khi dùng {idea_clean}",
+        ] if vi else [
+            f"Hypothesis to verify: the main benefit {idea_clean} brings to its users",
+            f"Hypothesis to verify: how {idea_clean} differs from the alternatives",
+            f"Hypothesis to verify: the visible result of using {idea_clean}",
+        ])
         slug_tag = "".join(c for c in idea_lower if c.isalnum())
+        zh_name = idea_clean if _has_chinese(idea_clean) else ""  # never glue a non-Chinese name to Chinese suffixes
         profile = IdeaResearchProfile(
             idea=idea_clean,
             category="product-demo",
             product_name_vi=idea_clean.title(),
-            product_name_zh=f"{idea_clean} (同款测评/神器)",
+            product_name_zh=zh_name,
             product_name_en=f"{idea_clean} Viral Product Demo",
             usps=usps,
-            pain_points=[
-                f"Cách làm truyền thống tốn thời gian, lỉnh kỉnh và hiệu quả thấp khi chưa có {idea_clean}",
-                f"Mua phải sản phẩm kém chất lượng trên thị trường không giải quyết triệt để vấn đề",
-                f"Tốn nhiều chi phí và công sức dọn dẹp/xử lý mỗi ngày",
-            ],
+            pain_points=([
+                f"Cách làm truyền thống / lựa chọn hiện tại chưa đáp ứng điều người dùng cần ở {idea_clean} (cần dẫn chứng)",
+                f"Đã thử sản phẩm / dịch vụ khác nhưng thất vọng (cần trích nguyên văn bình luận thật)",
+                f"Lý do còn do dự trước khi chọn {idea_clean}: giá, độ tin cậy, cách dùng (cần kiểm chứng)",
+            ] if vi else [
+                f"The current way or alternative does not deliver what people want from {idea_clean} (needs evidence)",
+                "Tried other products / services and was disappointed (quote real comments)",
+                f"Reasons people hesitate before choosing {idea_clean}: price, trust, ease of use (needs evidence)",
+            ]),
             visual_triggers=[
-                f"Cận cảnh tình huống rắc rối/vết bẩn/bất tiện nhất trước khi dùng {idea_clean} (0-1.5s)",
-                f"Thao tác sử dụng {idea_clean} cực kỳ đơn giản, mượt mà, có hiệu ứng thị giác rõ nét",
-                f"So sánh kết quả Trước & Sau trong cùng một góc máy cố định (Locked Camera Frame)",
-                f"Kiểm chứng thực tế không cắt ghép (One-take proof test) để tăng độ tin cậy",
+                f"Khoảnh khắc gây chú ý nhất liên quan tới {idea_clean} ngay 0-1.5s đầu",
+                f"Thao tác dùng {idea_clean} rõ ràng, liền mạch, kết quả nhìn thấy được trên hình",
+                "So sánh trong cùng một góc máy cố định (Locked Camera Frame) khi có thay đổi nhìn thấy được",
+                "Kiểm chứng thực tế không cắt ghép (One-take proof test) để tăng độ tin cậy",
             ],
             visual_anchors={
-                "product_anchor": f"a modern, high-quality {idea_clean} product in clean minimal packaging, hero product shot",
-                "environment_anchor": "a bright, authentic modern Vietnamese home interior with natural daylight and clean surfaces",
-                "character_anchor": "a young Vietnamese creator's hands demonstrating the product naturally on tabletop / floor",
-                "camera_style": "9:16 vertical short-form video, iPhone 16 Pro 4K 60fps aesthetic, crisp focus, natural lighting, locked-frame comparison",
+                "product_anchor": f"a high-quality, authentic {idea_clean}, consistent shape, color and packaging, hero product shot",
+                "environment_anchor": f"a bright, realistic everyday setting where {idea_clean} naturally belongs, natural daylight",
+                "character_anchor": "the same creator's hands demonstrating the product naturally",
+                "camera_style": "short-form vertical video, modern smartphone 4K 60fps aesthetic, crisp focus, natural lighting, locked-frame comparison",
             },
-            tiktok_vi_queries=[
+            tiktok_vi_queries=([
                 f"{idea_clean}",
                 f"review {idea_clean}",
                 f"{idea_clean} có tốt không",
                 f"test {idea_clean} thực tế",
                 f"mẹo dùng {idea_clean}",
-            ],
-            douyin_zh_queries=[
-                f"{idea_clean} 测评",
-                f"家居神器 实测",
-                f"好物测评 前后对比",
-            ],
+            ] if vi else [
+                f"{idea_clean}",
+                f"{idea_clean} review",
+                f"is {idea_clean} worth it",
+                f"{idea_clean} real test",
+                f"{idea_clean} tips",
+            ]),
+            douyin_zh_queries=[f"{zh_name} 测评", f"{zh_name} 实测", f"{zh_name} 对比"] if zh_name else [],
             global_en_queries=[
                 f"{idea_clean} review demo",
                 f"{idea_clean} before after viral tiktok",
             ],
-            hashtags_vi=[f"#{slug_tag}", "#reviewthucte", "#donnhathongminh", "#tiktokshopvn"],
-            hashtags_zh=["#好物测评", "#生活神器", "#真实测评"],
+            hashtags_vi=[f"#{slug_tag}", f"#review{slug_tag}", "#reviewthucte" if vi else "#honestreview"],
+            hashtags_zh=[f"#{zh_name}"] if zh_name else [],
             compliance_rules=list(COMPLIANCE_GUARDRAILS),
         )
 

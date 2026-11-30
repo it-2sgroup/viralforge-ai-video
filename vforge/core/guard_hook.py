@@ -80,8 +80,9 @@ def decide(call: dict, core: Path) -> str:
 
 def main(core: Path) -> int:
     try:
-        call = json.loads(sys.stdin.read() or "{}")
-    except ValueError:
+        raw = sys.stdin.buffer.read().decode("utf-8-sig", errors="replace").lstrip("﻿")
+        call = json.loads(raw or "{}")
+    except (ValueError, OSError):
         return 0  # not a tool call: never block on our own parsing problem
     reason = decide(call, core)
     if reason:

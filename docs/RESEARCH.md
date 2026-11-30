@@ -71,15 +71,15 @@ Có schema trong `schemas/`: `source.schema.json`, `insights.schema.json`, `conc
 ```json
 {
   "audience": {
-    "pains": [{"text": "Cà phê nóng làm tim đập nhanh", "intensity": 4, "evidence": ["https://..."], "quote": "uống xong tay run luôn"}],
-    "desires": ["Tỉnh táo mà không hồi hộp"],
-    "objections": [{"text": "Sợ ủ lạnh nhạt", "answer_idea": "Cho thấy màu và độ đậm khi rót"}],
-    "phrases": ["uống xong tay run luôn", "nhạt như nước lọc"]
+    "pains": [{"text": "Nước nguội sau vài giờ", "intensity": 4, "evidence": ["https://..."], "quote": "<câu khách viết nguyên văn>"}],
+    "desires": ["Đồ uống giữ đúng nhiệt cả ngày"],
+    "objections": [{"text": "Sợ rò rỉ trong túi", "answer_idea": "Đặt bình lên giấy trắng nhiều giờ"}],
+    "phrases": ["<câu khách 1>", "<câu khách 2>"]
   },
   "market": {
-    "competitors": [{"name": "Hãng A", "angle": "Khoe hạt rang", "weakness": "Không nói về cảm giác sau khi uống"}],
-    "saturated_angles": ["Rót qua đá cận cảnh"],
-    "whitespace": ["Kể từ góc nhìn buổi sáng sau đêm thức khuya"]
+    "competitors": [{"name": "Hãng A", "angle": "Khoe chất liệu", "weakness": "Không chứng minh thời gian giữ nhiệt"}],
+    "saturated_angles": ["Rót nước nóng cận cảnh"],
+    "whitespace": ["Một khung hình chứng minh cùng lúc thời gian và độ kín"]
   }
 }
 ```
@@ -88,11 +88,11 @@ Có schema trong `schemas/`: `source.schema.json`, `insights.schema.json`, `conc
 ```json
 {
   "candidates": [
-    {"id": "c1", "name": "Sáng sau đêm thức", "hook": "Tay bạn run vì cà phê hay vì deadline?", "hook_pattern": "pain-callout",
-     "big_idea": "...", "twist": "Không khoe sản phẩm, khoe cảm giác tay hết run", "technique": "inversion",
+    {"id": "c1", "name": "Đồng hồ và giấy trắng", "hook": "8 tiếng nữa tôi mới mở nắp. Cược không?", "hook_pattern": "challenge",
+     "big_idea": "...", "twist": "Hai bằng chứng (thời gian, khô ráo) trong cùng một khung", "technique": "juxtaposition",
      "evidence": ["sources#3", "sources#7"], "scores": {"novelty": 5, "emotional_pull": 4, "hook_3s": 4, "product_proof": 4, "feasibility_ai": 4, "compliance": 5},
-     "verdict": "selected", "reason": "Mới nhất và dùng đúng câu khách thật", "risks": "Cần tránh cam kết y tế"},
-    {"id": "c2", "name": "Rót qua đá", "hook_pattern": "result-first", "scores": {"novelty": 1}, "verdict": "rejected", "reason": "Bão hòa, ai cũng làm"}
+     "verdict": "selected", "reason": "Mới nhất và trả lời đúng hai nỗi đau lớn nhất", "risks": "Không hứa số giờ chưa kiểm chứng"},
+    {"id": "c2", "name": "Rót nước nóng", "hook_pattern": "result-first", "scores": {"novelty": 1}, "verdict": "rejected", "reason": "Bão hòa, ai cũng làm"}
   ],
   "selected": "c1",
   "rationale": "Vì sao c1 thắng các ý còn lại"

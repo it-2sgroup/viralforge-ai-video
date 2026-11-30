@@ -59,15 +59,14 @@ def cmd_flow_cleanup(args: argparse.Namespace) -> int:
         )
         return C.EXIT_INPUT
     C.init_db()
-    from vforge.flow import cleanup_tool as flow_cleanup_tool
+    from vforge.flow import cleanup as flow_cleanup
 
-    flow_cleanup_tool.run()
-    C.emit_output(
-        {"ok": True, "command": "flow-cleanup", "summary": "Đã chạy xong tiến trình sao lưu và dọn Google Flow (xem log ở trên).",
-         "backup_dir": str(flow_cleanup_tool.CLOUD_BACKUP_DIR)},
-        as_json=args.json,
-    )
-    return C.EXIT_OK
+    res = flow_cleanup.run_cli_cleanup()
+    ok = bool(res.get("ok"))
+    C.emit_output({**res, "ok": ok, "command": "flow-cleanup"}, as_json=args.json)
+    if ok:
+        return C.EXIT_OK
+    return C.EXIT_INPUT if res.get("reason") in flow_cleanup.INPUT_REASONS else C.EXIT_RUNTIME
 
 
 def cmd_new_workspace(args: argparse.Namespace) -> int:

@@ -1,8 +1,45 @@
 # Changelog
 
 Định dạng theo [Keep a Changelog](https://keepachangelog.com/vi/1.1.0/), phiên bản theo [SemVer](https://semver.org/lang/vi/).
-**Hợp đồng công khai** của toolkit gồm: tên lệnh và cờ CLI, endpoint và model của Web Studio, `schemas/*.json`, `layout_version` của workspace.
+**Hợp đồng công khai** của toolkit gồm: tên lệnh và cờ CLI, endpoint và model của Web Studio, `schemas/*.json`, `layout_version` và các tệp sinh ra trong workspace.
 Đổi hợp đồng bắt buộc tăng `VERSION`, thêm mục ở đây, rồi chạy `python tests/contract/update_fingerprint.py`.
+
+## [2.0.0] - 2026-11-30
+
+Tách hẳn **Core** (code, cài cố định, chỉ đọc) khỏi **Workspace** (mọi dữ liệu), bảo vệ Core nhiều lớp, chạy trên Windows, macOS và Linux, và gỡ mọi nội dung gắn với một chủ đề khỏi code. Đây là bản phá vỡ tương thích (MAJOR): đọc mục "Chuyển đổi" bên dưới.
+
+### Cài đặt và vị trí
+- **Mới:** `setup.ps1` (Windows) và `setup.sh` (macOS/Linux) cài Core vào vị trí cố định `~/.viralforge/core` (đổi bằng `VF_HOME`, `-CoreHome`, `--core-home`), ghim theo tag/nhánh/commit (`-Ref`, `--ref`), tạo môi trường Python ngoài Core (`~/.viralforge/venv`), **niêm phong** Core (`.vf-install.json` chứa SHA-256 từng tệp), đặt Core **chỉ đọc**, tạo hoặc làm mới workspace rồi chạy `vf verify`. Chạy lại được nhiều lần (cập nhật, sửa lành). Không đổi cài đặt hệ thống, không ghi biến môi trường.
+- **Mới:** `vf new-workspace <tên>` (tạo ở `$VF_WORKSPACES/<tên>` hoặc `~/viralforge-workspaces/<tên>`), `vf verify` (Python, thư viện, ffmpeg, trình duyệt, Core, workspace), `vf check-clean` (Core có đúng bản đã niêm phong/commit không; mã thoát 1 nếu không), `vf workspace upgrade` (làm mới launcher, luật agent, cài đặt Claude Code; sao lưu bản cũ vào `backups/templates-<giờ>/`; không đụng dữ liệu), `vf studio` (chạy Web Studio), `vf plan-export <slug>` (ghi cảnh đã sửa trên Studio ra `02_plan/plan.from-db.json`).
+- **Đổi bố cục workspace (`layout_version` 2):** thêm `vf.ps1`, `vf` (sh, cho macOS/Linux), `config.json` (ghi đè giá trị mặc định), thư mục `niches/`, `edit_requests/`, `backups/`. Core vẫn đọc được workspace layout 1; `vf workspace doctor` nhắc chạy `vf workspace upgrade`.
+
+### Bảo vệ Core
+- **Đổi hành vi:** một cổng duy nhất trong `vf` kiểm tra Core trước **mọi** lệnh (trước đây chỉ `gen`, `edit`, `retry`, `batch`, `flow-cleanup`). Core đã cài khác bản niêm phong (tệp bị sửa, mất hoặc thêm) thì chặn, không cờ nào mở được. Repo phát triển có thay đổi chưa commit, tệp lạ hoặc tệp bị ignore không hợp lệ (dữ liệu, bí mật) thì chặn; không có git thì cũng chặn (trước đây cho qua).
+- **Đã xoá:** cờ `--allow-dirty` của `gen`, `edit`, `retry`, `batch`, `flow-cleanup`. Người phát triển dùng `VF_DEV=1` trong repo phát triển; Core đã cài bỏ qua `VF_DEV` và `VF_ALLOW_LEGACY`.
+- **Mới:** `.claude/settings.json` của workspace chặn Edit/Write/NotebookEdit vào Core, chặn đọc `.env`, `flow_cookies.txt`, `flow_studio.db`, `.initial_admin_password`, và gọi hook `vf guard-hook` trước mỗi lệnh sửa tệp hoặc shell: chặn ghi vào Core (cả cách viết đường dẫn của Git Bash/WSL), chặn bật `VF_DEV`/`VF_ALLOW_LEGACY`, chặn in bí mật.
+- **Mới:** `paths.ensure_in_workspace()`; thư mục kết quả của `research-add`, `plan-export` đi qua nó. Đường dẫn clip đọc từ DB khi lồng tiếng và `profile_dir` tuỳ chỉnh của tài khoản Flow đi qua `safe_join` (không ra ngoài workspace). `plan-validate` từ chối ảnh tham chiếu là đường dẫn tuyệt đối hoặc ra ngoài workspace (cùng luật với bước render).
+- Workspace chứa cả thư mục Core (thư mục cha của Core) nay bị từ chối khi phân giải, như lúc `init`.
+
+### Cấu hình, không hard code
+- **Mới:** `vforge/config/defaults.py` là nơi duy nhất giữ giá trị mặc định (tốc độ, thời lượng, số cảnh, khung hình, model ảnh/video/giọng, voice id, âm lượng, fps, cửa sổ song song, ngôn ngữ, thị trường, cổng). Thứ tự ưu tiên: biến môi trường → `<workspace>/config.json` → mặc định. Biến mới: `VF_LANGUAGE`, `VF_MARKET`, `VF_STUDIO_PORT`, `VF_EDITOR_PORT`, `FLOW_PARALLEL_WINDOW`, `VF_HOME`, `VF_WORKSPACES`. `FLOW_IMAGE_MODEL` và `PORT` không còn được dùng.
+- **Sửa lỗi:** `vf edit`, `vf retry`, `vf batch` luôn tăng tốc 1.55x vì mặc định của cờ `--speed` che mất `speed_multiplier` của dự án. Nay không có `--speed` thì dùng tốc độ của dự án.
+- **Đổi hành vi:** gỡ nội dung gắn với một ngách khỏi code: khung kịch bản mặc định của Web Studio theo từng thể loại (trước là kịch bản lau dọn), brief mẫu của `vf new` (trước là căn hộ lát gạch và người mẫu cố định), luật tuân thủ quảng cáo và hashtag mặc định của nghiên cứu, từ bỏ qua khi so khớp prompt, giá trị mặc định `sheet_only_refs` (`sheets_ref`), chữ gợi ý trên giao diện. Thị trường và ngôn ngữ lấy từ cấu hình.
+- **Đổi hành vi:** dự án mẫu `demo-product` thực hiện đúng ý tưởng được chọn (`c1`) thay vì ý đã bị loại, có `key_scene`; tài liệu và test dùng ví dụ trung tính, không còn tên thương hiệu thật.
+
+### Google Flow
+- **Mới:** `vforge/flow/ui_labels.py` gom chữ trên nút của Google Flow, bản tiếng Việt (như cũ) và tiếng Anh (**chưa kiểm chứng trên Flow thật**), để máy hoặc tài khoản dùng giao diện tiếng Anh không hỏng.
+- **Đổi hành vi:** hai bộ dọn Flow cloud (`flow/cleanup_tool.py` của `vf flow-cleanup` và `flow/cloud_cleanup.py` của Studio) gộp thành `vforge/flow/cleanup.py`: một cài đặt, có khoá hồ sơ Chrome, dùng tài khoản mặc định, chỉ chạy khi đang ở trong một dự án Flow cụ thể; `vf flow-cleanup` báo `ok:false` khi hết phiên.
+- **Đa nền tảng:** tìm Chrome/Edge/Chromium trên Windows, macOS, Linux (`vforge/core/browsers.py`); dự phòng Chromium đi kèm Playwright; chọn hết nội dung ô nhập bằng Ctrl hoặc Cmd; dọn khoá hồ sơ Chrome kiểu macOS/Linux (`Singleton*`) chỉ khi tiến trình đã chết; thông tin trình duyệt gửi cho Google khớp hệ điều hành thật.
+
+### Đã xoá
+- `viralforge.py` và năm lệnh cấp thấp `research-niche`, `analyze-url`, `plan`, `generate`, `postprod` (dùng `research-plan`, `research-add`, `plan-validate`/`plan-export`, `gen`, `edit`). `run_web_studio.bat` (dùng `vf studio`). Code chết: `paths.debug_path`, `keywords.save_research_profile`, các tên re-export không dùng trong `flow/worker.py`.
+
+### Chuyển đổi (máy đã cài bản 1.x)
+1. Cập nhật repo phát triển (hoặc clone mới), rồi cài Core: `.\setup.ps1 -Workspace <workspace-hiện-tại>` (macOS/Linux: `./setup.sh --workspace <workspace-hiện-tại>`). Workspace cũ được giữ nguyên dữ liệu; `vf.cmd`, `AGENTS.md`, `CLAUDE.md`, `.claude/settings.json`, `.gitignore` được làm mới để trỏ vào Core mới (bản cũ nằm trong `backups/templates-<giờ>/`).
+2. Từ đây mở agent trong workspace và dùng `.\vf` / `./vf`; repo phát triển chỉ để sửa toolkit (đặt `VF_DEV=1` khi chạy lệnh trong đó).
+3. Thay lệnh cũ trong ghi chú, script của bạn: `python viralforge.py ...` → `vf ...`; `research-niche` → `research-plan`; `analyze-url` → `research-add`; `generate --project-id N` → `gen <slug>`; `postprod` → `edit <slug>`; `plan --export-json` → `plan-export <slug>`; bỏ `--allow-dirty`.
+4. `.env` cũ vẫn chạy. Có thể xoá `FLOW_IMAGE_MODEL`, `PORT` (không còn dùng); đặt `VF_LANGUAGE`/`VF_MARKET` hoặc `config.json` nếu làm cho thị trường khác.
+5. Dữ liệu cũ còn nằm trong thư mục repo (`studio_storage/`, `.env`, `flow_cookies.txt`, ...): chuyển sang workspace (`vf workspace migrate --from <repo-cũ> --dry-run`) rồi xoá khỏi repo; `vf check-clean` sẽ báo chúng là tệp lạ.
 
 ## [1.8.0] - 2026-11-25
 
@@ -23,7 +60,7 @@ Nút **Nhờ AI dựng**: người dùng bấm một nút trên trang video, Age
 - **Sửa lỗi:** `vf edit` gọi `plan_to_project.py --clips ...` nhưng kit hiện tại không còn cờ đó nên bước biên dịch `project.json` luôn lỗi (mã 2). Nay gọi với `--out`, `--platform tiktok`, `--playbook product-demo`, `--auto-camera` và `--voice audio/voice.mp3` khi có giọng.
 - **Đổi hành vi:** `edit-plan.md` xuất theo định dạng của kit hiện tại (bảng `Scenes` có cột Start/End/Source/In/Type/Transition/Camera/Speed/Shot/Audio, bảng `Overlays`, mục `Voiceover script`) thay cho định dạng cũ `Shot List`/`Text Overlays`. Chữ nổi của cảnh thành lớp `title`. Chuyển cảnh hoặc chuyển động camera kit không hiểu thì để trống hoặc `cut` để kit tự chọn.
 - **Đổi hành vi:** gói dùng `shot_NN.mp4` là bản đã tăng tốc và cắt đúng độ dài kịch bản (`studio_storage/proj_<id>/_trimmed/`), không còn chép clip gốc 8 giây rồi ghi độ dài ngắn hơn; cảnh nào thiếu bản đã cắt thì dùng clip gốc kèm cột `Speed` bằng tốc độ dự án.
-- Kit được tìm ở `<workspace>/tools/short-video-kit` hoặc biến `SVK_ROOT` (có thể dùng liên kết thư mục tới bản kit sẵn có). Đã kiểm tra với video 1 (15 cảnh, 39,7 giây): kit biên dịch ra 15 cảnh, 13 lớp chữ, `pacing_checker` đạt (PASS).
+- Kit được tìm ở `<workspace>/tools/short-video-kit` hoặc biến `SVK_ROOT` (có thể dùng liên kết thư mục tới bản kit sẵn có). Đã kiểm tra với một video thật (15 cảnh, khoảng 40 giây): kit biên dịch ra 15 cảnh, 13 lớp chữ, `pacing_checker` đạt (PASS).
 
 ## [1.7.2] - 2026-11-25
 
@@ -79,13 +116,13 @@ Chọn model tạo video theo từng cảnh: cảnh quan trọng quyết định
 
 ## [1.5.0] - 2026-11-25
 
-Mỗi chiến dịch tạo ảnh và video trong dự án Google Flow RIÊNG của nó. Trước đây mọi chiến dịch dùng chung một dự án Flow nên ảnh tải lên của các sản phẩm nằm lẫn nhau và video của sản phẩm này có thể chứa bao bì của sản phẩm kia (ví dụ túi ZENSIP trong video SAIZA).
+Mỗi chiến dịch tạo ảnh và video trong dự án Google Flow RIÊNG của nó. Trước đây mọi chiến dịch dùng chung một dự án Flow nên ảnh tải lên của các sản phẩm nằm lẫn nhau và video của sản phẩm này có thể chứa bao bì của sản phẩm kia (ví dụ bao bì sản phẩm A xuất hiện trong video sản phẩm B).
 
 ### Thay đổi hợp đồng
 - **Đổi hành vi:** `gen`, `retry`, `batch` và các nút tạo ảnh/video của Web Studio mở dự án Flow của CHIẾN DỊCH (theo từng tài khoản Flow), tạo dự án mới tên `VF · <tên chiến dịch>` ở lần chạy đầu và ghi nhớ đường dẫn. Không bao giờ mở dự án dùng chung của tài khoản để render; không mở hoặc tạo được dự án thì lượt chạy dừng với lỗi rõ ràng (cookie hết hạn vẫn báo như cũ). Dự án Flow đã bị xoá được tạo lại tự động. "Tạo nhanh" (không thuộc chiến dịch nào) vẫn dùng dự án mặc định của tài khoản.
 - **Mới:** `vf campaign flow-project <chiến-dịch> [--account N] [--set <url> | --forget]` xem, gắn thủ công một dự án Flow có sẵn (`https://flow.google.com/u/<n>/project/<id>`) hoặc bỏ liên kết (lần chạy sau tạo dự án mới; dự án cũ vẫn nằm trong Flow).
 - **Mới:** bảng DB `campaign_flow_projects (campaign_id, account_id, project_url, project_title)`; `GET /api/campaigns/{id}` trả thêm `flow_projects`; trang chiến dịch hiện "Dự án Flow riêng" (liên kết mở dự án) hoặc "tự tạo khi chạy".
-- **Sửa lỗi:** bước đính kèm ảnh tham chiếu tìm tệp đã tải lên theo tên có CHỨA chuỗi, nên `pouch_front.png` khớp cả `zensip_pouch_front.png` và có thể đính nhầm ảnh sản phẩm khác. Nay ưu tiên tên khớp hoàn toàn; không có thì chọn tên gần nhất (ngắn nhất), không bao giờ chọn tên dài hơn chứa nó khi có tên khớp.
+- **Sửa lỗi:** bước đính kèm ảnh tham chiếu tìm tệp đã tải lên theo tên có CHỨA chuỗi, nên `pouch_front.png` khớp cả `brand_b_pouch_front.png` và có thể đính nhầm ảnh sản phẩm khác. Nay ưu tiên tên khớp hoàn toàn; không có thì chọn tên gần nhất (ngắn nhất), không bao giờ chọn tên dài hơn chứa nó khi có tên khớp.
 
 ## [1.4.0] - 2026-11-25
 
@@ -150,7 +187,7 @@ Bản dọn kiến trúc: repo trở thành toolkit cố định, mọi dữ li�
 - **Mới:** Web Studio `POST /api/auth/logout`, `POST /api/auth/change-password`; `/media` cần phiên đăng nhập.
 - **Mới:** `schemas/brief.schema.json`, `schemas/plan.schema.json`; `brief.json` có thêm khóa tuỳ chọn `sheet_only_refs`, `packaging_ref_images`.
 - **Mới:** dữ liệu ngách là JSON (`<workspace>/niches/*.json`, `examples/niches/*.json`), ví dụ `examples/demo-product/`.
-- **Đã xoá:** `viral_cloner.py`, `flow_auto.py`, `generate_elevenlabs_voice_and_mux.py`, `prepare_fixed_model_project5.py`, `clear_studio_media.py`, `cleanup_flow_cloud.py`, `viral_cloner/*` (giao diện `web_ui.html`, `flow_studio_engine.py` chưa bao giờ được phục vụ), các file `.bat` của luồng cũ, `AGENT_GUIDE.md`. Dữ liệu SAIZA/PapaCart không còn trong code; DB mới không còn dự án mẫu.
+- **Đã xoá:** `viral_cloner.py`, `flow_auto.py`, `generate_elevenlabs_voice_and_mux.py`, `prepare_fixed_model_project5.py`, `clear_studio_media.py`, `cleanup_flow_cloud.py`, `viral_cloner/*` (giao diện `web_ui.html`, `flow_studio_engine.py` chưa bao giờ được phục vụ), các file `.bat` của luồng cũ, `AGENT_GUIDE.md`. Dữ liệu thương hiệu của khách không còn trong code; DB mới không còn dự án mẫu.
 - **Đổi cấu trúc mã:** package duy nhất `vforge/` (`core`, `flow`, `media`, `studio`, `research`, `cli`); `vf.py` và `viralforge.py` chỉ còn là entrypoint mỏng; `vforge.flow.worker` là facade giữ nguyên các tên cũ.
 
 ### Bảo mật

@@ -2,7 +2,7 @@
 
 Why: every image and clip a campaign makes lands in the Flow project that is open. When two products share one
 project, their uploads sit side by side in "Tệp tải lên" and the composer can attach (or the model can borrow from)
-the other product's pictures, so a SAIZA video ends up with a ZENSIP pouch in it. A campaign is one product / ad push,
+the other product's pictures, so a brand_a video ends up with a brand_b pouch in it. A campaign is one product / ad push,
 so each campaign gets its own Flow project; the project of another campaign is never opened for rendering.
 
 A Flow project belongs to one Google account, so the mapping is keyed by (campaign, Flow account). The project is
@@ -16,6 +16,7 @@ import time
 from typing import Callable, List, Optional
 
 from vforge.core import database as core_db
+from vforge.flow import ui_labels
 
 _ROOT_RE = re.compile(r"^(https://flow\.google\.com/u/\d+/)")
 _PROJECT_RE = re.compile(r"^https://flow\.google\.com/(?:u/\d+/)?project/[0-9A-Za-z_-]+")
@@ -99,7 +100,7 @@ def _logged_out(page) -> bool:
 def create_flow_project(page, title: str, log: Callable[[str], None]) -> str:
     """On the Flow project list: click "Dự án mới", wait for the new project's URL, then try to name it after the
     campaign (naming is cosmetic: failing to rename never blocks rendering)."""
-    btn = page.locator("button:has-text('Dự án mới'), button:has-text('New project'), button:has-text('Tạo dự án')").first
+    btn = page.locator(ui_labels.css_has_text("button", "new_project")).first
     if btn.count() == 0:
         raise FlowProjectError("Không thấy nút «Dự án mới» trên trang danh sách dự án Google Flow (giao diện Flow có thể đã đổi).", "create")
     btn.click(force=True)

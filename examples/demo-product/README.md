@@ -1,6 +1,6 @@
 # demo-product — dự án mẫu trung tính
 
-Dự án 4 cảnh (khoảng 15 giây) về một sản phẩm giả định, không thương hiệu thật. Dùng để thử quy trình mà không cần dữ liệu của bạn.
+Dự án 4 cảnh (khoảng 15 giây) về một sản phẩm giả định, không thương hiệu thật. Nghiên cứu mẫu ở mức `quick`; kịch bản thực hiện ý tưởng được chọn `c1` trong `concepts.json` (đồng hồ 8 tiếng và tờ giấy trắng). Dùng để thử quy trình mà không cần dữ liệu của bạn.
 
 ```text
 examples/demo-product/
@@ -11,10 +11,11 @@ examples/demo-product/
 
 ## Dùng
 ```powershell
-python vf.py workspace init D:\project\viralforge-workspace --with-example
-cd D:\project\viralforge-workspace
-.\vf brief-validate demo-product
-.\vf plan-validate demo-product --json      # hợp lệ, 0 lỗi, 0 cảnh báo
+vf new-workspace thu-nghiem --with-example        # hoặc khi cài: setup ... -WithExample
+cd ~/viralforge-workspaces/thu-nghiem             # mở agent tại đây
+.\vf brief-validate demo-product                   # macOS/Linux: ./vf ...
+.\vf research-check demo-product                   # nghiên cứu mẫu ở mức quick
+.\vf plan-validate demo-product --json
 ```
 Muốn render thật cần phiên Google Flow (`.\vf flow-login`) và có thể tốn tín dụng: hỏi người dùng trước.
 

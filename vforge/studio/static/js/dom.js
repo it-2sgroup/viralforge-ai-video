@@ -6,7 +6,7 @@
  *  - Active scenes in a 5-scene parallel wave highlight live (`rendering` -> `done`).
  */
 
-import { escAttr, escHtml, fmtClock, fmtFull, icon } from "./api.js?v=20261204";
+import { escAttr, escHtml, fmtClock, fmtFull, icon } from "./api.js?v=20261130";
 
 /**
  * Parse `/api/job-status` logs to detect which scene orders (#01..#NN) are currently
@@ -134,7 +134,7 @@ function createSceneCardSkeleton(scId) {
       <div class="media-slot">
         <div class="media-slot-head">
           <span class="head-l">${icon("video", "ic-sm")}<span data-role="vidTitle">Video AI</span></span>
-          <span class="tag is-accent" data-role="vidMeta">Veo 720p</span>
+          <span class="tag is-accent" data-role="vidMeta">Omni / Veo 3</span>
         </div>
         <div class="media-preview" data-slot="video"></div>
         <div class="slot-time" data-role="vidTime"></div>
@@ -163,7 +163,7 @@ function createSceneCardSkeleton(scId) {
 
     <div class="field-col">
       <label for="sc_vo_${scId}">${icon("mic", "ic-sm")}Lời thoại biểu cảm ElevenLabs v3</label>
-      <input type="text" id="sc_vo_${scId}" data-field="vo" placeholder="VD: [excitedly] Chỉ cần thả nhẹ 1 tờ vào chậu nước..." />
+      <input type="text" id="sc_vo_${scId}" data-field="vo" placeholder="VD: [excitedly] Câu thoại của cảnh, kèm thẻ cảm xúc..." />
     </div>
 
     <div class="field-col">
@@ -272,7 +272,7 @@ function patchSceneCard(card, sc, project, isRendering, filterMode) {
 
   card.querySelector('[data-role="imgTitle"]').textContent = `Ảnh AI · ${project.aspect_ratio}`;
   card.querySelector('[data-role="vidTitle"]').textContent = `Video AI · ${project.speed_multiplier || 1.55}x`;
-  card.querySelector('[data-role="vidMeta"]').textContent = sc.video_size_kb ? `${sc.video_size_kb} KB` : "Veo 720p";
+  card.querySelector('[data-role="vidMeta"]').textContent = sc.video_size_kb ? `${sc.video_size_kb} KB` : (sc.video_model_effective_label || "Omni 1.2 Flash");
   card.querySelector('[data-role="retryLabel"]').textContent = `Retry video #${sc.scene_order}`;
   card.querySelector('[data-role="saveLabel"]').textContent = `Lưu cảnh #${sc.scene_order}`;
   card.querySelector('[data-role="bothLabel"]').textContent = `Tạo ảnh + video #${sc.scene_order}`;

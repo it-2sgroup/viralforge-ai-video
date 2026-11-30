@@ -575,7 +575,7 @@ def run_quick_playground_worker(user_id: int, creation_id: int) -> None:
                 pbox.fill(prompt.split("--ar")[0].strip())
                 page.wait_for_timeout(500)
 
-                sbtn = page.locator('button[aria-label="Bắt đầu tạo"]').first
+                sbtn = flow_ui.create_button(page)
                 if sbtn.count() > 0:
                     sbtn.click()
                 else:

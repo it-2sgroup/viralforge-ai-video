@@ -8,6 +8,7 @@ from typing import List
 
 from vforge.config import defaults
 from vforge.core import database as core_db
+from vforge.core import paths as core_paths
 from vforge.media import assemble as media_assemble
 from vforge.flow import tracker as flow_tracker
 
@@ -184,8 +185,8 @@ def run_elevenlabs_voice_worker(
             tracker.log(f"   🎚️ Đã khớp thời lượng Cảnh #{sc_order:02d}: gốc {raw_dur:.2f}s -> tempo {tempo:.2f}x -> chuẩn {dur:.2f}s")
 
             # If scene has a video clip, mux the fitted voiceover into the scene clip at `speed`x
-            vc_rel = sc["video_clip_relpath"] or ""
-            src_clip = (core_db.PROJECT_ROOT / vc_rel) if vc_rel and (core_db.PROJECT_ROOT / vc_rel).exists() else (proj_dir / f"scene_{sc_id}_clip.mp4")
+            db_clip = core_paths.safe_join(core_db.PROJECT_ROOT, sc["video_clip_relpath"])  # never outside the workspace
+            src_clip = db_clip if db_clip is not None and db_clip.exists() else (proj_dir / f"scene_{sc_id}_clip.mp4")
             if src_clip.exists() and src_clip.stat().st_size > 5000:
                 raw_silent = voice_dir / f"scene_{sc_id}_raw_silent.mp4"
                 if not raw_silent.exists():

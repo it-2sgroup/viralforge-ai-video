@@ -15,7 +15,7 @@ def cmd_retry(args: argparse.Namespace) -> int:
     optionally updating their reference image and prompt in plan.json + DB,
     wiping the old cached clip/first-frame/silent-backup, regenerating on Google Flow
     with force_regenerate=True, re-muxing the existing fitted ElevenLabs v3 voiceover,
-    and re-assembling the 1.55x master video."""
+    and re-assembling the sped-up master video."""
     C.load_dotenv_file()
     C.init_db()
     slug = args.slug.strip().lower()

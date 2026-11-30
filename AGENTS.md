@@ -1,45 +1,45 @@
 # AGENTS.md — Hướng dẫn chuẩn cho mọi AI Agent (Claude Code, Antigravity, Cursor, Codex…)
 
 > Đây là **nguồn chỉ dẫn duy nhất** cho AI Agent (`CLAUDE.md` và các skill trong `.claude/skills/` & `.agents/skills/` đều trỏ về đây).
-> Triết lý: **"AI Agent là Bộ Não Sáng Tạo & Chuyên Gia Phân Tích Thị Giác; Code (`vf`) là Tay Chân Thực Thi & Bộ Kiểm Tra Schema"** — hoàn toàn **KHÔNG cần mua hay gọi LLM API ngoài**.
+> Triết lý: **"AI Agent là Bộ Não Sáng Tạo & Chuyên Gia Phân Tích Thị Giác; Code (`vf`) là Tay Chân Thực Thi & Bộ Kiểm Tra Schema"** — hoàn toàn **KHÔNG cần mua hay gọi LLM API ngoài**. Toolkit dùng được cho **mọi chủ đề**: không gì trong Core gắn với một sản phẩm hay ngành.
 > Tài liệu này dành cho vai trò **OPERATOR** (tạo video). Vai trò **DEVELOPER** (sửa toolkit) đọc `docs/DEVELOPMENT.md`.
 
 ---
 
-## 🧭 0. Hai thư mục, hai vai trò (đọc trước)
+## 🧭 0. Core và Workspace (đọc trước)
 
-| | Toolkit (repo này) | Workspace |
+| | Core (repo này) | Workspace |
 |---|---|---|
+| Ở đâu | cài cố định, chỉ đọc: `~/.viralforge/core` hoặc `$VF_HOME` (repo phát triển là một bản clone khác) | thư mục riêng, ví dụ `~/viralforge-workspaces/<tên>` |
 | Chứa | code, schema, template, ví dụ, tài liệu, test | dự án, ảnh sản phẩm, DB, `.env`, cookie, hồ sơ Chrome, video |
-| Khi tạo video | **chỉ đọc, luôn sạch** | nơi duy nhất được ghi |
-| Sửa khi nào | chỉ khi có tính năng mới / sửa lỗi (nhánh riêng, test, CHANGELOG) | liên tục |
+| Khi tạo video | **chỉ đọc**, niêm phong SHA-256 | nơi duy nhất được ghi |
+| Thay đổi khi | cài bản mới bằng `setup` (người dùng làm) | liên tục |
 
-**Quy tắc bắt buộc cho Operator:**
-1. **Không sửa bất kỳ file nào trong toolkit.** Mọi dữ liệu nằm trong workspace (ví dụ `D:\project\viralforge-workspace`). Lệnh `gen`, `batch`, `retry`, `edit` tự từ chối chạy nếu file đã commit của toolkit bị sửa.
-2. Gặp lỗi của toolkit: **dừng**, ghi `issues/<yyyy-mm-dd>-<mô-tả>.md` trong workspace (lệnh đã chạy, đầu ra lỗi, `VERSION` của toolkit) rồi báo người dùng. Không tự vá code.
-3. **Không bao giờ hỏi, đọc ra hay in API key, cookie, mật khẩu** (`.env`, `flow_cookies.txt`, `flow_studio.db`). Chỉ báo "có" hoặc "thiếu" (`vf workspace doctor`).
-4. **Hỏi người dùng trước khi tải file hoặc cài phần mềm** — kể cả `vf research-add` (tải video mẫu về máy), clone `short-video-kit`, cài Chrome/ffmpeg.
-5. Trả lời người dùng bằng tiếng Việt.
+**Tuyệt đối không được làm (Operator):**
+1. **Không sửa, tạo, xoá hay di chuyển bất kỳ tệp nào trong Core**, kể cả bằng lệnh shell (`sed -i`, `git checkout`, `attrib`, `chmod`, `pip install` vào Core...). Mọi tệp kết quả nằm trong workspace. Mọi lệnh `vf` tự kiểm tra Core trước khi chạy: Core khác bản đã niêm phong thì **mọi lệnh bị chặn** cho tới khi người dùng chạy lại `setup`.
+2. **Không tắt lớp bảo vệ**: không đặt `VF_DEV`, `VF_ALLOW_LEGACY`, không sửa `.vf-install.json`, không sửa `.claude/settings.json` hay `vf.cmd`/`vf.ps1`/`vf` của workspace.
+3. Gặp lỗi của toolkit: **dừng**, ghi `issues/<yyyy-mm-dd>-<mô-tả>.md` trong workspace (lệnh đã chạy, đầu ra lỗi, `VERSION` của Core) rồi báo người dùng. Không tự vá code.
+4. **Không bao giờ hỏi, đọc ra hay in API key, cookie, mật khẩu** (`.env`, `flow_cookies.txt`, `flow_studio.db`, `.initial_admin_password`). Chỉ báo "có" hoặc "thiếu" (`vf workspace doctor`).
+5. **Hỏi người dùng trước khi tải file hoặc cài phần mềm**, kể cả `vf research-add` (tải video mẫu về máy), clone `short-video-kit`, cài Chrome/ffmpeg, chạy `setup`.
+6. Trả lời người dùng bằng tiếng Việt.
 
-**Máy mới (clone repo xong):**
-```powershell
-python vf.py workspace init D:\project\viralforge-workspace      # tạo workspace NGOÀI repo (thêm --with-example để có dự án mẫu)
-notepad D:\project\viralforge-workspace\.env                      # người dùng tự điền khoá (agent không điền, không đọc)
-cd D:\project\viralforge-workspace                                # mở agent tại đây
-.\vf workspace doctor                                             # kiểm tra môi trường
-```
-Trong workspace dùng lệnh ngắn `.\vf` (`vf.cmd` đã gắn sẵn workspace và Python của toolkit). **Trong tài liệu này `vf` = `python <toolkit>\vf.py` = `.\vf` trong workspace.** Mọi lệnh hỗ trợ `--json`; mã thoát: `0` thành công, `1` lỗi đầu vào, `2` lỗi lúc chạy (render, ffmpeg, dịch vụ ngoài). Workspace được tìm theo thứ tự: `--workspace <thư mục>`, biến `VF_WORKSPACE`, file `workspace.json` ở thư mục hiện tại hoặc cha, file `~/.viralforge/workspace`.
+**Bắt đầu một phiên:**
+- Agent luôn mở **trong thư mục workspace**. Kiểm tra: `vf verify` (Python, thư viện, ffmpeg, trình duyệt, Core sạch, workspace).
+- Chưa có workspace: `vf new-workspace <tên>` (tạo ở `~/viralforge-workspaces/<tên>` hoặc `$VF_WORKSPACES/<tên>`; thêm `--with-example` để có dự án mẫu), rồi người dùng tự điền `.env`.
+- Máy chưa cài Core: người dùng chạy `setup.ps1` (Windows) hoặc `setup.sh` (macOS/Linux) theo `docs/SETUP.md`.
+
+Trong workspace dùng lệnh ngắn: `.\vf` (Windows, `vf.cmd`), `.\vf.ps1` (PowerShell) hoặc `./vf` (macOS/Linux); cả ba đã gắn sẵn workspace, Core và Python. **Trong tài liệu này `vf` = lệnh ngắn đó.** Mọi lệnh hỗ trợ `--json`; mã thoát: `0` thành công, `1` lỗi đầu vào, `2` lỗi lúc chạy (render, ffmpeg, dịch vụ ngoài). Workspace được tìm theo thứ tự: `--workspace <thư mục>`, biến `VF_WORKSPACE`, file `workspace.json` ở thư mục hiện tại hoặc cha, file `~/.viralforge/workspace`. Giá trị mặc định (tốc độ, thời lượng, số cảnh, model, giọng, ngôn ngữ, thị trường) nằm trong `vforge/config/defaults.py` của Core; workspace ghi đè bằng `config.json` hoặc `.env`.
 
 ---
 
 ## 🏗️ 1. Kiến Trúc Thư Mục Dự Án Chuẩn (`<workspace>/projects/<slug>/`) & CLI `vf`
 
-Mọi dự án nằm trong `<workspace>/projects/<slug>/` và đồng bộ hai chiều với Web Studio (`http://localhost:8765/`, chạy bằng `python flow_web_studio.py --workspace <workspace>`):
+Mọi dự án nằm trong `<workspace>/projects/<slug>/` và đồng bộ hai chiều với Web Studio (`http://127.0.0.1:8765/`, chạy bằng `vf studio`):
 
 ```text
 <workspace>/
   projects/<slug>/
-    project.json            # Manifest trạng thái: db_project_id, locked_models, speed_multiplier (1.55x)
+    project.json            # Manifest trạng thái: db_project_id, locked_models, speed_multiplier
     01_research/
       sources.jsonl         # Nguồn video/web thu thập được
       refs/keyframes/       # Khung hình khóa tự động (keyframe_01.jpg .. keyframe_NN.jpg, keyframes_contact_sheet.jpg) để Agent nhìn bằng read_file
@@ -48,11 +48,12 @@ Mọi dự án nằm trong `<workspace>/projects/<slug>/` và đồng bộ hai c
       plan.json             # AGENT VIẾT: danh sách cảnh (duration_sec, image_prompt, video_prompt, voiceover_vi, ref_image_relpath)
       edit-plan.md          # Tự sinh theo chuẩn short-video-kit
     03_assets/              # state.json, images/, videos/, voice/
-    04_edit/                # merged_master.mp4 (1.55x + giọng ElevenLabs v3), clips/, project.json (Remotion)
+    04_edit/                # merged_master.mp4 (đã tăng tốc + giọng ElevenLabs v3), clips/, project.json (Remotion)
   reference/                # ảnh sản phẩm dùng chung; ref_image_relpath trong plan.json tính từ gốc workspace (reference/<ảnh>.png)
   studio_storage/           # media do Web Studio quản lý + hồ sơ Chrome cố định (đừng sửa tay)
   niches/                   # (tuỳ chọn) dữ liệu ngách của bạn: niches/*.json, xem examples/niches/
-  issues/  downloads/  debug/  tools/short-video-kit/
+  config.json               # ghi đè giá trị mặc định của Core cho workspace này (ngôn ngữ, thị trường, tốc độ...)
+  issues/  edit_requests/  downloads/  debug/  backups/  tools/short-video-kit/
 ```
 Schema của `brief.json` và `plan.json`: `schemas/*.json`. Dự án mẫu hoàn chỉnh: `examples/demo-product/`.
 
@@ -76,7 +77,7 @@ vf campaign show <campaign> --json                                              
 
 Khởi tạo khung dự án mới (video được **đăng ký vào Web Studio ngay** và hiện trong chiến dịch của nó):
 ```powershell
-vf new <slug> --title "<Tên Dự Án>" --product "<Tên Sản Phẩm>" --scenes 9 --duration 37.5
+vf new <slug> --title "<Tên Dự Án>" --product "<Tên Sản Phẩm>" [--scenes N] [--duration GIÂY]   # mặc định theo config
 ```
 
 **Báo tiến độ nghiên cứu lên Web Studio (BẮT BUỘC trong Giai đoạn 1 và 2).** Người dùng theo dõi trực tiếp trên giao diện (tab **Nghiên cứu và kịch bản** của video, hoặc nút **Nghiên cứu** ở mỗi video trong trang chiến dịch): từng bước đang chạy hay đã xong, nhật ký hoạt động, độ sâu nghiên cứu, rồi nội dung nguồn, khán giả, ý tưởng, brief, kịch bản (mọi prompt, từng cảnh). Trước mỗi việc, chạy `vf step <slug> <bước> --status running --note "<đang làm gì>"`; xong thì `--status done --note "<kết quả>"`; lỗi thì `--status error --note "<lý do>"`. Ghi chú ngắn, tiếng Việt, nói rõ việc và kết quả.
@@ -94,14 +95,14 @@ Các bước: `init`, `strategy` (kế hoạch nghiên cứu), `sources` (khảo
 2. **W1 Thị trường và đối thủ, W2 Video viral (giải phẫu từng video), W3 Giọng nói khách hàng, W4 Xu hướng và khoảng trống:** dùng tìm kiếm web và trình duyệt của bạn theo các truy vấn trong kế hoạch. **Mỗi nguồn ghi ngay khi xem xong** bằng sổ chứng cứ:
    ```powershell
    vf source add <slug> --url "<link>" --kind viral --platform tiktok --views 1200000 --likes 84000 \
-       --hook "Rót cà phê qua đá, âm thanh lách tách" --structure "kết quả → vấn đề → demo → bằng chứng → CTA" \
-       --emotion "thỏa mãn" --why-viral "ASMR + kết quả trong 1 giây" --takeaway "Dùng âm thanh, tránh cảnh rót quá dài" --relevance 4
-   vf source add <slug> --url "<link>" --kind comment --quote "uống xong tay run luôn" --quote "nhạt như nước lọc"
+       --hook "Bấm đồng hồ 8 tiếng cạnh sản phẩm, hứa mở nắp lúc hết giờ" --structure "kết quả → vấn đề → demo → bằng chứng → CTA" \
+       --emotion "tò mò" --why-viral "thử thách có hạn giờ + kết quả kiểm chứng được" --takeaway "Giữ đồng hồ trong khung, cắt nhanh tới kết quả" --relevance 4
+   vf source add <slug> --url "<link>" --kind comment --quote "<câu khách viết nguyên văn>" --quote "<câu khác>"
    vf source add <slug> --url "<link>" --fetch --with-comments 10      # đọc số liệu và bình luận công khai (KHÔNG tải video)
    ```
    `--kind`: `viral`, `competitor`, `review`, `comment`, `forum`, `trend`, `article`, `ad`. Một video viral chỉ tính là **đã giải phẫu** khi có `--hook` và (`--structure` hoặc `--why-viral`). **Chỉ ghi số liệu, trích dẫn và link đã thấy thật; không bịa.** Không truy cập được thì ghi `--note "không xác minh được"`.
-   - **Có video viral mẫu (Clone Flow):** **hỏi người dùng trước** (lệnh tải video về máy), rồi `vf research-add <slug> --urls "<link>" --scenes 9 --target-duration 37.5 --speed 1.55` để tách nhịp cắt, bóc lời thoại và trích **Khung Hình Khóa**; dùng `read_file` **nhìn trực tiếp từng ảnh** `projects/<slug>/01_research/refs/keyframes/keyframe_NN.jpg` cùng ảnh sản phẩm trong `reference/`, ghi `visual_observation` cho từng khung trong `01_video_keyframe_analysis.json`.
-   - **Chưa có ý tưởng (Discover Flow):** `vf research-niche --idea "<ngành hàng>" --out projects/<slug>/01_research` cho thêm từ khóa và link tìm kiếm theo ngách của bạn (`<workspace>/niches/*.json`).
+   - **Có video viral mẫu (Clone Flow):** **hỏi người dùng trước** (lệnh tải video về máy), rồi `vf research-add <slug> --urls "<link>" [--scenes N --target-duration GIÂY]` để tách nhịp cắt, bóc lời thoại và trích **Khung Hình Khóa**; dùng `read_file` **nhìn trực tiếp từng ảnh** `projects/<slug>/01_research/refs/keyframes/keyframe_NN.jpg` cùng ảnh sản phẩm trong `reference/`, ghi `visual_observation` cho từng khung trong `01_video_keyframe_analysis.json`.
+   - **Chưa có ý tưởng (Discover Flow):** `vf research-plan <slug> --idea "<ngành hàng>"` sinh truy vấn và từ khoá theo ngách (dữ liệu ngách của bạn ở `<workspace>/niches/*.json`, mẫu ở `examples/niches/` của Core).
 3. **Viết `01_research/insights.json`:** nỗi đau (mỗi nỗi đau có `evidence` hoặc `quote`), mong muốn, lý do chưa mua, câu khách dùng nguyên văn, đối thủ, góc đã bão hòa, **khoảng trống chưa ai khai thác**. Schema: `schemas/insights.schema.json`.
 4. **W5 Viết `01_research/concepts.json`:** nghĩ nhiều ý tưởng ứng viên (ít nhất theo mức đã chọn), **áp dụng kỹ thuật sáng tạo** trong `research_plan.json` (Đảo ngược, Thử nghiệm cực đoan, Ghép hai thế giới, Mở bằng cái kết...), mỗi ý có `hook`, `hook_pattern`, `twist` (điểm đột biến), `evidence`, `scores` (novelty, emotional_pull, hook_3s, product_proof, feasibility_ai, compliance, thang 1-5). **Loại thẳng tay ý tầm thường và ghi lý do loại**; chọn ý đầu tiên nghĩ ra là dấu hiệu nghiên cứu nông. Schema: `schemas/concepts.schema.json`.
 5. **Vòng lặp đến khi đạt (không được dừng sớm):**
@@ -120,14 +121,14 @@ Dựa trên `brief.json` và các ảnh Keyframe đã nhìn, viết **`projects/
 #### 3 Quy Tắc Bắt Buộc Khi Viết `plan.json`:
 1. **Khóa Đồng Nhất (`[CONSISTENCY LOCK]`):** mọi `image_prompt` và `video_prompt` từ Cảnh #01 đến cuối **BẮT BUỘC** bắt đầu bằng cùng một tiền tố:
    `[CONSISTENCY LOCK: Same character (...); same environment (...); same product (...)] `
-2. **Ảnh Sản Phẩm Thật (`ref_image_relpath`):** mỗi cảnh trỏ tới ảnh sản phẩm phù hợp (cảnh cầm túi dùng ảnh mặt trước bao bì, cảnh sản phẩm dạng tờ dùng ảnh tờ...). Không dùng từ `"stroke"` trong `video_prompt` (dùng `"pass"` hoặc `"glides smoothly forward"`). Nếu cảnh nhắc tới túi/bao bì mà ảnh chỉ có sản phẩm bên trong, `plan-validate` cảnh báo; khai báo `sheet_only_refs` (chuỗi con của đường dẫn ảnh) và `packaging_ref_images` (ảnh mặt trước bao bì) trong `brief.json` để cảnh báo chính xác.
+2. **Ảnh Sản Phẩm Thật (`ref_image_relpath`):** mỗi cảnh trỏ tới ảnh sản phẩm phù hợp (cảnh cầm bao bì dùng ảnh mặt trước bao bì, cảnh cận phần sản phẩm bên trong dùng ảnh phần đó...); đường dẫn tương đối tính từ gốc workspace. Không dùng từ `"stroke"` trong `video_prompt` (dùng `"pass"` hoặc `"glides smoothly forward"`). Nếu cảnh nhắc tới túi/bao bì mà ảnh chỉ có sản phẩm bên trong, `plan-validate` cảnh báo; khai báo `sheet_only_refs` (chuỗi con của đường dẫn ảnh) và `packaging_ref_images` (ảnh mặt trước bao bì) trong `brief.json` để cảnh báo chính xác.
 3. **Lời Thoại Biểu Cảm ElevenLabs v3 (`voiceover_vi`):** mỗi câu có thẻ cảm xúc tiếng Anh trong ngoặc vuông: `[excited gasp]`, `[exclaims]`, `[chuckles]`, `[excitedly]`, `[cheerfully]`, `[sighs]`, `[giggles]`, `[laughs]`, `[shouting]`.
 
 4. **Bám ý được chọn:** cảnh 1 thực hiện đúng `hook` của ý trong `concepts.json`; lời thoại dùng `phrases` nguyên văn của khách khi hợp; mỗi cảnh phục vụ một nỗi đau hoặc phản đối trong `insights.json`. Điểm đột biến (`twist`) phải nhìn thấy được trên hình, không chỉ nằm trong lời.
 
 5. **Cảnh quan trọng và model video (`key_scene`):** phần lớn cảnh là cảnh thường, render bằng Omni 1.2 Flash (nhanh, rẻ). Chỉ một số ít cảnh **quyết định video có viral hay không** mới dùng Veo 3 Quality (chi tiết cao, chuyển động ổn định, chữ trên bao bì đọc được, nhưng tốn nhiều credit Flow). Đánh dấu `"key_scene": true` kèm `"key_reason": "..."` cho đúng các cảnh sau, theo thứ tự ưu tiên:
    1. **Cảnh hook** (cảnh 1, 3 giây đầu quyết định người xem dừng lại): bắt buộc, trừ khi ý tưởng không có hook thị giác.
-   2. **Cảnh chứng minh điểm đột biến** (`twist` trong `concepts.json`): khoảnh khắc nhìn thấy kết quả hoặc bằng chứng sản phẩm (nước tan, sàn khô không dấu chân, trước/sau).
+   2. **Cảnh chứng minh điểm đột biến** (`twist` trong `concepts.json`): khoảnh khắc nhìn thấy kết quả hoặc bằng chứng sản phẩm (trước/sau, phép thử, con số đo được).
    3. **Cảnh sản phẩm hero / CTA cuối**: bao bì phải đọc rõ chữ và logo.
    Tối đa **một phần tư số cảnh (tối thiểu 2)**; cảnh chuyển, cảnh đệm, cảnh người đi lại thì để mặc định. Đặt/đổi nhanh: `vf scene-model <slug> --scenes 1,8,15 --key --reason "..."`; ép một cảnh dùng model khác: `--model omni-flash|veo3-quality`. Người dùng cũng đổi được model từng cảnh bằng hộp chọn "Model tạo video" trên Web Studio. `plan-validate` cảnh báo khi thiếu cảnh quan trọng, cảnh 1 chưa là cảnh quan trọng, thiếu `key_reason` hoặc dùng Veo 3 Quality quá nhiều.
 
@@ -172,13 +173,13 @@ vf plan-validate <slug> --json
 
 ---
 
-### 🟣 GIAI ĐOẠN 4: Hậu Kỳ Tăng Tốc `1.55x` & Bộ Kit Edit Video (`vf edit`)
+### 🟣 GIAI ĐOẠN 4: Hậu Kỳ Tăng Tốc & Bộ Kit Edit Video (`vf edit`)
 
 ```powershell
-vf edit <slug> --speed 1.55 --json
+vf edit <slug> --json            # tốc độ lấy từ speed_multiplier của dự án; --speed X để ghi đè
 ```
-1. Tăng tốc từng cảnh lên **`1.55x`**, ghép khớp giọng ElevenLabs v3 thành `projects/<slug>/04_edit/merged_master.mp4` (xem trên Web Studio). Cảnh nào ffmpeg không xử lý được sẽ được liệt kê trong `issues` của kết quả, không bị bỏ lặng lẽ; không có `merged_master.mp4` thì `ok:false`.
-2. Xuất gói dựng **`short-video-kit`** (`edit-plan.md` theo định dạng bảng Scenes/Overlays của kit hiện tại, `clips/shot_NN.mp4` là bản đã tăng tốc và cắt đúng độ dài kịch bản, `voice.mp3` nếu có, biên dịch `project.json` qua `plan_to_project.py`). Trường `plan_to_project` trong kết quả cho biết bước này đã chạy hay bị bỏ qua. Kit được tìm ở `<workspace>	ools\short-video-kit` (có thể là liên kết thư mục `mklink /J` tới bản kit có sẵn) hoặc biến môi trường `SVK_ROOT`.
+1. Tăng tốc từng cảnh theo `speed_multiplier` của dự án (mặc định 1.55x), ghép khớp giọng ElevenLabs v3 thành `projects/<slug>/04_edit/merged_master.mp4` (xem trên Web Studio). Cảnh nào ffmpeg không xử lý được sẽ được liệt kê trong `issues` của kết quả, không bị bỏ lặng lẽ; không có `merged_master.mp4` thì `ok:false`.
+2. Xuất gói dựng **`short-video-kit`** (`edit-plan.md` theo định dạng bảng Scenes/Overlays của kit hiện tại, `clips/shot_NN.mp4` là bản đã tăng tốc và cắt đúng độ dài kịch bản, `voice.mp3` nếu có, biên dịch `project.json` qua `plan_to_project.py`). Trường `plan_to_project` trong kết quả cho biết bước này đã chạy hay bị bỏ qua. Kit được tìm ở `<workspace>/tools/short-video-kit` (có thể là liên kết thư mục `mklink /J` tới bản kit có sẵn) hoặc biến môi trường `SVK_ROOT`.
 
 ---
 
@@ -204,7 +205,7 @@ Quy trình bắt buộc khi có yêu cầu:
 
 ### 🔄 GIAI ĐOẠN 5: Kiểm Tra Chất Lượng Thị Giác & Retry Cảnh Lỗi (`vf retry`)
 
-Sau Giai đoạn 3 & 4, **BẮT BUỘC** dùng `read_file` xem toàn bộ `projects/<slug>/03_assets/images/scene_01_first_frame.jpg` .. `scene_NN_first_frame.jpg`. Nếu **cảnh nào sai bao bì sản phẩm** (AI tự vẽ bao bì khác vì ảnh đính kèm chỉ có phụ kiện):
+Sau Giai đoạn 3 & 4, **BẮT BUỘC** dùng `read_file` xem toàn bộ `projects/<slug>/03_assets/images/scene_01_first_frame.jpg` .. `scene_NN_first_frame.jpg` (nếu không chạy bước ảnh, trích khung đầu, giữa, cuối của từng `03_assets/videos/scene_NN_clip.mp4` bằng ffmpeg vào `debug/` rồi xem). Nếu **cảnh nào sai bao bì sản phẩm** (AI tự vẽ bao bì khác vì ảnh đính kèm chỉ có phần bên trong):
 1. Chạy **Retry** kèm ảnh mặt trước bao bì chuẩn (`--ref`, đường dẫn tính từ gốc workspace, file phải tồn tại):
    ```powershell
    vf retry <slug> --scenes <số_cảnh> --ref "reference/<ảnh-mặt-trước-bao-bì>.png" --json
@@ -215,8 +216,9 @@ Sau Giai đoạn 3 & 4, **BẮT BUỘC** dùng `read_file` xem toàn bộ `proje
 ---
 
 ## 🧹 3. Tiện Ích
-- Môi trường: `vf workspace doctor --json` (workspace, toolkit sạch?, ffmpeg, Chrome/Edge, `short-video-kit`, `.env` — không bao giờ in giá trị bí mật).
-- Tiến độ dự án: `vf status <slug> --json`.
+- Cài đặt: `vf verify --json` (Python, thư viện, ffmpeg, Chrome/Edge, Core sạch, workspace); `vf check-clean` (Core có đúng bản đã niêm phong không); `vf workspace doctor --json` (không bao giờ in giá trị bí mật).
+- Workspace: `vf new-workspace <tên>`; `vf workspace upgrade` (làm mới launcher và luật agent sau khi Core được cập nhật; không đụng dữ liệu).
+- Tiến độ dự án: `vf status <slug> --json`. Cảnh đã sửa trên Web Studio: `vf plan-export <slug>` (ghi `02_plan/plan.from-db.json`).
+- Web Studio: `vf studio`.
 - Chuyển dữ liệu từ bố cục cũ (nằm trong repo) sang workspace: `vf workspace migrate --from <thư-mục-repo-cũ> --dry-run` rồi chạy thật (chỉ **sao chép**, không xoá nguồn; hỏi người dùng trước vì dung lượng lớn).
 - **NGUY HIỂM — không hoàn tác:** `vf flow-cleanup` sao lưu rồi xoá toàn bộ ảnh, video, tệp tải lên và thùng rác trên `flow.google.com`; chỉ chạy khi người dùng yêu cầu rõ và thêm `--yes`.
-- Các lệnh cấp thấp (cũng là lệnh con của `vf`; `python viralforge.py <lệnh>` vẫn chạy): `research-niche`, `analyze-url`, `plan --export-json/--import-json`, `generate`, `postprod`.

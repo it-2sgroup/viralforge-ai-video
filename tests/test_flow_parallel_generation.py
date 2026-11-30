@@ -22,7 +22,7 @@ from vforge.media import assemble as media_assemble
 SHARED_LOCK = (
     "[CONSISTENCY LOCK: Same young Vietnamese woman (26 years old, natural ponytail hair, wearing beige short-sleeve "
     "linen home set); same sunlit modern Vietnamese apartment with glossy white marble-veined porcelain floor tiles; "
-    "same product (SAIZA MAX-KLEEN ULTRA 30 sheets light-blue pastel stand-up zip pouch)] "
+    "same product (BRAND A ULTRA 30 sheets light-blue pastel stand-up zip pouch)] "
 )
 
 
@@ -144,7 +144,7 @@ class ThreeTierSceneMatchingTests(unittest.TestCase):
             {
                 "id": 3,
                 "scene_order": 3,
-                "video_prompt": SHARED_LOCK + "Scene 03 Hero Intro: Holding SAIZA MAX-KLEEN ULTRA pouch smiling.",
+                "video_prompt": SHARED_LOCK + "Scene 03 Hero Intro: Holding BRAND A ULTRA pouch smiling.",
             },
         ]
 
@@ -177,7 +177,7 @@ class ThreeTierSceneMatchingTests(unittest.TestCase):
             {
                 "src": "https://storage.googleapis.com/videofx/dom_sc3.mp4",
                 "card_index": 0,
-                "prompt_text": SHARED_LOCK + "Scene 03 Hero Intro: Holding SAIZA MAX-KLEEN ULTRA pouch smiling.",
+                "prompt_text": SHARED_LOCK + "Scene 03 Hero Intro: Holding BRAND A ULTRA pouch smiling.",
                 "title": "",
             },
         ]
@@ -280,7 +280,7 @@ class MultiAccountSceneShardingTests(unittest.TestCase):
                 active["count"] -= 1
 
         fake_conn = mock.MagicMock()
-        fake_conn.execute.return_value.fetchone.return_value = {"id": 10, "title": "SAIZA 15 Scenes", "aspect_ratio": "9:16"}
+        fake_conn.execute.return_value.fetchone.return_value = {"id": 10, "title": "Brand A 15 Scenes", "aspect_ratio": "9:16"}
 
         with mock.patch.object(flow_accounts, "list_flow_account_ids", return_value=[1, 2, 3]), \
              mock.patch.object(flow_lock, "flow_browser_busy", return_value=False), \
