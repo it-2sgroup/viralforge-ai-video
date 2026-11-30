@@ -15,8 +15,8 @@ OpenCut có hai nhánh: nhánh chính đang viết lại bằng Rust (chưa dùn
 Cần Node.js. Hỏi người dùng trước khi tải về và cài (quy tắc của toolkit).
 
 ```powershell
-git clone --depth 1 https://github.com/opencut-app/opencut-classic.git D:\tools\opencut-classic
-cd D:\tools\opencut-classic
+git clone --depth 1 https://github.com/opencut-app/opencut-classic.git <opencut_dir>
+cd <opencut_dir>
 npm install --ignore-scripts --no-audit --no-fund --legacy-peer-deps
 npm install onnxruntime-web@1.22.0-dev.20250409-89f8206ba4 onnxruntime-common@1.22.0-dev.20250409-89f8206ba4 --workspace @opencut/web --legacy-peer-deps --ignore-scripts
 npm install drizzle-orm@0.44.2 postgres@3.4.5 pg@8.16.2 --legacy-peer-deps --ignore-scripts
@@ -46,14 +46,14 @@ FREESOUND_API_KEY=local
 Chép trang nhập clip vào OpenCut:
 
 ```powershell
-New-Item -ItemType Directory -Force D:\tools\opencut-classic\apps\web\src\app\studio-import | Out-Null
-Copy-Item <toolkit>\integrations\opencut\studio-import-page.tsx D:\tools\opencut-classic\apps\web\src\app\studio-import\page.tsx
+New-Item -ItemType Directory -Force <opencut_dir>\apps\web\src\app\studio-import | Out-Null
+Copy-Item <toolkit>\integrations\opencut\studio-import-page.tsx <opencut_dir>\apps\web\src\app\studio-import\page.tsx
 ```
 
 Khai báo đường dẫn trong workspace (file này không chứa bí mật; **không** ghi vào `.env`), tạo `<workspace>\editor.json`:
 
 ```json
-{"opencut_dir": "D:/tools/opencut-classic", "port": 3100, "mode": "build"}
+{"opencut_dir": "<opencut_dir>", "port": 3100, "mode": "build"}
 ```
 
 Khởi động lại Web Studio một lần (CORS chỉ cho phép đúng địa chỉ của editor). Từ đó bấm **Mở editor**: nếu OpenCut chưa chạy, Studio tự khởi động

@@ -12,7 +12,7 @@
       6. Runs `vf verify`.
     Nothing is downloaded except the git clone/fetch of the source and the pip packages. No system setting is changed.
 .EXAMPLE
-    .\setup.ps1 -Workspace D:\data\viralforge\workspace
+    .\setup.ps1 -Workspace "$HOME\viralforge-workspaces\main" -WithExample -SetDefault
 .EXAMPLE
     .\setup.ps1 -Ref v2.0.0          # update an existing Core to a tag
 #>

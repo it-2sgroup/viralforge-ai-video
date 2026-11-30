@@ -13,7 +13,7 @@ from typing import Optional
 
 
 def slugify(text: str) -> str:
-    """`Cà phê ủ lạnh — 12.12` -> `ca-phe-u-lanh-12-12` (ASCII, [a-z0-9_-], max 60 chars)."""
+    """`Đợt khuyến mãi — 12.12` -> `dot-khuyen-mai-12-12` (ASCII, [a-z0-9_-], max 60 chars)."""
     s = unicodedata.normalize("NFKD", (text or "").replace("đ", "d").replace("Đ", "D"))
     s = "".join(ch for ch in s if not unicodedata.combining(ch))
     return re.sub(r"[^a-z0-9_-]+", "-", s.lower()).strip("-_")[:60].strip("-_")

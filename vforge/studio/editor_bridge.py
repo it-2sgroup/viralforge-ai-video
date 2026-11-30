@@ -5,7 +5,7 @@ manifest built here, downloads the clips and lays them out on a fresh OpenCut pr
 order. OpenCut keeps its projects in the browser, so nothing is written back to the Studio.
 
 Settings live in `<workspace>/editor.json` (never in `.env`, which holds secrets):
-    {"opencut_dir": "D:/tools/opencut-classic", "port": 3100, "mode": "build"}
+    {"opencut_dir": "<opencut_dir>", "port": 3100, "mode": "build"}
 `OPENCUT_DIR` / `OPENCUT_PORT` / `OPENCUT_MODE` environment variables override it. Without `opencut_dir` the button explains
 the setup. `mode` is `build` (default: a production build, `next build` once and then `next start`: faster and steadier) or
 `dev` (`next dev`, only for debugging OpenCut itself).
