@@ -1,1 +1,6 @@
 integrations/opencut/*.patch -text
+# Shell scripts must keep LF line endings on every OS; Windows batch files keep CRLF.
+*.sh text eol=lf
+templates/workspace/vf.sh.tmpl text eol=lf
+*.bat text eol=crlf
+templates/workspace/vf.cmd.tmpl text eol=crlf

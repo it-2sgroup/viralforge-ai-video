@@ -1,141 +1,159 @@
 ﻿<#
 .SYNOPSIS
-    ViralForge AI Video — Automated Clean Setup Script for a New Machine (Windows PowerShell).
+    Install (or update) the ViralForge Core at a fixed, read-only location, and optionally create a workspace.
 .DESCRIPTION
-    1. Checks prerequisites (Python 3.12+, FFmpeg/FFprobe, Google Chrome or Microsoft Edge).
-    2. Creates an isolated `.venv` inside the toolkit (git-ignored) and installs `requirements.txt`.
-    3. Initializes a clean external Workspace OUTSIDE the repo (`..\viralforge-workspace` by default)
-       with the neutral `demo-product` example and sets the default workspace pointer (`~/.viralforge/workspace`).
-    4. Runs `vf workspace doctor` and `vf plan-validate demo-product` to verify everything works out of the box.
-    Note: Does NOT auto-download external software or overwrite your existing `.env` / `flow_cookies.txt`.
-.PARAMETER Workspace
-    Target workspace path OUTSIDE this repository. Defaults to sibling folder `..\viralforge-workspace`.
-.PARAMETER SkipVenv
-    Use the current `python` on PATH instead of creating `.venv` inside the toolkit.
-.PARAMETER NoSetDefault
-    Do not write `~/.viralforge/workspace` default pointer.
+    Idempotent: run it again to update the Core or repair an installation.
+      1. Checks Python 3.10+, git (required); ffmpeg/ffprobe and Chrome/Edge (warnings only).
+      2. Clones the Core into -CoreHome (default: $env:VF_HOME, else ~/.viralforge/core), or updates it there,
+         at -Ref (a tag, branch or commit; default: the default branch of the source).
+      3. Creates a virtual environment OUTSIDE the Core (default ~/.viralforge/venv) and installs requirements.txt.
+      4. Seals the Core (.vf-install.json = SHA-256 of every file) and makes it read-only.
+      5. With -Workspace: creates that workspace, or refreshes its launchers if it exists (`vf workspace upgrade`).
+      6. Runs `vf verify`.
+    Nothing is downloaded except the git clone/fetch of the source and the pip packages. No system setting is changed.
+.EXAMPLE
+    .\setup.ps1 -Workspace D:\data\viralforge\workspace
+.EXAMPLE
+    .\setup.ps1 -Ref v2.0.0          # update an existing Core to a tag
 #>
 param(
+    [string]$CoreHome = "",
+    [string]$Source = "",
+    [string]$Ref = "",
+    [string]$Venv = "",
     [string]$Workspace = "",
-    [switch]$SkipVenv,
-    [switch]$NoSetDefault
+    [switch]$WithExample,
+    [switch]$SetDefault,
+    [switch]$SkipDeps
 )
 
 $ErrorActionPreference = "Stop"
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 
-$ToolkitDir = Split-Path -Parent $MyInvocation.MyCommand.Path
-if ([string]::IsNullOrWhiteSpace($Workspace)) {
-    $ParentDir = Split-Path -Parent $ToolkitDir
-    $Workspace = Join-Path $ParentDir "viralforge-workspace"
+function Step($text) { Write-Host "==> $text" -ForegroundColor Cyan }
+function Warn($text) { Write-Host "    [canh bao] $text" -ForegroundColor DarkYellow }
+function Fail($text) { Write-Host "    [loi] $text" -ForegroundColor Red; exit 1 }
+function Invoke-Native {
+    param([string]$Exe, [string[]]$Arguments)
+    & $Exe @Arguments
+    if ($LASTEXITCODE -ne 0) { Fail "Lenh that bai ($LASTEXITCODE): $Exe $($Arguments -join ' ')" }
 }
 
-Write-Host "==============================================================================" -ForegroundColor Cyan
-Write-Host "  VIRALFORGE AI VIDEO — CLEAN SETUP CHO MAY MOI (TOOLKIT + WORKSPACE)" -ForegroundColor Cyan
-Write-Host "==============================================================================" -ForegroundColor Cyan
-Write-Host "  Toolkit (chi doc) : $ToolkitDir"
-Write-Host "  Workspace (du lieu): $Workspace"
-Write-Host ""
+$UserDir = Join-Path $HOME ".viralforge"
+if (-not $CoreHome) { $CoreHome = if ($env:VF_HOME) { $env:VF_HOME } else { Join-Path $UserDir "core" } }
+if (-not $Venv) { $Venv = Join-Path $UserDir "venv" }
+$CoreHome = [System.IO.Path]::GetFullPath($CoreHome)
+$Venv = [System.IO.Path]::GetFullPath($Venv)
+$ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 
-# 1. Check Python >= 3.12
-Write-Host "[1/5] Kiem tra Python 3.12+..." -ForegroundColor Yellow
-$PyCmd = Get-Command python -ErrorAction SilentlyContinue
-if (-not $PyCmd) {
-    Write-Host "  [LOI] Chua tim thay 'python' trong PATH. Hay cai Python 3.12+ tu https://www.python.org/downloads/ (nho tich 'Add python.exe to PATH')." -ForegroundColor Red
-    exit 1
+# 1. Prerequisites ---------------------------------------------------------------------------------------------
+Step "Kiem tra Python, git, ffmpeg, Chrome/Edge"
+$Py = (Get-Command python -ErrorAction SilentlyContinue)
+if (-not $Py) { $Py = (Get-Command py -ErrorAction SilentlyContinue) }
+if (-not $Py) { Fail "Chua co Python 3.10+ trong PATH (https://www.python.org/downloads/)." }
+$PyExe = $Py.Source
+$PyVer = & $PyExe -c "import sys; print('%d.%d' % sys.version_info[:2])"
+if ([version]$PyVer -lt [version]"3.10") { Fail "Can Python 3.10+ (dang co $PyVer)." }
+if (-not (Get-Command git -ErrorAction SilentlyContinue)) { Fail "Chua co git trong PATH (https://git-scm.com/download/win)." }
+if (-not (Get-Command ffmpeg -ErrorAction SilentlyContinue) -or -not (Get-Command ffprobe -ErrorAction SilentlyContinue)) {
+    Warn "Chua co ffmpeg/ffprobe trong PATH (can cho buoc ghep video). Vi du: winget install Gyan.FFmpeg"
 }
-$PyVerStr = & python -c "import sys; print(f'{sys.version_info.major}.{sys.version_info.minor}')"
-$Parts = $PyVerStr.Split(".")
-if ([int]$Parts[0] -lt 3 -or ([int]$Parts[0] -eq 3 -and [int]$Parts[1] -lt 12)) {
-    Write-Host "  [LOI] Phien ban Python hien tai la $PyVerStr (can >= 3.12)." -ForegroundColor Red
-    exit 1
-}
-Write-Host "  [OK] Python $PyVerStr" -ForegroundColor Green
+$Browsers = @("$env:ProgramFiles\Google\Chrome\Application\chrome.exe", "${env:ProgramFiles(x86)}\Google\Chrome\Application\chrome.exe",
+    "$env:LOCALAPPDATA\Google\Chrome\Application\chrome.exe", "$env:ProgramFiles\Microsoft\Edge\Application\msedge.exe",
+    "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe")
+if (-not ($Browsers | Where-Object { $_ -and (Test-Path $_) })) { Warn "Khong thay Google Chrome hoac Microsoft Edge (can cho Google Flow)." }
 
-# 2. Check FFmpeg / FFprobe & Chrome / Edge (non-destructive check only)
-Write-Host "[2/5] Kiem tra FFmpeg va Chrome/Edge..." -ForegroundColor Yellow
-$HasFfmpeg = [bool](Get-Command ffmpeg -ErrorAction SilentlyContinue)
-$HasFfprobe = [bool](Get-Command ffprobe -ErrorAction SilentlyContinue)
-if ($HasFfmpeg -and $HasFfprobe) {
-    Write-Host "  [OK] Da co ffmpeg & ffprobe trong PATH." -ForegroundColor Green
-} else {
-    Write-Host "  [CANH BAO] Chua co ffmpeg/ffprobe trong PATH. De ghep video 1.55x va xu ly am thanh, hay cai bang:" -ForegroundColor DarkYellow
-    Write-Host "             winget install Gyan.FFmpeg   (sau do mo lai cua so PowerShell)" -ForegroundColor DarkYellow
-}
-
-$ChromePaths = @(
-    "$env:ProgramFiles\Google\Chrome\Application\chrome.exe",
-    "${env:ProgramFiles(x86)}\Google\Chrome\Application\chrome.exe",
-    "$env:LOCALAPPDATA\Google\Chrome\Application\chrome.exe",
-    "$env:ProgramFiles\Microsoft\Edge\Application\msedge.exe",
-    "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe"
-)
-if ($ChromePaths | Where-Object { Test-Path $_ }) {
-    Write-Host "  [OK] Da phat hien trinh duyet Google Chrome / Microsoft Edge." -ForegroundColor Green
-} else {
-    Write-Host "  [CANH BAO] Chua tim thay Google Chrome hoac Microsoft Edge o duong dan mac dinh." -ForegroundColor DarkYellow
-}
-
-# 3. Create .venv & install requirements.txt
-Write-Host "[3/5] Cai dat thu vien Python..." -ForegroundColor Yellow
-$VenvPy = Join-Path $ToolkitDir ".venv\Scripts\python.exe"
-if ($SkipVenv) {
-    $TargetPy = (Get-Command python).Source
-} else {
-    if (-not (Test-Path $VenvPy)) {
-        Write-Host "  -> Dang tao moi truong ao '.venv'..."
-        & python -m venv (Join-Path $ToolkitDir ".venv")
+# 2. Core: clone or update at a fixed place ---------------------------------------------------------------------
+if (-not $Source) {
+    if ((Test-Path (Join-Path $ScriptDir ".git")) -and ([System.IO.Path]::GetFullPath($ScriptDir) -ne $CoreHome)) {
+        $Source = $ScriptDir
+    } elseif (Test-Path (Join-Path $CoreHome ".git")) {
+        $Source = (& git -C $CoreHome remote get-url origin).Trim()
+    } else {
+        Fail "Khong biet lay Core tu dau: chay setup.ps1 tu ban clone cua repo, hoac truyen -Source <url-git>."
     }
-    $TargetPy = $VenvPy
+}
+if (Test-Path (Join-Path $ScriptDir "vf.py")) {
+    $resolvedScript = [System.IO.Path]::GetFullPath($ScriptDir)
+    if ($CoreHome.StartsWith($resolvedScript + [System.IO.Path]::DirectorySeparatorChar) -and $resolvedScript -ne $CoreHome) {
+        Fail "CoreHome khong duoc nam trong repo phat trien ($resolvedScript)."
+    }
 }
 
-$env:PYTHONDONTWRITEBYTECODE = "1"
-& $TargetPy -m pip install --upgrade pip --quiet
-& $TargetPy -m pip install -r (Join-Path $ToolkitDir "requirements.txt")
-if ($LASTEXITCODE -ne 0) {
-    Write-Host "  [LOI] Cai dat requirements.txt that bai." -ForegroundColor Red
-    exit 1
+if (Test-Path (Join-Path $CoreHome ".git")) {
+    Step "Cap nhat Core tai $CoreHome"
+    & attrib -R "$CoreHome\*" /S /D | Out-Null
+    Invoke-Native git @("-C", $CoreHome, "remote", "set-url", "origin", $Source)
+    Invoke-Native git @("-C", $CoreHome, "fetch", "--tags", "--force", "--prune", "origin")
+} elseif (Test-Path $CoreHome) {
+    if (Get-ChildItem -Force $CoreHome | Select-Object -First 1) { Fail "$CoreHome da ton tai va khong phai Core (khong co .git). Chon -CoreHome khac." }
+    Step "Cai Core vao $CoreHome"
+    Invoke-Native git @("clone", "--no-hardlinks", "--quiet", $Source, $CoreHome)
+} else {
+    Step "Cai Core vao $CoreHome"
+    New-Item -ItemType Directory -Force -Path (Split-Path -Parent $CoreHome) | Out-Null
+    Invoke-Native git @("clone", "--no-hardlinks", "--quiet", $Source, $CoreHome)
 }
-Write-Host "  [OK] Da cai xong thu vien Python ($TargetPy)." -ForegroundColor Green
+$Target = if ($Ref) { $Ref } else { "origin/HEAD" }
+& git -C $CoreHome rev-parse --verify --quiet "origin/$Ref" 2>$null | Out-Null
+if ($Ref -and $LASTEXITCODE -eq 0) { $Target = "origin/$Ref" }
+Invoke-Native git @("-C", $CoreHome, "checkout", "--quiet", "--force", "--detach", $Target)
+Invoke-Native git @("-C", $CoreHome, "clean", "-q", "-f", "-d", "-x")
+$Commit = (& git -C $CoreHome rev-parse --short HEAD).Trim()
+$Version = (Get-Content (Join-Path $CoreHome "VERSION") -Raw).Trim()
+Write-Host "    Core $Version ($Commit)"
 
-# 4. Initialize external Workspace
-Write-Host "[4/5] Khoi tao Workspace tach biet ngoai repo..." -ForegroundColor Yellow
-$InitArgs = @((Join-Path $ToolkitDir "vf.py"), "workspace", "init", $Workspace, "--with-example")
-if (-not $NoSetDefault) {
-    $InitArgs += "--set-default"
-}
-& $TargetPy @InitArgs
-if ($LASTEXITCODE -ne 0) {
-    Write-Host "  [LOI] Khoi tao workspace that bai." -ForegroundColor Red
-    exit 1
-}
-
-# 5. Verify with workspace doctor & demo-product validation
-Write-Host "[5/5] Chay kiem tra suc khoe he thong (workspace doctor & demo-product)..." -ForegroundColor Yellow
-$VfCmd = Join-Path $Workspace "vf.cmd"
-Push-Location $Workspace
-try {
-    & $VfCmd workspace doctor
-    & $VfCmd plan-validate demo-product --no-sync-db
-} finally {
-    Pop-Location
+# 3. Python environment outside the Core -------------------------------------------------------------------------
+$VenvPy = Join-Path $Venv "Scripts\python.exe"
+if (-not $SkipDeps) {
+    if (-not (Test-Path $VenvPy)) {
+        Step "Tao moi truong Python tai $Venv"
+        Invoke-Native $PyExe @("-m", "venv", $Venv)
+    }
+    Step "Cai thu vien Python (requirements.txt)"
+    Invoke-Native $VenvPy @("-m", "pip", "install", "--disable-pip-version-check", "-q", "-r", (Join-Path $CoreHome "requirements.txt"))
+} elseif (-not (Test-Path $VenvPy)) {
+    $VenvPy = $PyExe
+    Warn "-SkipDeps: dung Python he thong $PyExe (chua cai thu vien)."
 }
 
+# 4. Seal and lock ---------------------------------------------------------------------------------------------------
+Step "Niem phong Core va dat chi doc"
+$env:PYTHONUTF8 = "1"
+Remove-Item Env:VF_WORKSPACE -ErrorAction SilentlyContinue
+Invoke-Native $VenvPy @("-B", (Join-Path $CoreHome "vf.py"), "check-clean", "--seal")
+& attrib +R "$CoreHome\*" /S | Out-Null
+
+# 5. Workspace ------------------------------------------------------------------------------------------------------
+$Vf = Join-Path $CoreHome "vf.py"
+if ($Workspace) {
+    $Workspace = [System.IO.Path]::GetFullPath($Workspace)
+    if (Test-Path (Join-Path $Workspace "workspace.json")) {
+        Step "Lam moi workspace $Workspace"
+        Invoke-Native $VenvPy @($Vf, "workspace", "upgrade", $Workspace)
+    } else {
+        Step "Tao workspace $Workspace"
+        $InitArgs = @($Vf, "workspace", "init", $Workspace)
+        if ($WithExample) { $InitArgs += "--with-example" }
+        if ($SetDefault) { $InitArgs += "--set-default" }
+        Invoke-Native $VenvPy $InitArgs
+    }
+    $env:VF_WORKSPACE = $Workspace
+}
+
+# 6. Verify ---------------------------------------------------------------------------------------------------------
+if ($Workspace) {
+    Step "Kiem tra cai dat (vf verify)"
+    & $VenvPy $Vf verify
+} else {
+    Step "Kiem tra Core (vf check-clean)"
+    & $VenvPy $Vf check-clean
+}
+$VerifyCode = $LASTEXITCODE
 Write-Host ""
-Write-Host "==============================================================================" -ForegroundColor Green
-Write-Host "  HOAN TAT CAI DAT! 4 BUOC DE BAT DAU TAO VIDEO TREN MAY NAY:" -ForegroundColor Green
-Write-Host "==============================================================================" -ForegroundColor Green
-Write-Host "  1. Dien API key ElevenLabs vao file .env cua Workspace:"
-Write-Host "     notepad `"$Workspace\.env`"" -ForegroundColor White
-Write-Host ""
-Write-Host "  2. Chuyen vao thu muc Workspace (luon mo AI Agent tai day de giu Repo sach):"
-Write-Host "     cd `"$Workspace`"" -ForegroundColor White
-Write-Host ""
-Write-Host "  3. Dang nhap Google Flow 1 lan duy nhat trong cua so Chrome rieng:"
-Write-Host "     .\vf flow-login" -ForegroundColor White
-Write-Host "     .\vf flow-doctor" -ForegroundColor White
-Write-Host ""
-Write-Host "  4. (Tuy chon) Bat giao dien Web Studio tai http://127.0.0.1:8765 :"
-Write-Host "     `"$ToolkitDir\run_web_studio.bat`"" -ForegroundColor White
-Write-Host "     (Mat khau 'admin' lan dau nam trong file `"$Workspace\.initial_admin_password`")"
-Write-Host "==============================================================================" -ForegroundColor Green
+Write-Host "Core     : $CoreHome  (chi doc, $Version $Commit)"
+Write-Host "Python   : $VenvPy"
+if ($Workspace) { Write-Host "Workspace: $Workspace  (mo agent tai day, dung .\vf ...)" }
+else { Write-Host "Tao workspace: & '$VenvPy' '$Vf' new-workspace <ten>" }
+Write-Host "Cap nhat Core sau nay: chay lai setup.ps1 (co the kem -Ref <tag>)."
+exit $VerifyCode
