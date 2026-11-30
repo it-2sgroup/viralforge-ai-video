@@ -147,7 +147,7 @@ def operating_block(command: str) -> Optional[dict]:
         return None
     if state["mode"] == "installed":
         summary = ("Core đã cài bị thay đổi (khác bản đã niêm phong) nên mọi lệnh vận hành bị chặn. "
-                   "Không sửa Core khi làm video; khôi phục bằng: setup --update (hoặc cài lại).")
+                   "Không sửa Core khi làm video; khôi phục bằng cách chạy lại setup.ps1 / setup.sh.")
     elif state["clean"] is None:
         summary = ("Không kiểm tra được Core (thiếu git) nên lệnh vận hành bị chặn. "
                    "Hãy dùng Core đã cài bằng setup, hoặc (chỉ cho người phát triển) đặt VF_DEV=1.")
