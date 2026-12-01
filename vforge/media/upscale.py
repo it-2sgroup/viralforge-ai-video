@@ -364,9 +364,7 @@ def upscale_video_file(
                 "-pix_fmt", "yuv420p",
                 "-preset", enc_preset,
                 "-crf", str(eff_crf),
-                "-colorspace", "bt709",
-                "-color_primaries", "bt709",
-                "-color_trc", "bt709",
+                "-video_track_timescale", "12288",
                 "-movflags", "+faststart",
             ])
             if info_before["has_audio"]:
@@ -481,35 +479,70 @@ def upscale_project(
 
     master_report: Optional[dict] = None
     out_1080 = proj_dir / "merged_master_1080p.mp4"
-    if not merged_path.is_file():
-        # Try assembling directly at 1080p from scene clips if any exist
+    backup_master_720 = proj_dir / "merged_master_720p.mp4"
+    if merged_path.is_file():
+        m_before = probe_video(merged_path)
+        if min(m_before["width"], m_before["height"]) < 1080 and not backup_master_720.exists():
+            shutil.copy2(merged_path, backup_master_720)
+    else:
+        m_before = None
+
+    # Prefer rendering 1080p directly from original high-bitrate raw Flow scene clips (1 generation, maximum detail!)
+    # whenever every scene of the project has its clip on disk; otherwise upscale existing `merged_master.mp4`.
+    all_raw_clips_present = bool(scenes) and all(
+        (
+            (proj_dir / "elevenlabs_voices" / f"scene_{int(s['id'])}_raw_silent.mp4").is_file()
+            or (
+                s.get("video_clip_relpath")
+                and (core_paths.safe_join(core_db.PROJECT_ROOT, s["video_clip_relpath"]) or Path("__none__")).is_file()
+            )
+            or (proj_dir / f"scene_{int(s['id'])}_clip.mp4").is_file()
+        )
+        for s in scenes
+    )
+
+    if all_raw_clips_present:
+        t_asm = time.time()
         if tracker:
-            tracker.log("🎞️ Chưa có `merged_master.mp4` — đang ghép trực tiếp ở chuẩn 1080p Full HD...")
-        rel_built = media_assemble.assemble_project_video(project_id, tracker=tracker, resolution="1080p")
+            tracker.log(
+                f"🚀 Đang render 1080p Full HD trực tiếp từ {len(scenes)} clip gốc Google Flow chất lượng cao (`{chosen_preset}`)..."
+            )
+        target_out = merged_path if replace_master else out_1080
+        rel_built = media_assemble.assemble_project_video(
+            project_id,
+            tracker=tracker,
+            resolution="1080p",
+            upscale_preset=chosen_preset,
+            output_path=out_1080 if not replace_master else None,
+        )
         if rel_built:
-            merged_path = core_db.PROJECT_ROOT / rel_built
-            shutil.copy2(merged_path, out_1080)
+            built_file = core_db.PROJECT_ROOT / rel_built
+            if built_file.resolve() != out_1080.resolve():
+                shutil.copy2(built_file, out_1080)
             info_m = probe_video(out_1080)
             master_report = {
-                "input": str(merged_path),
+                "input": str(backup_master_720 if backup_master_720.is_file() else target_out),
                 "output": str(out_1080),
                 "preset": chosen_preset,
-                "from_resolution": "720p_clips",
+                "mode": "direct_from_raw_clips",
+                "from_resolution": f"{m_before['width']}x{m_before['height']}" if m_before else "720x1280",
                 "to_resolution": f"{info_m['width']}x{info_m['height']}",
                 "width": info_m["width"],
                 "height": info_m["height"],
                 "fps": info_m["fps"],
                 "duration_sec": info_m["duration"],
                 "size_kb": info_m["size_kb"],
-                "elapsed_sec": 0.0,
+                "elapsed_sec": round(time.time() - t_asm, 2),
             }
-    elif merged_path.is_file():
+            if tracker:
+                tracker.completed_steps += 1
+                tracker.log(
+                    f"🎉 Đã render trực tiếp Master 1080p Full HD ({master_report['to_resolution']} · {master_report['size_kb']} KB · {master_report['elapsed_sec']}s)!"
+                )
+
+    if master_report is None and merged_path.is_file():
         if tracker:
             tracker.log(f"🚀 Đang render nâng chất lượng Master Video 720p → 1080p Full HD (`{chosen_preset}`)...")
-        backup_master_720 = proj_dir / "merged_master_720p.mp4"
-        m_before = probe_video(merged_path)
-        if min(m_before["width"], m_before["height"]) < 1080 and not backup_master_720.exists():
-            shutil.copy2(merged_path, backup_master_720)
         src_master = backup_master_720 if backup_master_720.is_file() else merged_path
         master_report = upscale_video_file(
             src_master,
@@ -518,6 +551,7 @@ def upscale_project(
             preset=chosen_preset,
             target_fps=target_fps,
         )
+        master_report["mode"] = "upscaled_from_master"
         if replace_master:
             shutil.copy2(out_1080, merged_path)
             rel_m = merged_path.relative_to(core_db.PROJECT_ROOT).as_posix()

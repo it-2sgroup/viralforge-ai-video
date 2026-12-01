@@ -50,6 +50,8 @@ def assemble_project_video(
     speed_override: Optional[float] = None,
     issues: Optional[List[str]] = None,
     resolution: Optional[str] = None,
+    upscale_preset: Optional[str] = None,
+    output_path: Optional[Path] = None,
 ) -> Optional[str]:
     """Dynamically speed-up each scene clip by `speed_multiplier` (default 1.55x), trim to `duration_sec`, and merge.
 
@@ -101,11 +103,15 @@ def assemble_project_video(
 
         fitted_wav = voice_dir / f"scene_{sc['scene_order']:02d}_fitted.wav"
         if is_1080:
-            vf_str = media_upscale.build_scale_sharpen_vf(w, h, preset=str(defaults.get("upscale_preset")), speed=speed, fps=fps)
-            enc_preset, clip_crf, seg_timeout = "medium", "18", 120
+            eff_preset = media_upscale.normalize_preset(upscale_preset)
+            vf_str = media_upscale.build_scale_sharpen_vf(w, h, preset=eff_preset, speed=speed, fps=fps)
+            enc_preset = "slow" if eff_preset == "ultra" else ("veryfast" if eff_preset == "fast" else "medium")
+            clip_crf = "16" if eff_preset == "ultra" else ("19" if eff_preset == "fast" else "17")
+            color_flags = ["-profile:v", "high", "-pix_fmt", "yuv420p", "-video_track_timescale", "12288"]
+            seg_timeout = 120
         else:
             vf_str = f"setpts=PTS/{speed:.2f},scale={w}:{h}:force_original_aspect_ratio=decrease,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,fps={fps}"
-            enc_preset, clip_crf, seg_timeout = "veryfast", "21", 45
+            enc_preset, clip_crf, color_flags, seg_timeout = "veryfast", "21", [], 45
 
         if fitted_wav.exists() and fitted_wav.stat().st_size > 1000:
             cmd_voiced = [
@@ -115,7 +121,7 @@ def assemble_project_video(
                 "-t", f"{dur:.2f}",
                 "-vf", vf_str,
                 "-map", "0:v:0", "-map", "1:a:0",
-                "-c:v", "libx264", "-preset", enc_preset, "-crf", clip_crf,
+                "-c:v", "libx264", *color_flags, "-preset", enc_preset, "-crf", clip_crf,
                 "-c:a", "aac", "-b:a", "192k", "-ar", "44100", "-ac", "2",
                 "-shortest",
                 str(t_out),
@@ -132,7 +138,7 @@ def assemble_project_video(
                 "-t", f"{dur:.2f}",
                 "-vf", vf_str,
                 "-af", f"atempo={speed:.2f}",
-                "-c:v", "libx264", "-preset", enc_preset, "-crf", "19" if is_1080 else "22",
+                "-c:v", "libx264", *color_flags, "-preset", enc_preset, "-crf", clip_crf if is_1080 else "22",
                 "-c:a", "aac", "-ar", "44100", "-ac", "2",
                 str(t_out),
             ]
@@ -145,7 +151,7 @@ def assemble_project_video(
                     "-t", f"{dur:.2f}",
                     "-vf", vf_str,
                     "-an",
-                    "-c:v", "libx264", "-preset", enc_preset, "-crf", "19" if is_1080 else "22",
+                    "-c:v", "libx264", *color_flags, "-preset", enc_preset, "-crf", clip_crf if is_1080 else "22",
                     str(t_out),
                 ]
                 try:
@@ -164,30 +170,42 @@ def assemble_project_video(
         "\n".join(f"file '{f.resolve().as_posix()}'" for f in trimmed_files) + "\n",
         encoding="utf-8",
     )
-    merged_out = proj_dir / "merged_master.mp4"
+    merged_out = Path(output_path) if output_path is not None else (proj_dir / "merged_master.mp4")
     try:
-        subprocess.run(
-            [
+        if is_1080:
+            # All 1080p segments share identical H.264 High BT.709 24fps stream params -> lossless stream copy (-c:v copy)!
+            concat_cmd = [
                 "ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", str(concat_txt),
-                "-c:v", "libx264", "-preset", "medium" if is_1080 else "fast", "-crf", "18" if is_1080 else "20",
+                "-c:v", "copy",
+                "-c:a", "aac", "-b:a", "192k", "-ar", "44100", "-ac", "2",
+                "-movflags", "+faststart",
+                str(merged_out),
+            ]
+        else:
+            concat_cmd = [
+                "ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", str(concat_txt),
+                "-c:v", "libx264", "-preset", "fast", "-crf", "20",
                 "-movflags", "+faststart",
                 "-c:a", "aac", "-b:a", "192k", "-ar", "44100", "-ac", "2",
                 str(merged_out),
-            ],
+            ]
+        subprocess.run(
+            concat_cmd,
             capture_output=True,
             check=True,
             timeout=180 if is_1080 else 60,
         )
-        if is_1080 and merged_out.is_file():
+        if is_1080 and merged_out.is_file() and merged_out.resolve() != (proj_dir / "merged_master_1080p.mp4").resolve():
             import shutil as _shutil
 
             _shutil.copy2(merged_out, proj_dir / "merged_master_1080p.mp4")
         rel_merged = merged_out.relative_to(core_db.PROJECT_ROOT).as_posix()
-        c2 = core_db.get_db()
-        c2.execute("UPDATE projects SET merged_video_relpath = ?, speed_multiplier = ?, updated_at = ? WHERE id = ?",
-                   (rel_merged, speed, time.time(), project_id))
-        c2.commit()
-        c2.close()
+        if output_path is None:
+            c2 = core_db.get_db()
+            c2.execute("UPDATE projects SET merged_video_relpath = ?, speed_multiplier = ?, updated_at = ? WHERE id = ?",
+                       (rel_merged, speed, time.time(), project_id))
+            c2.commit()
+            c2.close()
         if tracker:
             tracker.log(f"🎞️ Đã tăng tốc {speed:.2f}x và ghép {len(trimmed_files)} cảnh thành video hoàn chỉnh ({w}x{h})!")
         return rel_merged
