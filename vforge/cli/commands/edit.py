@@ -21,19 +21,30 @@ def cmd_edit(args: argparse.Namespace) -> int:
         C.emit_output({"ok": False, "command": "edit", "summary": f"Chưa có dự án `{slug}` trong DB."}, as_json=args.json)
         return 1
 
-    post = cmd_postprod(argparse.Namespace(project_id=pid, speed=args.speed)) or {}
+    res_arg = getattr(args, "resolution", None)
+    if res_arg:
+        from vforge.media import upscale as media_upscale
+
+        try:
+            res_arg = media_upscale.normalize_resolution(res_arg)
+        except media_upscale.UpscaleError as exc:
+            raise C.InputError(str(exc)) from exc
+
+    post = cmd_postprod(argparse.Namespace(project_id=pid, speed=args.speed, resolution=res_arg)) or {}
     C._sync_storage_to_project_folder(slug, pid)
     pdir = C.get_project_dir(slug)
     merged_ok = bool(post.get("merged"))
+    res_label = post.get("resolution") or "720p"
     C.emit_output(
         {
             "ok": merged_ok,
             "command": "edit",
             "summary": (
-                f"Đã hoàn tất hậu kỳ {float(post.get('speed') or 0):.2f}x & xuất gói `short-video-kit` tại `projects/{slug}/04_edit/`"
+                f"Đã hoàn tất hậu kỳ {float(post.get('speed') or 0):.2f}x ({res_label}) & xuất gói `short-video-kit` tại `projects/{slug}/04_edit/`"
                 if merged_ok
                 else f"Không tạo được `merged_master.mp4` cho `{slug}`: kiểm tra clip từng cảnh (`vf status {slug}`) và ffmpeg."
             ),
+            "resolution": res_label,
             "merged_master_mp4": str(pdir / "04_edit" / "merged_master.mp4"),
             "edit_plan_md": str(pdir / "02_plan" / "edit-plan.md"),
             "plan_to_project": post.get("plan_to_project", {}),
@@ -63,19 +74,22 @@ def cmd_postprod(args: argparse.Namespace) -> dict:
     scenes = conn.execute("SELECT * FROM scenes WHERE project_id = ? ORDER BY scene_order ASC", (pid,)).fetchall()
     conn.close()
 
+    from vforge.media import upscale as media_upscale
+
+    res_mode = media_upscale.normalize_resolution(getattr(args, "resolution", None))
     speed = defaults.speed(args.speed or p_dict.get("speed_multiplier"))  # --speed, else the project's own speed
     proj_dir = C.MEDIA_STORAGE_DIR / f"proj_{pid}"
     proj_dir.mkdir(parents=True, exist_ok=True)
 
-    print(f"🎞️ [STAGE 4] Đang xử lý Hậu kỳ & Xuất gói dựng `short-video-kit` cho Dự án #{pid} (Tốc độ {speed:.2f}x)...")
+    print(f"🎞️ [STAGE 4] Đang xử lý Hậu kỳ ({res_mode}) & Xuất gói dựng `short-video-kit` cho Dự án #{pid} (Tốc độ {speed:.2f}x)...")
 
     # 1. Re-assemble master video (preserving ElevenLabs v3 voiceover if present)
     issues: List[str] = []
-    rel_merged = C.assemble_project_video(pid, speed_override=speed, issues=issues)
+    rel_merged = C.assemble_project_video(pid, speed_override=speed, issues=issues, resolution=res_mode)
     for issue in issues:
         print(f"  {issue}")
     if rel_merged:
-        print(f"  ✅ Video tổng hợp (`merged_master.mp4`): {C.PROJECT_ROOT / rel_merged}")
+        print(f"  ✅ Video tổng hợp (`merged_master.mp4` · {res_mode}): {C.PROJECT_ROOT / rel_merged}")
     else:
         print("  ❌ Không tạo được `merged_master.mp4` (không có clip hợp lệ hoặc ffmpeg lỗi).")
 
@@ -84,14 +98,15 @@ def cmd_postprod(args: argparse.Namespace) -> dict:
     svk_clips_dir = svk_dir / "clips"
     svk_clips_dir.mkdir(parents=True, exist_ok=True)
 
+    trim_subdir = "_trimmed_1080p" if res_mode == "1080p" else "_trimmed"
     scene_dicts = [dict(sc) for sc in scenes]
     clip_names: List[str] = []
     raw_flags: List[bool] = []
     for sc in scene_dicts:
         od, sid = sc["scene_order"], sc["id"]
         clip_name = f"shot_{od:02d}.mp4"
-        # the speed-adjusted shot cut to the planned length (what the master is built from); else the raw 8 s clip
-        trimmed = next(iter(sorted((proj_dir / "_trimmed").glob(f"trim_*_{sid}_spd*.mp4"))), None) if (proj_dir / "_trimmed").is_dir() else None
+        # the speed-adjusted shot cut to the planned length (what the master is built from); else the raw clip
+        trimmed = next(iter(sorted((proj_dir / trim_subdir).glob(f"trim_*_{sid}_spd*.mp4"))), None) if (proj_dir / trim_subdir).is_dir() else None
         raw = proj_dir / f"scene_{sid}_clip.mp4"
         src_clip = trimmed if trimmed is not None and trimmed.stat().st_size > 0 else raw
         if src_clip.exists():
@@ -142,4 +157,4 @@ def cmd_postprod(args: argparse.Namespace) -> dict:
         p2p["reason"] = f"Không thấy short-video-kit tại {C.KIT_ROOT}; bỏ qua bước biên dịch `project.json`."
         print(f"  ⚠️ {p2p['reason']}")
 
-    return {"merged": rel_merged, "plan_to_project": p2p, "issues": issues, "speed": speed}
+    return {"merged": rel_merged, "plan_to_project": p2p, "issues": issues, "speed": speed, "resolution": res_mode}

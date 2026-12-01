@@ -12,9 +12,20 @@ from vforge.core import database as core_db
 from vforge.flow import tracker as flow_tracker
 
 
-def aspect_to_size(aspect_ratio) -> tuple:
-    """Output size (width, height) of a project: one table for the master video and the voiced clips."""
+def aspect_to_size(aspect_ratio, resolution: str = "720p") -> tuple:
+    """Output size (width, height) of a project: one table for 720p (default) and 1080p Full HD."""
     ratio = (aspect_ratio or "9:16").strip()
+    is_1080 = str(resolution or "720p").strip().lower() in ("1080", "1080p", "fhd", "fullhd")
+    if is_1080:
+        if ratio == "16:9":
+            return 1920, 1080
+        if ratio == "4:3":
+            return 1440, 1080
+        if ratio == "3:4":
+            return 1080, 1440
+        if ratio == "1:1":
+            return 1080, 1080
+        return 1080, 1920
     if ratio in ("16:9", "4:3"):
         return 1280, 720
     if ratio == "1:1":
@@ -38,6 +49,7 @@ def assemble_project_video(
     tracker: Optional[flow_tracker.UserJobTracker] = None,
     speed_override: Optional[float] = None,
     issues: Optional[List[str]] = None,
+    resolution: Optional[str] = None,
 ) -> Optional[str]:
     """Dynamically speed-up each scene clip by `speed_multiplier` (default 1.55x), trim to `duration_sec`, and merge.
 
@@ -63,10 +75,15 @@ def assemble_project_video(
     speed = defaults.speed(speed_override or proj_dict.get("speed_multiplier"))
     speed = max(0.5, min(2.5, round(speed, 2)))
 
-    w, h = aspect_to_size(proj["aspect_ratio"])
+    from vforge.media import upscale as media_upscale
+
+    res_mode = media_upscale.normalize_resolution(resolution)
+    is_1080 = res_mode == "1080p"
+    w, h = aspect_to_size(proj["aspect_ratio"], res_mode)
+    fps = int(defaults.get("render_fps"))
 
     proj_dir = core_db.MEDIA_STORAGE_DIR / f"proj_{project_id}"
-    trim_dir = proj_dir / "_trimmed"
+    trim_dir = proj_dir / ("_trimmed_1080p" if is_1080 else "_trimmed")
     trim_dir.mkdir(parents=True, exist_ok=True)
 
     trimmed_files: List[Path] = []
@@ -83,7 +100,13 @@ def assemble_project_video(
         t_out = trim_dir / f"trim_{sc['scene_order']:03d}_{sc['id']}_spd{int(speed*100)}.mp4"
 
         fitted_wav = voice_dir / f"scene_{sc['scene_order']:02d}_fitted.wav"
-        vf_str = f"setpts=PTS/{speed:.2f},scale={w}:{h}:force_original_aspect_ratio=decrease,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,fps=24"
+        if is_1080:
+            vf_str = media_upscale.build_scale_sharpen_vf(w, h, preset=str(defaults.get("upscale_preset")), speed=speed, fps=fps)
+            enc_preset, clip_crf, seg_timeout = "medium", "18", 120
+        else:
+            vf_str = f"setpts=PTS/{speed:.2f},scale={w}:{h}:force_original_aspect_ratio=decrease,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,fps={fps}"
+            enc_preset, clip_crf, seg_timeout = "veryfast", "21", 45
+
         if fitted_wav.exists() and fitted_wav.stat().st_size > 1000:
             cmd_voiced = [
                 "ffmpeg", "-y",
@@ -92,13 +115,13 @@ def assemble_project_video(
                 "-t", f"{dur:.2f}",
                 "-vf", vf_str,
                 "-map", "0:v:0", "-map", "1:a:0",
-                "-c:v", "libx264", "-preset", "veryfast", "-crf", "21",
+                "-c:v", "libx264", "-preset", enc_preset, "-crf", clip_crf,
                 "-c:a", "aac", "-b:a", "192k", "-ar", "44100", "-ac", "2",
                 "-shortest",
                 str(t_out),
             ]
             try:
-                subprocess.run(cmd_voiced, capture_output=True, check=True, timeout=45)
+                subprocess.run(cmd_voiced, capture_output=True, check=True, timeout=seg_timeout)
             except Exception as exc:
                 _note(f"⚠️ Cảnh #{sc['scene_order']} (id {sc['id']}): ffmpeg lỗi khi ghép giọng đọc: {_ffmpeg_error_tail(exc)}")
         else:
@@ -109,12 +132,12 @@ def assemble_project_video(
                 "-t", f"{dur:.2f}",
                 "-vf", vf_str,
                 "-af", f"atempo={speed:.2f}",
-                "-c:v", "libx264", "-preset", "veryfast", "-crf", "22",
+                "-c:v", "libx264", "-preset", enc_preset, "-crf", "19" if is_1080 else "22",
                 "-c:a", "aac", "-ar", "44100", "-ac", "2",
                 str(t_out),
             ]
             try:
-                subprocess.run(cmd, capture_output=True, check=True, timeout=45)
+                subprocess.run(cmd, capture_output=True, check=True, timeout=seg_timeout)
             except Exception:
                 cmd_no_aud = [
                     "ffmpeg", "-y",
@@ -122,11 +145,11 @@ def assemble_project_video(
                     "-t", f"{dur:.2f}",
                     "-vf", vf_str,
                     "-an",
-                    "-c:v", "libx264", "-preset", "veryfast", "-crf", "22",
+                    "-c:v", "libx264", "-preset", enc_preset, "-crf", "19" if is_1080 else "22",
                     str(t_out),
                 ]
                 try:
-                    subprocess.run(cmd_no_aud, capture_output=True, check=True, timeout=45)
+                    subprocess.run(cmd_no_aud, capture_output=True, check=True, timeout=seg_timeout)
                 except Exception as exc:
                     _note(f"⚠️ Cảnh #{sc['scene_order']} (id {sc['id']}): ffmpeg lỗi khi tăng tốc/cắt clip: {_ffmpeg_error_tail(exc)}")
         if t_out.exists() and t_out.stat().st_size > 1000:
@@ -146,14 +169,19 @@ def assemble_project_video(
         subprocess.run(
             [
                 "ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", str(concat_txt),
-                "-c:v", "libx264", "-preset", "fast", "-crf", "20",
+                "-c:v", "libx264", "-preset", "medium" if is_1080 else "fast", "-crf", "18" if is_1080 else "20",
+                "-movflags", "+faststart",
                 "-c:a", "aac", "-b:a", "192k", "-ar", "44100", "-ac", "2",
                 str(merged_out),
             ],
             capture_output=True,
             check=True,
-            timeout=60,
+            timeout=180 if is_1080 else 60,
         )
+        if is_1080 and merged_out.is_file():
+            import shutil as _shutil
+
+            _shutil.copy2(merged_out, proj_dir / "merged_master_1080p.mp4")
         rel_merged = merged_out.relative_to(core_db.PROJECT_ROOT).as_posix()
         c2 = core_db.get_db()
         c2.execute("UPDATE projects SET merged_video_relpath = ?, speed_multiplier = ?, updated_at = ? WHERE id = ?",

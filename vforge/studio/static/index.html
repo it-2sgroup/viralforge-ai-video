@@ -4,8 +4,8 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Flow Studio — Xưởng Video AI</title>
-  <script src="/static/js/theme.js?v=20261201"></script>
-  <link rel="stylesheet" href="/static/styles.css?v=20261201" />
+  <script src="/static/js/theme.js?v=20261202"></script>
+  <link rel="stylesheet" href="/static/styles.css?v=20261202" />
 </head>
 <body>
 
@@ -227,6 +227,9 @@
             <button type="button" class="btn-accent btn-block step-btn" data-ui="assembleMaster">
               <svg class="ic"><use href="#i-layers"/></svg>Ghép &amp; tăng tốc video master
             </button>
+            <button type="button" class="btn-secondary btn-block step-btn" data-ui="upscaleMaster1080p">
+              <svg class="ic"><use href="#i-zap"/></svg>Nâng chất lượng 720p → 1080p Full HD
+            </button>
           </div>
 
           <hr class="divider" />
@@ -240,6 +243,23 @@
               <option value="1.55" selected>1.55x · Khuyên dùng</option>
               <option value="1.6">1.60x · Nhanh</option>
               <option value="1.8">1.80x · Siêu tốc</option>
+            </select>
+          </div>
+
+          <div class="sidebar-option-row" style="margin-top:8px;">
+            <label for="renderResolutionSelect"><svg class="ic ic-sm"><use href="#i-film"/></svg>Độ phân giải ghép</label>
+            <select id="renderResolutionSelect">
+              <option value="720p" selected>720p · Nhanh</option>
+              <option value="1080p">1080p Full HD · Nét</option>
+            </select>
+          </div>
+
+          <div class="sidebar-option-row" style="margin-top:8px;">
+            <label for="upscalePresetSelect"><svg class="ic ic-sm"><use href="#i-sliders"/></svg>Chế độ nâng 1080p</label>
+            <select id="upscalePresetSelect">
+              <option value="crisp" selected>Crisp · Lanczos + CAS</option>
+              <option value="ultra">Ultra · Khử nhiễu sâu</option>
+              <option value="fast">Fast · Nhanh</option>
             </select>
           </div>
 
@@ -266,7 +286,10 @@
         </div>
 
         <div class="card">
-          <h3><span class="h-title"><span class="h-ico"><svg class="ic"><use href="#i-film"/></svg></span>Video master</span></h3>
+          <h3>
+            <span class="h-title"><span class="h-ico"><svg class="ic"><use href="#i-film"/></svg></span>Video master</span>
+            <a id="master1080pLink" class="pill-1080p" href="#" download hidden>1080p Full HD</a>
+          </h3>
           <div class="media-preview" style="height:305px;">
             <video id="masterVideoPlayer" controls loop style="display:none;"></video>
             <div id="masterVideoEmpty" class="media-empty">
@@ -799,6 +822,6 @@
   <!-- Toasts -->
   <div id="toastStack" class="toast-stack" aria-live="polite"></div>
 
-  <script type="module" src="/static/js/studio.js?v=20261201"></script>
+  <script type="module" src="/static/js/studio.js?v=20261202"></script>
 </body>
 </html>

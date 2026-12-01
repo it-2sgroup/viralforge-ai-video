@@ -253,6 +253,13 @@
         "path:project_id:req"
       ]
     },
+    "POST /api/projects/{project_id}/upscale": {
+      "body": null,
+      "params": [
+        "header:authorization:opt",
+        "path:project_id:req"
+      ]
+    },
     "POST /api/quick": {
       "body": "#/components/schemas/QuickCreateReq",
       "params": [
@@ -271,6 +278,14 @@
       "params": [
         "header:authorization:opt",
         "path:scene_id:req"
+      ]
+    },
+    "POST /api/scenes/{scene_id}/upscale": {
+      "body": null,
+      "params": [
+        "header:authorization:opt",
+        "path:scene_id:req",
+        "query:preset:opt"
       ]
     },
     "POST /api/users": {
@@ -319,6 +334,7 @@
     },
     "AssembleReq": {
       "properties": {
+        "resolution": "anyOf",
         "speed_multiplier": "anyOf"
       },
       "required": []
@@ -502,6 +518,14 @@
         "video_model": "anyOf",
         "video_prompt": "anyOf",
         "voiceover_vi": "anyOf"
+      },
+      "required": []
+    },
+    "UpscaleProjectReq": {
+      "properties": {
+        "fps": "anyOf",
+        "include_scenes": "boolean",
+        "preset": "string"
       },
       "required": []
     },

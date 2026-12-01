@@ -4,6 +4,26 @@
 **Hợp đồng công khai** của toolkit gồm: tên lệnh và cờ CLI, endpoint và model của Web Studio, `schemas/*.json`, `layout_version` và các tệp sinh ra trong workspace.
 Đổi hợp đồng bắt buộc tăng `VERSION`, thêm mục ở đây, rồi chạy `python tests/contract/update_fingerprint.py`.
 
+## [2.2.0] - 2026-12-01
+
+Bổ sung bộ công cụ render & nâng cấp chất lượng video từ **`720p` lên `1080p Full HD` (`1080x1920` / `1920x1080`)** cho cả dự án, từng cảnh lẻ và tệp video độc lập.
+
+### Thay đổi hợp đồng & tính năng mới
+- **Engine nâng chất lượng 720p → 1080p (`vforge/media/upscale.py`):**
+  - 3 chế độ tích hợp sẵn trong `ffmpeg` (không cần tải thêm phần mềm):
+    - `crisp` (mặc định): khử nhiễu nén nhẹ (`hqdn3d`) → nội suy `lanczos+accurate_rnd+full_chroma_int` → làm nét thích ứng tương phản (`cas`) + `unsharp` vi chi tiết → H.264 High Profile BT.709 (`crf 17`, `+faststart`).
+    - `ultra`: khử nhiễu sâu (`nlmeans`/`hqdn3d`) + Lanczos full-chroma + CAS + mã hóa `slow` (`crf 16`) cho bản xuất quảng cáo chủ lực.
+    - `fast`: Lanczos + CAS tốc độ cao để xem thử nhanh.
+  - Hỗ trợ thêm chế độ `realesrgan` (siêu phân giải AI 2x rồi lấy mẫu xuống `1080p`) khi máy có cài sẵn `realesrgan-ncnn-vulkan` (`REALESRGAN_BIN` hoặc `<workspace>/tools/realesrgan/`).
+- **Lệnh CLI mới `vf upscale` & cờ `vf edit --resolution 1080p`:**
+  - `vf upscale <slug> [--preset crisp|ultra|fast|realesrgan] [--scenes 1,3 | --all-scenes] [--keep-720p] [--fps N] [--json]`: nâng `merged_master.mp4` (kèm bản sao lưu `720p` và xuất `04_edit/merged_master_1080p.mp4`) cùng các cảnh lẻ được chọn lên `1080p Full HD`.
+  - `vf upscale --file <video.mp4> [--out <video_1080p.mp4>] [--preset ...] [--fps N] [--json]`: nâng bất kỳ tệp video `720p` nào nằm trong workspace lên `1080p`.
+  - `vf upscale --check [--json]`: kiểm tra bộ lọc `ffmpeg` (`cas`, `hqdn3d`, `nlmeans`, `zscale`) và `realesrgan-ncnn-vulkan`.
+  - `vf edit <slug> --resolution 1080p`: tăng tốc, cắt cảnh và ghép `merged_master.mp4` + gói `short-video-kit` trực tiếp ở độ phân giải `1080p Full HD` trong một lượt mã hóa duy nhất (hoặc đặt mặc định toàn workspace bằng `render_resolution: "1080p"` / `VF_RENDER_RESOLUTION=1080p`).
+- **Web Studio (`vforge/studio/`):**
+  - Thêm endpoint `POST /api/projects/{id}/upscale`, `POST /api/scenes/{id}/upscale`, tham số `AssembleReq.resolution`, và trường `merged_1080p_url`, `upscale_presets` trong `GET /api/projects/{id}`.
+  - Bổ sung nút **"Nâng chất lượng 720p → 1080p Full HD"**, hộp chọn độ phân giải ghép (`720p` / `1080p Full HD`), chế độ nâng nét (`Crisp` / `Ultra` / `Fast`), nút `1080p` trên từng phân cảnh và nhãn tải `1080p Full HD` ở khung Video master.
+
 ## [2.1.0] - 2026-12-01
 
 Trần thời lượng tối đa **6 giây mỗi cảnh**, gửi tối đa **5 ảnh tham chiếu** ở chế độ Thành phần, bổ sung chế độ **Khung hình Đầu → Cuối (`Frames`)** cho các cảnh biến đổi vật lý khó, và sửa lỗi không chọn được model tạo ảnh **Nano Banana Pro** trên Google Flow.

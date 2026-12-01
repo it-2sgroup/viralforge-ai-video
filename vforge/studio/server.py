@@ -47,6 +47,7 @@ from vforge.studio import research_content
 from vforge.studio.genre_templates import VIDEO_GENRES, build_default_style_bible, build_dynamic_scenes
 from vforge.flow.common import parse_cookies_any_format
 from vforge.flow import image_models, video_models
+from vforge.media import upscale as media_upscale
 from vforge.studio import editor_bridge
 from vforge.core import edit_requests
 from vforge.research.harvester import collect_videos_from_inputs
@@ -60,7 +61,7 @@ async def lifespan(_app: FastAPI):
     yield
 
 
-app = FastAPI(title="Google Flow ULTRA Multi-User AI Video Studio", version="2.1.0", lifespan=lifespan)
+app = FastAPI(title="Google Flow ULTRA Multi-User AI Video Studio", version="2.2.0", lifespan=lifespan)
 # The external editor (OpenCut on this machine, another port) reads the clip manifest and the media with a Bearer token.
 # Only its own origin is allowed, GET only, no cookies.
 app.add_middleware(CORSMiddleware, allow_origins=editor_bridge.origins(), allow_methods=["GET"], allow_headers=["Authorization"], allow_credentials=False)
@@ -837,6 +838,13 @@ def api_get_project_detail(project_id: int, user: dict = Depends(get_current_use
     else:
         p_dict["merged_video_url"] = None
 
+    m1080_path = MEDIA_STORAGE_DIR / f"proj_{project_id}" / "merged_master_1080p.mp4"
+    if m1080_path.is_file():
+        rel_1080 = m1080_path.relative_to(PROJECT_ROOT).as_posix()
+        p_dict["merged_1080p_url"] = f"/media/{rel_1080}?t={int(m1080_path.stat().st_mtime)}"
+    else:
+        p_dict["merged_1080p_url"] = None
+
     scenes_out = []
     t_cursor = 0.0
     for idx, r in enumerate(scenes_rows, 1):
@@ -912,6 +920,7 @@ def api_get_project_detail(project_id: int, user: dict = Depends(get_current_use
     p_dict["image_models"] = image_models.catalog()
     p_dict["video_models"] = video_models.catalog()
     p_dict["video_input_modes"] = video_models.input_mode_catalog()
+    p_dict["upscale_presets"] = media_upscale.preset_catalog()
     p_dict["max_scene_duration_sec"] = float(defaults.get("max_scene_duration_sec"))
     p_dict["max_ref_images"] = int(defaults.get("max_ref_images"))
     p_dict["premium_budget"] = video_models.premium_budget(len(scenes_out))
@@ -1471,6 +1480,13 @@ def api_generate_project_scenes(project_id: int, req: GenerateProjectReq, user: 
 
 class AssembleReq(BaseModel):
     speed_multiplier: Optional[float] = None
+    resolution: Optional[str] = None  # '720p' | '1080p'
+
+
+class UpscaleProjectReq(BaseModel):
+    preset: str = "crisp"  # 'crisp' | 'ultra' | 'fast' | 'realesrgan'
+    include_scenes: bool = False
+    fps: Optional[int] = None
 
 
 class ElevenLabsVoiceReq(BaseModel):
@@ -1483,8 +1499,73 @@ def api_assemble_project(project_id: int, req: Optional[AssembleReq] = None, use
     _require_project_write(project_id, user)
     tracker = get_user_tracker(user["id"])
     spd = req.speed_multiplier if req and req.speed_multiplier else None
-    rel = campaign_store.run_tracked(project_id, "merge", assemble_project_video, project_id, tracker=tracker, speed_override=spd)
-    return {"ok": bool(rel), "merged_video_url": f"/media/{rel}?t={int(time.time())}" if rel else None}
+    res_arg = req.resolution if req and req.resolution else None
+    if res_arg:
+        try:
+            res_arg = media_upscale.normalize_resolution(res_arg)
+        except media_upscale.UpscaleError as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
+    rel = campaign_store.run_tracked(
+        project_id, "merge", assemble_project_video, project_id, tracker=tracker, speed_override=spd, resolution=res_arg
+    )
+    return {"ok": bool(rel), "resolution": res_arg or "720p", "merged_video_url": f"/media/{rel}?t={int(time.time())}" if rel else None}
+
+
+@app.post("/api/projects/{project_id}/upscale")
+def api_upscale_project(project_id: int, req: Optional[UpscaleProjectReq] = None, user: dict = Depends(get_current_user)):
+    _require_project_write(project_id, user)
+    try:
+        chosen_preset = media_upscale.normalize_preset(req.preset if req else None)
+    except media_upscale.UpscaleError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    fps = req.fps if req and req.fps else None
+    if fps is not None and not (12 <= int(fps) <= 120):
+        raise HTTPException(status_code=400, detail="FPS phải nằm trong khoảng 12..120.")
+    tracker = get_user_tracker(user["id"])
+    if tracker.status == "running":
+        raise HTTPException(status_code=409, detail="Đang có tiến trình đang chạy. Vui lòng đợi hoàn tất!")
+    inc_scenes = bool(req.include_scenes) if req else False
+    t = threading.Thread(
+        target=campaign_store.run_tracked,
+        args=(project_id, "merge", media_upscale.run_upscale_project_worker, user["id"], project_id, chosen_preset, inc_scenes, fps),
+        daemon=True,
+    )
+    t.start()
+    return {"ok": True, "started": True, "preset": chosen_preset}
+
+
+@app.post("/api/scenes/{scene_id}/upscale")
+def api_upscale_scene(scene_id: int, preset: str = "crisp", user: dict = Depends(get_current_user)):
+    _require_scene_write(scene_id, user)
+    try:
+        chosen_preset = media_upscale.normalize_preset(preset)
+    except media_upscale.UpscaleError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    conn = get_db()
+    try:
+        sc = conn.execute(
+            "SELECT s.*, p.aspect_ratio FROM scenes s JOIN projects p ON p.id = s.project_id WHERE s.id = ?",
+            (scene_id,),
+        ).fetchone()
+    finally:
+        conn.close()
+    if not sc:
+        raise HTTPException(status_code=404, detail="Không tìm thấy cảnh.")
+    rel = (sc["video_clip_relpath"] or "").strip()
+    proj_dir = MEDIA_STORAGE_DIR / f"proj_{sc['project_id']}"
+    clip_path = (PROJECT_ROOT / rel).resolve() if rel and (PROJECT_ROOT / rel).is_file() else (proj_dir / f"scene_{scene_id}_clip.mp4")
+    if not clip_path.is_file():
+        raise HTTPException(status_code=400, detail="Cảnh này chưa có video clip 720p để nâng lên 1080p.")
+    try:
+        backup_720 = proj_dir / f"scene_{scene_id}_clip_720p.mp4"
+        before = media_upscale.probe_video(clip_path)
+        if min(before["width"], before["height"]) < 1080 and not backup_720.exists():
+            shutil.copy2(clip_path, backup_720)
+        src = backup_720 if backup_720.is_file() else clip_path
+        rep = media_upscale.upscale_video_file(src, clip_path, aspect_ratio=sc["aspect_ratio"] or "9:16", preset=chosen_preset)
+    except media_upscale.UpscaleError as exc:
+        raise HTTPException(status_code=500, detail=str(exc))
+    return {"ok": True, "scene_id": scene_id, **rep}
 
 
 @app.post("/api/projects/{project_id}/elevenlabs-voice")

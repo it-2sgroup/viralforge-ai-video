@@ -3,10 +3,10 @@
  * Connects UI events, modals, multi-account controls, and live parallel scene reconciliation.
  */
 
-import { apiCall, escAttr, escHtml, fmtClock, fmtDuration, fmtFull, getAuthToken, icon, setAuthToken, showToast } from "./api.js?v=20261201";
-import { parseRenderingSceneOrders, reconcileQuickGallery, reconcileScenesGrid } from "./dom.js?v=20261201";
-import { renderCampaignDetail, renderCampaignGrid, renderVideoSwitch, stageTime } from "./campaigns.js?v=20261201";
-import { renderResearch } from "./research.js?v=20261201";
+import { apiCall, escAttr, escHtml, fmtClock, fmtDuration, fmtFull, getAuthToken, icon, setAuthToken, showToast } from "./api.js?v=20261202";
+import { parseRenderingSceneOrders, reconcileQuickGallery, reconcileScenesGrid } from "./dom.js?v=20261202";
+import { renderCampaignDetail, renderCampaignGrid, renderVideoSwitch, stageTime } from "./campaigns.js?v=20261202";
+import { renderResearch } from "./research.js?v=20261202";
 
 const state = {
   currentUser: null,
@@ -487,7 +487,15 @@ function renderCurrentProject() {
     }
   }
 
-  // Master video preview (update src ONLY when changed so active playback never resets!)
+  const m1080 = document.getElementById("master1080pLink");
+  if (m1080) {
+    if (p.merged_1080p_url) {
+      m1080.href = p.merged_1080p_url;
+      m1080.hidden = false;
+    } else {
+      m1080.hidden = true;
+    }
+  }
   const mv = document.getElementById("masterVideoPlayer");
   const me = document.getElementById("masterVideoEmpty");
   if (p.merged_video_url) {
@@ -617,10 +625,40 @@ async function generateAllScenes(mode) {
 async function assembleProjectMaster() {
   if (!state.currentProject) return;
   const spd = parseFloat(document.getElementById("speedMultiplierInput").value || "1.55");
-  showToast(`Đang ghép & tăng tốc ${spd}x...`, "info", 2200);
-  const res = await apiCall(`/api/projects/${state.currentProject.id}/assemble`, "POST", { speed_multiplier: spd });
+  const resSel = document.getElementById("renderResolutionSelect");
+  const resolution = resSel ? resSel.value : "720p";
+  showToast(`Đang ghép & tăng tốc ${spd}x (${resolution})...`, "info", 2400);
+  const res = await apiCall(`/api/projects/${state.currentProject.id}/assemble`, "POST", {
+    speed_multiplier: spd,
+    resolution,
+  });
   if (res.ok) {
-    showToast("Đã ghép xong Video Master!", "success");
+    showToast(`Đã ghép xong Video Master (${res.resolution || resolution})!`, "success");
+    await loadSelectedProject();
+  }
+}
+
+async function upscaleProjectMaster1080p() {
+  if (!state.currentProject) return;
+  const presetEl = document.getElementById("upscalePresetSelect");
+  const preset = presetEl ? presetEl.value : "crisp";
+  const res = await apiCall(`/api/projects/${state.currentProject.id}/upscale`, "POST", {
+    preset,
+    include_scenes: false,
+  });
+  if (res.ok) {
+    showToast(`Đang nâng chất lượng Video Master từ 720p → 1080p Full HD (${preset})...`, "info", 3200);
+    pollUserJob();
+  }
+}
+
+async function upscaleSingleScene1080p(scId) {
+  const presetEl = document.getElementById("upscalePresetSelect");
+  const preset = presetEl ? presetEl.value : "crisp";
+  showToast("Đang nâng chất lượng clip cảnh lên 1080p Full HD...", "info", 2200);
+  const res = await apiCall(`/api/scenes/${scId}/upscale?preset=${encodeURIComponent(preset)}`, "POST", {});
+  if (res.ok) {
+    showToast(`Đã nâng clip lên ${res.to_resolution || "1080p"}!`, "success");
     await loadSelectedProject();
   }
 }
@@ -1311,6 +1349,7 @@ function bindEvents() {
     genAllVideos: () => generateAllScenes("video"),
     genAllBoth: () => generateAllScenes("both"),
     assembleMaster: assembleProjectMaster,
+    upscaleMaster1080p: upscaleProjectMaster1080p,
     genVoice: generateElevenLabsVoice,
     submitNewProject,
     submitAddScene,
@@ -1397,6 +1436,7 @@ function bindEvents() {
       const act = scAction.dataset.action;
       if (act === "save-scene") await saveScene(scId);
       else if (act === "retry-video") await retrySingleScene(scId);
+      else if (act === "upscale-scene") await upscaleSingleScene1080p(scId);
       else if (act === "gen-image") await generateScenes([scId], "image");
       else if (act === "gen-both") await generateScenes([scId], "both");
       else if (act === "remove-ref") {

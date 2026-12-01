@@ -177,12 +177,16 @@ vf plan-validate <slug> --json
 
 ---
 
-### 🟣 GIAI ĐOẠN 4: Hậu Kỳ Tăng Tốc & Bộ Kit Edit Video (`vf edit`)
+### 🟣 GIAI ĐOẠN 4: Hậu Kỳ Tăng Tốc, Nâng Chất Lượng 720p → 1080p & Bộ Kit Edit Video (`vf edit` / `vf upscale`)
 
 ```powershell
-vf edit <slug> --json            # tốc độ lấy từ speed_multiplier của dự án; --speed X để ghi đè
+vf edit <slug> --json                           # ghép ở tốc độ dự án (720p mặc định; --speed X để ghi đè)
+vf edit <slug> --resolution 1080p --json        # ghép & tăng nét trực tiếp lên 1080p Full HD (1080x1920 / 1920x1080)
+vf upscale <slug> --preset crisp --json         # nâng merged_master.mp4 (thêm --all-scenes nếu muốn nâng cả từng clip lẻ) từ 720p -> 1080p
+vf upscale --file "downloads/sample.mp4" --json # nâng bất kỳ file video 720p nào trong workspace lên 1080p Full HD
+vf upscale --check --json                       # kiểm tra bộ lọc làm nét (Lanczos, CAS, nlmeans, Real-ESRGAN) trên máy
 ```
-1. Tăng tốc từng cảnh theo `speed_multiplier` của dự án (mặc định 1.55x), ghép khớp giọng ElevenLabs v3 thành `projects/<slug>/04_edit/merged_master.mp4` (xem trên Web Studio). Cảnh nào ffmpeg không xử lý được sẽ được liệt kê trong `issues` của kết quả, không bị bỏ lặng lẽ; không có `merged_master.mp4` thì `ok:false`.
+1. Tăng tốc từng cảnh theo `speed_multiplier` của dự án (mặc định 1.55x), ghép khớp giọng ElevenLabs v3 thành `projects/<slug>/04_edit/merged_master.mp4` (xem trên Web Studio). Khi dùng `--resolution 1080p` hoặc `vf upscale <slug>` (chế độ `crisp` / `ultra` / `fast` / `realesrgan`), toolkit khử nhiễu nén nhẹ (`hqdn3d`/`nlmeans`), nội suy `Lanczos` chính xác và làm nét thích ứng tương phản (`CAS`) để xuất thêm `04_edit/merged_master_1080p.mp4` chuẩn Full HD `1080x1920` (dọc) / `1920x1080` (ngang). Cảnh nào ffmpeg không xử lý được sẽ được liệt kê trong `issues` của kết quả, không bị bỏ lặng lẽ; không có `merged_master.mp4` thì `ok:false`.
 2. Xuất gói dựng **`short-video-kit`** (`edit-plan.md` theo định dạng bảng Scenes/Overlays của kit hiện tại, `clips/shot_NN.mp4` là bản đã tăng tốc và cắt đúng độ dài kịch bản, `voice.mp3` nếu có, biên dịch `project.json` qua `plan_to_project.py`). Trường `plan_to_project` trong kết quả cho biết bước này đã chạy hay bị bỏ qua. Kit được tìm ở `<workspace>/tools/short-video-kit` (có thể là liên kết thư mục `mklink /J` tới bản kit có sẵn) hoặc biến môi trường `SVK_ROOT`.
 
 ---

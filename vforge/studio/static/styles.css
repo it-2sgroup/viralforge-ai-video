@@ -868,6 +868,22 @@ input[type="checkbox"]:checked {
 }
 :root[data-theme="light"] .scene-frames-pill { color: var(--primary); }
 
+.video-slot-actions { display: flex; gap: 6px; }
+.video-slot-actions > :first-child { flex: 1; }
+.pill-1080p {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 9px;
+  font-size: 11px;
+  font-weight: 800;
+  color: var(--ok);
+  background: var(--ok-soft);
+  border: 1px solid var(--ok);
+  border-radius: 999px;
+  text-decoration: none;
+}
+.pill-1080p:hover { filter: brightness(1.1); }
+
 .scene-footer { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; padding-top: 12px; border-top: 1px solid var(--line-soft); }
 
 /* ---------- Quick playground ---------- */

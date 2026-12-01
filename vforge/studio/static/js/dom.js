@@ -6,7 +6,7 @@
  *  - Active scenes in a 5-scene parallel wave highlight live (`rendering` -> `done`).
  */
 
-import { escAttr, escHtml, fmtClock, fmtFull, icon } from "./api.js?v=20261201";
+import { escAttr, escHtml, fmtClock, fmtFull, icon } from "./api.js?v=20261202";
 
 /**
  * Parse `/api/job-status` logs to detect which scene orders (#01..#NN) are currently
@@ -176,7 +176,10 @@ function createSceneCardSkeleton(scId) {
           </label>
           <div class="model-used" data-role="modelUsed" hidden></div>
         </div>
-        <button type="button" class="btn-secondary btn-sm btn-block" data-action="retry-video">${icon("refresh", "ic-sm")}<span data-role="retryLabel"></span></button>
+        <div class="video-slot-actions">
+          <button type="button" class="btn-secondary btn-sm" data-action="retry-video">${icon("refresh", "ic-sm")}<span data-role="retryLabel"></span></button>
+          <button type="button" class="btn-ghost btn-sm" data-action="upscale-scene" title="Nâng chất lượng clip cảnh này từ 720p lên 1080p Full HD">${icon("zap", "ic-sm")}1080p</button>
+        </div>
       </div>
     </div>
 

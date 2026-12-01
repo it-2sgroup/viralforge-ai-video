@@ -39,7 +39,8 @@ Commands (All non-interactive, support `--json`, clear exit codes; `vf -h` lists
   python vf.py scene-model <slug> [--scenes 1,8 --key --reason "..." | --model auto|omni-flash|veo3-quality]   # key scenes render with Veo 3 Quality
   python vf.py edit-request list|watch|show|claim|done|fail ...   # requests from the "Nhờ AI dựng" button of the Web Studio
   python vf.py gen <slug> --step <images|videos|voice|all> [--scenes 1,2,3] [--json]
-  python vf.py edit <slug> [--speed X] [--json]
+  python vf.py edit <slug> [--speed X] [--resolution 720p|1080p] [--json]
+  python vf.py upscale [<slug> | --file <video.mp4> | --check] [--preset crisp|ultra|fast|realesrgan] [--json]
   python vf.py retry | batch | plan-export | flow-accounts | flow-login | flow-rotate | flow-cleanup | studio
 ==============================================================================
 """
@@ -62,6 +63,7 @@ from vforge.cli.commands.research import cmd_research_add
 from vforge.cli.commands.step import cmd_step
 from vforge.cli.commands.retry import cmd_retry
 from vforge.cli.commands.scene_model import cmd_scene_model
+from vforge.cli.commands.upscale import cmd_upscale
 from vforge.cli.commands.validate import cmd_brief_validate, cmd_plan_validate
 from vforge.cli.commands.plan_io import cmd_plan_export
 from vforge.cli.commands.workspace_cmd import (
@@ -241,10 +243,24 @@ def main() -> None:
     p_gen.add_argument("--account", type=int, default=None, help="Render with this Flow account (own Chrome profile); default: default account")
     p_gen.add_argument("--json", action="store_true")
 
-    p_ed = sub.add_parser("edit", help="Assemble the sped-up, voiced master video & export the short-video-kit project")
+    p_ed = sub.add_parser("edit", help="Assemble the sped-up, voiced master video (720p or 1080p Full HD) & export the short-video-kit project")
     p_ed.add_argument("slug", type=str)
     p_ed.add_argument("--speed", type=float, default=None, help="Playback speed (default: the speed_multiplier of the project)")
+    p_ed.add_argument("--resolution", type=str, default=None, help="Output resolution: 720p (default) | 1080p (Full HD Lanczos + CAS upscale)")
     p_ed.add_argument("--json", action="store_true")
+
+    p_up = sub.add_parser("upscale", help="Render & upgrade video quality from 720p to 1080p Full HD (project master, scene clips, or standalone file)")
+    p_up.add_argument("slug", type=str, nargs="?", default="", help="Project slug under projects/<slug>/ (omit when using --file or --check)")
+    p_up.add_argument("--file", type=str, default="", help="Standalone video file inside the workspace to upscale to 1080p")
+    p_up.add_argument("--out", type=str, default="", help="Output file path inside workspace (default: <stem>_1080p.mp4)")
+    p_up.add_argument("--preset", type=str, default=None, help="crisp (default, Lanczos+CAS) | ultra (denoise+Cinema) | fast | realesrgan")
+    p_up.add_argument("--scenes", type=str, default="", help="Also upscale specific scene clips, e.g. '1,3,5'")
+    p_up.add_argument("--all-scenes", action="store_true", help="Also upscale every scene clip in the project to 1080p")
+    p_up.add_argument("--keep-720p", action="store_true", help="Keep merged_master.mp4 at 720p and only write merged_master_1080p.mp4")
+    p_up.add_argument("--aspect-ratio", type=str, default="", help="Optional aspect ratio hint for --file (e.g. 9:16, 16:9)")
+    p_up.add_argument("--fps", type=int, default=None, help="Optional output frame rate (e.g. 24, 30, 60)")
+    p_up.add_argument("--check", action="store_true", help="Inspect available ffmpeg filters and AI super-resolution binaries")
+    p_up.add_argument("--json", action="store_true")
 
     p_rt = sub.add_parser("retry", help="Force-regenerate specific scene(s) with updated product reference image(s), frames & prompt, then re-mux voice & master video")
     p_rt.add_argument("slug", type=str)
@@ -335,7 +351,7 @@ def main() -> None:
     handlers = {
         "new": cmd_new, "campaign": cmd_campaign, "research-plan": cmd_research_plan, "source": cmd_source, "research-check": cmd_research_check, "step": cmd_step, "status": cmd_status, "flow-doctor": cmd_flow_doctor, "flow-login": cmd_flow_login,
         "flow-rotate": cmd_flow_rotate, "research-add": cmd_research_add, "brief-validate": cmd_brief_validate,
-        "plan-validate": cmd_plan_validate, "gen": cmd_gen, "edit": cmd_edit, "retry": cmd_retry,
+        "plan-validate": cmd_plan_validate, "gen": cmd_gen, "edit": cmd_edit, "upscale": cmd_upscale, "retry": cmd_retry,
         "flow-accounts": cmd_flow_accounts, "scene-model": cmd_scene_model, "edit-request": cmd_edit_request, "batch": cmd_batch, "workspace": cmd_workspace, "flow-cleanup": cmd_flow_cleanup,
         "plan-export": cmd_plan_export, "new-workspace": cmd_new_workspace, "verify": cmd_verify, "check-clean": cmd_check_clean,
         "guard-hook": cmd_guard_hook, "studio": cmd_studio,

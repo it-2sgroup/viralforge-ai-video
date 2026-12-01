@@ -154,7 +154,7 @@ class CorruptReferenceAssetsTests(unittest.TestCase):
 
 class FfmpegTimeoutTests(unittest.TestCase):
     def test_every_ffmpeg_call_has_a_timeout(self) -> None:
-        for rel in ("vforge/media/voice.py", "vforge/media/assemble.py"):
+        for rel in ("vforge/media/voice.py", "vforge/media/assemble.py", "vforge/media/upscale.py"):
             tree = ast.parse((REPO / rel).read_text(encoding="utf-8"))
             for node in ast.walk(tree):
                 if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "run" \

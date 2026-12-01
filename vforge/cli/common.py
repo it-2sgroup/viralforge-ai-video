@@ -243,6 +243,10 @@ def _sync_storage_to_project_folder(slug: str, pid: int) -> None:
     if merged_src.exists():
         shutil.copy2(merged_src, pdir / "04_edit" / "merged_master.mp4")
 
+    merged_1080_src = sdir / "merged_master_1080p.mp4"
+    if merged_1080_src.exists():
+        shutil.copy2(merged_1080_src, pdir / "04_edit" / "merged_master_1080p.mp4")
+
     svk_src = sdir / "short_video_kit_pack"
     if svk_src.exists():
         for item in svk_src.glob("*"):

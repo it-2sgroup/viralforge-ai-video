@@ -34,6 +34,10 @@ DEFAULTS: Dict[str, Any] = {
     "loudness_lufs": -14.0,
     "true_peak_db": -1.0,
     "render_fps": 24,
+    "render_resolution": "720p",  # '720p' (fast default) or '1080p' (Full HD Lanczos + CAS upscale)
+    "upscale_preset": "crisp",  # 'crisp' | 'ultra' | 'fast' | 'realesrgan'
+    "upscale_crf": 17,
+    "realesrgan_bin": "",  # optional path to realesrgan-ncnn-vulkan binary
     # Google Flow
     "flow_url": "https://flow.google.com",
     "parallel_window": 5,
@@ -56,6 +60,9 @@ ENV_OVERRIDES: Dict[str, str] = {
     "video_model": "FLOW_VIDEO_MODEL",
     "voice_model": "ELEVENLABS_MODEL_ID",
     "voice_id": "ELEVENLABS_VOICE_ID",
+    "render_resolution": "VF_RENDER_RESOLUTION",
+    "upscale_preset": "VF_UPSCALE_PRESET",
+    "realesrgan_bin": "REALESRGAN_BIN",
     "parallel_window": "FLOW_PARALLEL_WINDOW",
     "studio_port": "VF_STUDIO_PORT",
     "editor_port": "VF_EDITOR_PORT",

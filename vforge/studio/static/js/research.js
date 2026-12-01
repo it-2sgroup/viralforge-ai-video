@@ -6,8 +6,8 @@
  * block of the step being worked on opens by itself until the person opens or closes something manually.
  */
 
-import { escAttr, escHtml, icon } from "./api.js?v=20261201";
-import { timeAgo } from "./campaigns.js?v=20261201";
+import { escAttr, escHtml, icon } from "./api.js?v=20261202";
+import { timeAgo } from "./campaigns.js?v=20261202";
 
 const STEP_PILL = {
   running: ["Đang chạy", "running"],

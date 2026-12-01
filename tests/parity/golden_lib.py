@@ -15,7 +15,7 @@ GOLDEN_DIR = Path(__file__).resolve().parent / "golden"
 VF_COMMANDS = [
     "new", "campaign", "scene-model", "edit-request", "step", "status", "flow-doctor", "flow-login", "flow-rotate",
     "research-add", "research-plan", "source", "research-check", "brief-validate", "plan-validate", "gen", "edit",
-    "retry", "flow-accounts", "batch", "flow-cleanup", "plan-export", "new-workspace", "verify", "check-clean",
+    "upscale", "retry", "flow-accounts", "batch", "flow-cleanup", "plan-export", "new-workspace", "verify", "check-clean",
     "studio", "workspace",
 ]
 VF_SUBCOMMANDS = [("workspace", "init"), ("workspace", "doctor"), ("workspace", "upgrade"), ("workspace", "migrate")]
