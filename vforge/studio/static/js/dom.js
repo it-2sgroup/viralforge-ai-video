@@ -6,7 +6,7 @@
  *  - Active scenes in a 5-scene parallel wave highlight live (`rendering` -> `done`).
  */
 
-import { escAttr, escHtml, fmtClock, fmtFull, icon } from "./api.js?v=20261130";
+import { escAttr, escHtml, fmtClock, fmtFull, icon } from "./api.js?v=20261201";
 
 /**
  * Parse `/api/job-status` logs to detect which scene orders (#01..#NN) are currently
@@ -53,21 +53,42 @@ function setFieldIfUnfocused(el, nextVal, isCardDirty) {
   }
 }
 
-function buildRefSelectOptions(referenceAssets, currentRelpath) {
+function splitRefRelpaths(raw) {
+  return String(raw || "")
+    .split("|")
+    .map((x) => x.trim())
+    .filter(Boolean);
+}
+
+function buildAddRefOptions(referenceAssets, selectedRelpaths, maxRefs = 5) {
   const list = referenceAssets || [];
+  const chosen = new Set(selectedRelpaths);
   if (!list.length) {
-    return `<option value="${escAttr(currentRelpath || "")}">Ảnh sản phẩm mặc định</option>`;
+    return `<option value="">Chưa tải lên ảnh SP mẫu</option>`;
   }
-  const normalizedCurrent = currentRelpath || "";
-  let found = false;
-  const opts = list.map((url) => {
-    const rel = url.replace(/^\/media\//, "");
-    const sel = rel === normalizedCurrent ? "selected" : "";
-    if (sel) found = true;
-    return `<option value="${escAttr(rel)}" ${sel}>${escHtml(rel.split("/").pop())}</option>`;
-  });
-  if (normalizedCurrent && !found) {
-    opts.unshift(`<option value="${escAttr(normalizedCurrent)}" selected>${escHtml(normalizedCurrent.split("/").pop())}</option>`);
+  if (selectedRelpaths.length >= maxRefs) {
+    return `<option value="">Đã đủ tối đa ${maxRefs}/${maxRefs} ảnh tham chiếu</option>`;
+  }
+  const placeholder = `<option value="">+ Gắn ảnh tham chiếu (${selectedRelpaths.length}/${maxRefs})...</option>`;
+  const opts = list
+    .map((url) => url.replace(/^\/media\//, ""))
+    .filter((rel) => !chosen.has(rel))
+    .map((rel) => `<option value="${escAttr(rel)}">${escHtml(rel.split("/").pop())}</option>`);
+  return placeholder + opts.join("");
+}
+
+function buildFrameSlotOptions(referenceAssets, currentRelpath, autoLabel) {
+  const list = (referenceAssets || []).map((u) => u.replace(/^\/media\//, ""));
+  const cur = String(currentRelpath || "").trim();
+  const opts = [`<option value="" ${cur === "" ? "selected" : ""}>${escHtml(autoLabel)}</option>`];
+  let matched = cur === "";
+  for (const rel of list) {
+    const sel = rel === cur ? "selected" : "";
+    if (sel) matched = true;
+    opts.push(`<option value="${escAttr(rel)}" ${sel}>${escHtml(rel.split("/").pop())}</option>`);
+  }
+  if (cur && !matched) {
+    opts.splice(1, 0, `<option value="${escAttr(cur)}" selected>${escHtml(cur.split("/").pop())}</option>`);
   }
   return opts.join("");
 }
@@ -84,6 +105,7 @@ function createSceneCardSkeleton(scId) {
         <span class="scene-timeline" data-role="timeline"></span>
         <span class="scene-state-pill" data-role="statePill"></span>
         <span class="scene-model-pill" data-role="modelPill" hidden></span>
+        <span class="scene-frames-pill" data-role="framesPill" hidden>Đầu → Cuối</span>
       </div>
       <div class="scene-actions">
         <button type="button" class="btn-ghost icon-btn btn-sm" title="Chuyển cảnh lên" aria-label="Chuyển cảnh lên" data-action="move-up">${icon("arrow-up")}</button>
@@ -99,8 +121,8 @@ function createSceneCardSkeleton(scId) {
         <input type="text" id="sc_phase_${scId}" data-field="phase" />
       </div>
       <div class="field-col">
-        <label for="sc_dur_${scId}">Độ dài (s)</label>
-        <input type="number" step="0.5" min="1" max="15" id="sc_dur_${scId}" data-field="dur" />
+        <label for="sc_dur_${scId}">Độ dài (s · ≤ 6s)</label>
+        <input type="number" step="0.5" min="1.5" max="6" id="sc_dur_${scId}" data-field="dur" />
       </div>
       <div class="field-col">
         <label for="sc_cam_${scId}">Chuyển động camera</label>
@@ -112,22 +134,28 @@ function createSceneCardSkeleton(scId) {
       <div class="media-slot">
         <div class="media-slot-head">
           <span class="head-l">${icon("scan", "ic-sm")}Keyframe / ảnh SP</span>
-          <span class="tag">Gốc</span>
+          <span class="tag" data-role="refCountTag">Tối đa 5</span>
         </div>
         <div class="media-preview" data-slot="keyframe"></div>
+        <input type="hidden" id="sc_ref_${scId}" data-field="refs" />
+        <div class="ref-chips-wrap" data-role="refChipList"></div>
         <div class="ref-picker-bar">
-          <img data-role="refThumb" alt="" style="display:none;" />
-          <select id="sc_ref_${scId}" data-action="change-ref" aria-label="Ảnh tham chiếu"></select>
+          <select id="sc_addref_${scId}" data-action="add-ref" aria-label="Thêm ảnh tham chiếu (tối đa 5)"></select>
         </div>
       </div>
 
       <div class="media-slot">
         <div class="media-slot-head">
           <span class="head-l">${icon("image", "ic-sm")}<span data-role="imgTitle">Ảnh AI</span></span>
-          <span class="tag">Nano Banana</span>
+          <span class="tag" data-role="imgMeta">Nano Banana</span>
         </div>
         <div class="media-preview" data-slot="image"></div>
         <div class="slot-time" data-role="imgTime"></div>
+        <div class="model-picker">
+          <label for="sc_imodel_${scId}">${icon("image", "ic-sm")}Model tạo ảnh</label>
+          <select id="sc_imodel_${scId}" data-field="imodel" aria-label="Model tạo ảnh của cảnh"></select>
+          <div class="model-used" data-role="imgModelUsed" hidden></div>
+        </div>
         <button type="button" class="btn-secondary btn-sm btn-block" data-action="gen-image">${icon("image", "ic-sm")}Tạo ảnh (+ảnh SP)</button>
       </div>
 
@@ -141,12 +169,37 @@ function createSceneCardSkeleton(scId) {
         <div class="model-picker">
           <label for="sc_model_${scId}">${icon("bolt", "ic-sm")}Model tạo video</label>
           <select id="sc_model_${scId}" data-field="vmodel" aria-label="Model tạo video của cảnh"></select>
+          <label for="sc_inmode_${scId}">${icon("sliders", "ic-sm")}Chế độ đầu vào Flow</label>
+          <select id="sc_inmode_${scId}" data-field="inmode" aria-label="Chế độ đầu vào video (Thành phần hoặc Đầu-Cuối)"></select>
           <label class="key-check" title="Cảnh quyết định video viral (hook, khoảnh khắc chứng minh, cảnh sản phẩm rõ bao bì): tự dùng Veo 3 Quality khi model để Tự động">
             <input type="checkbox" id="sc_key_${scId}" data-field="key" /><span>Cảnh quan trọng (viral)</span>
           </label>
           <div class="model-used" data-role="modelUsed" hidden></div>
         </div>
         <button type="button" class="btn-secondary btn-sm btn-block" data-action="retry-video">${icon("refresh", "ic-sm")}<span data-role="retryLabel"></span></button>
+      </div>
+    </div>
+
+    <div class="frames-box" data-role="framesBox" hidden>
+      <div class="frames-box-head">
+        <strong>${icon("layers", "ic-sm")}Chế độ Khung hình Đầu → Cuối (cảnh khó / biến đổi vật lý)</strong>
+        <span class="hint">Khóa chính xác trạng thái Bắt đầu và Kết thúc trên Google Flow (≤ 6s)</span>
+      </div>
+      <div class="frames-pair-grid">
+        <div class="frame-mini-slot">
+          <label for="sc_sframe_${scId}">Khung hình Bắt đầu (Start)</label>
+          <div class="frame-mini-preview" data-slot="startFrame"></div>
+          <select id="sc_sframe_${scId}" data-field="sframe"></select>
+        </div>
+        <div class="frame-mini-slot">
+          <label for="sc_eframe_${scId}">Khung hình Kết thúc (End)</label>
+          <div class="frame-mini-preview" data-slot="endFrame"></div>
+          <select id="sc_eframe_${scId}" data-field="eframe"></select>
+        </div>
+      </div>
+      <div class="field-col">
+        <label for="sc_eimgp_${scId}">${icon("image", "ic-sm")}End image prompt · Tự sinh khung hình cuối đồng nhất <span class="hint">(tuỳ chọn khi chưa chọn ảnh End có sẵn)</span></label>
+        <textarea id="sc_eimgp_${scId}" data-field="eimgp" placeholder="[CONSISTENCY LOCK: ...] Mô tả khung hình kết thúc sau khi biến đổi vật lý..."></textarea>
       </div>
     </div>
 
@@ -167,12 +220,12 @@ function createSceneCardSkeleton(scId) {
     </div>
 
     <div class="field-col">
-      <label for="sc_imgp_${scId}">${icon("image", "ic-sm")}Image prompt · Nano Banana</label>
+      <label for="sc_imgp_${scId}">${icon("image", "ic-sm")}Image prompt · Nano Banana / Nano Banana Pro</label>
       <textarea id="sc_imgp_${scId}" data-field="imgp"></textarea>
     </div>
 
     <div class="field-col">
-      <label for="sc_vidp_${scId}">${icon("video", "ic-sm")}Video motion prompt · Flow Omni / Veo</label>
+      <label for="sc_vidp_${scId}">${icon("video", "ic-sm")}Video motion prompt · Flow Omni / Veo (≤ 6s)</label>
       <textarea id="sc_vidp_${scId}" data-field="vidp"></textarea>
     </div>
 
@@ -182,32 +235,62 @@ function createSceneCardSkeleton(scId) {
     </div>
   `;
 
-  card.addEventListener("input", (ev) => {
-    if (ev.target && ev.target.matches("input, textarea, select")) {
+  const markDirty = (ev) => {
+    if (ev.target && ev.target.matches("input, textarea, select") && !ev.target.matches('[data-action="add-ref"]')) {
       card.classList.add("dirty");
       const pill = card.querySelector('[data-role="statePill"]');
       if (pill && !card.classList.contains("rendering")) {
         pill.className = "scene-state-pill dirty";
         pill.textContent = "Chưa lưu thay đổi";
       }
+      if (ev.target.matches('[data-field="inmode"]')) {
+        const fbox = card.querySelector('[data-role="framesBox"]');
+        const eimgp = card.querySelector('[data-field="eimgp"]');
+        const eframe = card.querySelector('[data-field="eframe"]');
+        if (fbox) {
+          fbox.hidden = ev.target.value !== "frames" && !(eframe && eframe.value) && !(eimgp && eimgp.value.trim());
+        }
+      }
     }
-  });
+  };
+  card.addEventListener("input", markDirty);
+  card.addEventListener("change", markDirty);
 
   return card;
 }
 
-/** Model combobox + "key scene" checkbox + the pill in the header; never overwrites unsaved edits of the card. */
+/** Model comboboxes (image + video) + input mode + "key scene" checkbox + header pills. */
 function patchModelPicker(card, sc, project, isDirty) {
   const sel = card.querySelector('[data-field="vmodel"]');
+  const isel = card.querySelector('[data-field="imodel"]');
+  const msel = card.querySelector('[data-field="inmode"]');
   const key = card.querySelector('[data-field="key"]');
+
   const models = project.video_models || [];
   const sig = models.map((m) => m.key).join("|");
   if (sel && sel.dataset.sig !== sig) {
     sel.dataset.sig = sig;
     sel.innerHTML = models.map((m) => `<option value="${escAttr(m.key)}" title="${escAttr(m.hint || "")}">${escHtml(m.label)}</option>`).join("");
   }
+
+  const imgModels = project.image_models || [];
+  const imgSig = imgModels.map((m) => m.key).join("|");
+  if (isel && isel.dataset.sig !== imgSig) {
+    isel.dataset.sig = imgSig;
+    isel.innerHTML = imgModels.map((m) => `<option value="${escAttr(m.key)}" title="${escAttr(m.hint || "")}">${escHtml(m.label)}</option>`).join("");
+  }
+
+  const inModes = project.video_input_modes || [];
+  const inSig = inModes.map((m) => m.key).join("|");
+  if (msel && msel.dataset.sig !== inSig) {
+    msel.dataset.sig = inSig;
+    msel.innerHTML = inModes.map((m) => `<option value="${escAttr(m.key)}" title="${escAttr(m.hint || "")}">${escHtml(m.label)}</option>`).join("");
+  }
+
   if (!isDirty) {
     if (sel && sel.value !== (sc.video_model || "auto")) sel.value = sc.video_model || "auto";
+    if (isel && isel.value !== (sc.image_model || "auto")) isel.value = sc.image_model || "auto";
+    if (msel && msel.value !== (sc.video_input_mode || "auto")) msel.value = sc.video_input_mode || "auto";
     if (key) key.checked = Boolean(sc.key_scene);
   }
   const eff = sc.video_model_effective || "omni-flash";
@@ -218,12 +301,23 @@ function patchModelPicker(card, sc, project, isDirty) {
     pill.textContent = premium ? `★ ${sc.video_model_effective_label || "Veo 3 Quality"}` : "";
     pill.title = premium ? (sc.key_reason ? `Cảnh quan trọng: ${sc.key_reason}` : "Cảnh này render bằng model cao cấp") : "";
   }
+  const framesPill = card.querySelector('[data-role="framesPill"]');
+  if (framesPill) {
+    framesPill.hidden = !sc.uses_frames_mode;
+  }
   card.classList.toggle("is-key", premium);
+
   const used = card.querySelector('[data-role="modelUsed"]');
   if (used) {
     const text = sc.video_model_used ? `Clip hiện tại tạo bằng: ${sc.video_model_used}` : "";
     used.hidden = !text;
     if (used.textContent !== text) used.textContent = text;
+  }
+  const imgUsed = card.querySelector('[data-role="imgModelUsed"]');
+  if (imgUsed) {
+    const text = sc.image_model_used ? `Ảnh hiện tại: ${sc.image_model_used}` : "";
+    imgUsed.hidden = !text;
+    if (imgUsed.textContent !== text) imgUsed.textContent = text;
   }
 }
 
@@ -271,6 +365,7 @@ function patchSceneCard(card, sc, project, isRendering, filterMode) {
   }
 
   card.querySelector('[data-role="imgTitle"]').textContent = `Ảnh AI · ${project.aspect_ratio}`;
+  card.querySelector('[data-role="imgMeta"]').textContent = sc.image_model_effective_label || "Nano Banana";
   card.querySelector('[data-role="vidTitle"]').textContent = `Video AI · ${project.speed_multiplier || 1.55}x`;
   card.querySelector('[data-role="vidMeta"]').textContent = sc.video_size_kb ? `${sc.video_size_kb} KB` : (sc.video_model_effective_label || "Omni 1.2 Flash");
   card.querySelector('[data-role="retryLabel"]').textContent = `Retry video #${sc.scene_order}`;
@@ -285,28 +380,74 @@ function patchSceneCard(card, sc, project, isRendering, filterMode) {
   const kfUrl = sc.ref_keyframe_url || sc.ref_image_url || "";
   const kfTitle = sc.ref_keyframe_url ? 'title="Khung hình khóa từ video mẫu"' : 'title="Ảnh sản phẩm tham chiếu"';
   setSlotMedia(card.querySelector('[data-slot="keyframe"]'), "image", kfUrl, `${icon("scan")}Chưa có keyframe / ảnh mẫu`, kfTitle);
-  setSlotMedia(card.querySelector('[data-slot="image"]'), "image", sc.first_frame_url || "", `${icon("image")}Chưa có ảnh first-frame<br/>Nano Banana`);
-  setSlotMedia(card.querySelector('[data-slot="video"]'), "video", sc.video_clip_url || "", `${icon("video")}Chưa có video AI<br/>Omni / Veo · ${escHtml(project.aspect_ratio)}`);
+  setSlotMedia(card.querySelector('[data-slot="image"]'), "image", sc.first_frame_url || "", `${icon("image")}Chưa có ảnh first-frame<br/>${escHtml(sc.image_model_effective_label || "Nano Banana")}`);
+  setSlotMedia(card.querySelector('[data-slot="video"]'), "video", sc.video_clip_url || "", `${icon("video")}Chưa có video AI<br/>Omni / Veo · ≤ 6s`);
 
-  // Reference thumbnail & select options
-  const refThumb = card.querySelector('[data-role="refThumb"]');
-  if (sc.ref_image_url) {
-    if (refThumb.dataset.src !== sc.ref_image_url) {
-      refThumb.src = sc.ref_image_url;
-      refThumb.dataset.src = sc.ref_image_url;
+  // Multi-reference chips & picker (up to 5 reference images)
+  const maxRefs = Number(project.max_ref_images || 5);
+  const refHidden = document.getElementById(`sc_ref_${scId}`);
+  if (refHidden && !isDirty) {
+    refHidden.value = sc.ref_image_relpath || "";
+  }
+  const activeRefs = splitRefRelpaths(refHidden ? refHidden.value : sc.ref_image_relpath);
+  const refCountTag = card.querySelector('[data-role="refCountTag"]');
+  if (refCountTag) {
+    refCountTag.textContent = `${activeRefs.length}/${maxRefs} ảnh`;
+  }
+  const chipWrap = card.querySelector('[data-role="refChipList"]');
+  if (chipWrap) {
+    const chipsSig = activeRefs.join("|");
+    if (chipWrap.dataset.sig !== chipsSig) {
+      chipWrap.dataset.sig = chipsSig;
+      chipWrap.innerHTML = activeRefs
+        .map(
+          (rel, rIdx) =>
+            `<span class="ref-mini-chip" title="${escAttr(rel)}">` +
+            `<img src="${escAttr(`/media/${rel}`)}" alt="" loading="lazy" />` +
+            `<span>#${rIdx + 1}</span>` +
+            `<button type="button" data-action="remove-ref" data-ref="${escAttr(rel)}" title="Gỡ ảnh tham chiếu này" aria-label="Gỡ ảnh tham chiếu">×</button>` +
+            `</span>`,
+        )
+        .join("");
     }
-    refThumb.style.display = "block";
-  } else {
-    refThumb.style.display = "none";
+  }
+  const addRefSel = document.getElementById(`sc_addref_${scId}`);
+  if (addRefSel && document.activeElement !== addRefSel) {
+    const nextAddOpts = buildAddRefOptions(project.reference_assets, activeRefs, maxRefs);
+    if (addRefSel.dataset.optsSig !== nextAddOpts) {
+      addRefSel.innerHTML = nextAddOpts;
+      addRefSel.dataset.optsSig = nextAddOpts;
+    }
   }
 
-  const refSelect = document.getElementById(`sc_ref_${scId}`);
-  if (refSelect && document.activeElement !== refSelect) {
-    const nextOpts = buildRefSelectOptions(project.reference_assets, sc.ref_image_relpath);
-    if (refSelect.dataset.optsSig !== nextOpts) {
-      refSelect.innerHTML = nextOpts;
-      refSelect.dataset.optsSig = nextOpts;
+  // Frames (Start -> End) box
+  const framesBox = card.querySelector('[data-role="framesBox"]');
+  const sframeSel = document.getElementById(`sc_sframe_${scId}`);
+  const eframeSel = document.getElementById(`sc_eframe_${scId}`);
+  if (sframeSel && document.activeElement !== sframeSel && !isDirty) {
+    const nextSf = buildFrameSlotOptions(project.reference_assets, sc.start_frame_relpath, "Tự động (Ảnh AI first-frame / Ảnh SP #1)");
+    if (sframeSel.dataset.optsSig !== nextSf) {
+      sframeSel.innerHTML = nextSf;
+      sframeSel.dataset.optsSig = nextSf;
     }
+    sframeSel.value = sc.start_frame_relpath || "";
+  }
+  if (eframeSel && document.activeElement !== eframeSel && !isDirty) {
+    const nextEf = buildFrameSlotOptions(project.reference_assets, sc.end_frame_relpath, "Tự sinh từ End image prompt bên dưới");
+    if (eframeSel.dataset.optsSig !== nextEf) {
+      eframeSel.innerHTML = nextEf;
+      eframeSel.dataset.optsSig = nextEf;
+    }
+    eframeSel.value = sc.end_frame_relpath || "";
+  }
+  const startPreviewUrl = sc.start_frame_url || sc.first_frame_url || sc.ref_image_url || "";
+  const endPreviewUrl = sc.end_frame_url || "";
+  setSlotMedia(card.querySelector('[data-slot="startFrame"]'), "image", startPreviewUrl, "Khung Bắt đầu");
+  setSlotMedia(card.querySelector('[data-slot="endFrame"]'), "image", endPreviewUrl, sc.end_image_prompt ? "Sẽ tự sinh từ End prompt" : "Chưa có khung Kết thúc");
+
+  if (framesBox && !isDirty) {
+    const inModeVal = sc.video_input_mode || "auto";
+    framesBox.hidden = !(inModeVal === "frames" || sc.uses_frames_mode || sc.end_frame_relpath || sc.end_image_prompt);
   }
 
   // Patch text inputs only if user is not actively editing them
@@ -318,6 +459,7 @@ function patchSceneCard(card, sc, project, isRendering, filterMode) {
   setFieldIfUnfocused(document.getElementById(`sc_vo_${scId}`), sc.voiceover_vi, isDirty);
   setFieldIfUnfocused(document.getElementById(`sc_imgp_${scId}`), sc.image_prompt, isDirty);
   setFieldIfUnfocused(document.getElementById(`sc_vidp_${scId}`), sc.video_prompt, isDirty);
+  setFieldIfUnfocused(document.getElementById(`sc_eimgp_${scId}`), sc.end_image_prompt || "", isDirty);
 }
 
 /**

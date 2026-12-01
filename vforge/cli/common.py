@@ -210,6 +210,11 @@ def _sync_storage_to_project_folder(slug: str, pid: int) -> None:
         if ff_src.exists():
             shutil.copy2(ff_src, ff_dst)
 
+        ef_src = sdir / f"scene_{sid}_end_frame.jpg"
+        ef_dst = pdir / "03_assets" / "images" / f"scene_{od:02d}_end_frame.jpg"
+        if ef_src.exists():
+            shutil.copy2(ef_src, ef_dst)
+
         vc_src = sdir / f"scene_{sid}_clip.mp4"
         vc_dst = pdir / "03_assets" / "videos" / f"scene_{od:02d}_clip.mp4"
         if vc_src.exists():

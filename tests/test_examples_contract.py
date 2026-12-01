@@ -34,6 +34,8 @@ def validate(instance, schema, where: str = "$") -> list[str]:
     if isinstance(instance, (int, float)) and not isinstance(instance, bool):
         if "minimum" in schema and instance < schema["minimum"]:
             problems.append(f"{where}: {instance} < {schema['minimum']}")
+        if "maximum" in schema and instance > schema["maximum"]:
+            problems.append(f"{where}: {instance} > {schema['maximum']}")
         if "exclusiveMinimum" in schema and instance <= schema["exclusiveMinimum"]:
             problems.append(f"{where}: {instance} <= {schema['exclusiveMinimum']}")
     if isinstance(instance, dict):
@@ -46,6 +48,8 @@ def validate(instance, schema, where: str = "$") -> list[str]:
     if isinstance(instance, list):
         if len(instance) < schema.get("minItems", 0):
             problems.append(f"{where}: fewer than {schema['minItems']} items")
+        if "maxItems" in schema and len(instance) > schema["maxItems"]:
+            problems.append(f"{where}: more than {schema['maxItems']} items")
         if "items" in schema:
             for i, item in enumerate(instance):
                 problems += validate(item, schema["items"], f"{where}[{i}]")
@@ -119,6 +123,8 @@ class SchemaTests(unittest.TestCase):
         self.assertTrue(validate({"scenes": []}, plan_schema))
         self.assertTrue(validate({"scenes": [{"image_prompt": "x", "video_prompt": "", "voiceover_vi": "v", "duration_sec": 3}]}, plan_schema))
         self.assertTrue(validate({"scenes": [{"image_prompt": "x", "video_prompt": "y", "voiceover_vi": "v", "duration_sec": "3"}]}, plan_schema))
+        self.assertTrue(validate({"scenes": [{"image_prompt": "x", "video_prompt": "y", "voiceover_vi": "v", "duration_sec": 6.5}]}, plan_schema))
+        self.assertTrue(validate({"scenes": [{"image_prompt": "x", "video_prompt": "y", "voiceover_vi": "v", "duration_sec": 4.0, "ref_image_relpaths": ["a", "b", "c", "d", "e", "f"]}]}, plan_schema))
         self.assertTrue(validate({"product_name_vi": "p"}, brief_schema))
         self.assertTrue(validate({"product_name_vi": "p", "usps": ["a"], "pain_points": ["b"], "visual_triggers": ["c"],
                                   "visual_anchors": {"character_anchor": "x"}}, brief_schema))

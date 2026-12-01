@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Dict
 from typing import List
 from typing import Optional
+from typing import Tuple
 
 from vforge.config import defaults
 from vforge.flow.common import _attach_reference_image_if_present
@@ -20,6 +21,7 @@ from vforge.core import database as core_db
 from vforge.core import paths
 from vforge.flow import accounts as flow_accounts
 from vforge.flow import chrome as flow_chrome
+from vforge.flow import image_models
 from vforge.flow import lock as flow_lock
 from vforge.flow import matching as flow_matching
 from vforge.flow import tracker as flow_tracker
@@ -47,18 +49,52 @@ def _under_root(rel) -> Path:
 
 
 def _resolve_scene_ref_images(ref_rel: str, default_ref_path: Optional[Path]) -> List[Path]:
-    """Resolve 1..3 reference image paths from a single path or `|`-separated paths in `ref_image_relpath`."""
+    """Resolve 1..`max_ref_images` (default 5) reference image paths from `|`-separated paths in `ref_image_relpath`."""
+    max_refs = max(1, int(defaults.get("max_ref_images")))
     parts = [p.strip() for p in (ref_rel or "").split("|") if p.strip()]
     resolved: List[Path] = []
     for part in parts:
         cand = _under_root(part)
         if cand.exists() and cand not in resolved:
             resolved.append(cand)
-        if len(resolved) >= 3:
+        if len(resolved) >= max_refs:
             break
     if not resolved and default_ref_path and default_ref_path.exists():
         resolved.append(default_ref_path)
     return resolved
+
+
+def _resolve_frames_pair(
+    sc: dict,
+    ref_imgs: List[Path],
+    use_first_frame: bool,
+    default_ref_path: Optional[Path],
+) -> Tuple[Optional[Path], Optional[Path]]:
+    """Resolve `(start_frame, end_frame)` for a scene running in Google Flow `Khung hình` (Start -> End) mode."""
+    start_img: Optional[Path] = None
+    end_img: Optional[Path] = None
+
+    sf_rel = (sc.get("start_frame_relpath") or "").strip()
+    ff_rel = (sc.get("first_frame_relpath") or "").strip()
+    ef_rel = (sc.get("end_frame_relpath") or "").strip()
+
+    if sf_rel and _under_root(sf_rel).exists():
+        start_img = _under_root(sf_rel)
+    elif ff_rel and _under_root(ff_rel).exists() and (use_first_frame or not ref_imgs):
+        start_img = _under_root(ff_rel)
+    elif ref_imgs:
+        start_img = ref_imgs[0]
+    elif ff_rel and _under_root(ff_rel).exists():
+        start_img = _under_root(ff_rel)
+    elif default_ref_path and default_ref_path.exists():
+        start_img = default_ref_path
+
+    if ef_rel and _under_root(ef_rel).exists():
+        end_img = _under_root(ef_rel)
+    elif len(ref_imgs) >= 2 and start_img != ref_imgs[1]:
+        end_img = ref_imgs[1]
+
+    return start_img, end_img
 
 
 def _save_completed_scene_video(
@@ -120,6 +156,94 @@ def _save_completed_scene_video(
         return False
 
 
+def _record_image_model_used(scene_id: int, model_text: str) -> None:
+    try:
+        c = core_db.get_db()
+        c.execute("UPDATE scenes SET image_model_used = ? WHERE id = ?", (str(model_text or "")[:80], int(scene_id)))
+        c.commit()
+        c.close()
+    except Exception:
+        pass
+
+
+def _generate_end_frame_for_scene(
+    page,
+    context,
+    proj_dir: Path,
+    sc: dict,
+    start_img_path: Optional[Path],
+    sniffer: flow_matching.FlowNetworkSniffer,
+    tracker: flow_tracker.UserJobTracker,
+    png_cache_dir: Path,
+) -> Optional[Path]:
+    """Generate the matching End Frame (`scene_<id>_end_frame.jpg`) from `end_image_prompt`, attaching `start_img_path`
+    as reference so camera perspective and environment stay locked between Start and End frames."""
+    end_prompt = (sc.get("end_image_prompt") or "").strip()
+    if not end_prompt:
+        return None
+    sc_id, sc_order = int(sc["id"]), int(sc["scene_order"])
+    known_imgs = set(flow_ui._extract_all_image_urls(page))
+    attach_refs = [start_img_path] if (start_img_path and start_img_path.exists()) else []
+    tracker.log(f"🖼️ [Cảnh #{sc_order:02d}] Đang tạo thêm Ảnh Khung Cuối (End Frame) khóa góc máy từ Ảnh Đầu...")
+    flow_ui._submit_scene_to_flow_composer(
+        page,
+        sc,
+        "image",
+        attach_refs,
+        sniffer,
+        tracker,
+        png_cache_dir=png_cache_dir,
+        prompt_override=end_prompt,
+    )
+    t0 = time.time()
+    while time.time() - t0 < 120:
+        page.wait_for_timeout(4000)
+        cur_imgs = flow_ui._extract_all_image_urls(page)
+        new_imgs = [u for u in cur_imgs if u not in known_imgs]
+        if new_imgs and _count_rendering_cards_on_page(page) == 0:
+            resp = context.request.get(new_imgs[0], timeout=45000)
+            if resp.ok and len(resp.body()) > 4000:
+                out_end = proj_dir / f"scene_{sc_id}_end_frame.jpg"
+                out_end.write_bytes(resp.body())
+                rel_end = out_end.relative_to(core_db.PROJECT_ROOT).as_posix()
+                c_end = core_db.get_db()
+                c_end.execute(
+                    "UPDATE scenes SET end_frame_relpath = ?, updated_at = ? WHERE id = ?",
+                    (rel_end, time.time(), sc_id),
+                )
+                c_end.commit()
+                c_end.close()
+                tracker.log(f"   🎉 [Cảnh #{sc_order:02d}] Đã lưu Ảnh Khung Cuối `{out_end.name}` ({len(resp.body()) // 1024} KB)!")
+                return out_end
+    tracker.log(f"⚠️ [Cảnh #{sc_order:02d}] Hết thời gian chờ tạo Ảnh Khung Cuối.")
+    return None
+
+
+def _group_video_batches(scenes: List[dict], proj_speed: float) -> List[Tuple[str, bool, int, List[dict]]]:
+    """Group scenes by `(video_model_key, use_frames_mode, flow_duration_sec)`, keeping cheap models first and
+    preserving scene order inside each group."""
+    buckets: Dict[Tuple[str, bool, int], List[dict]] = {}
+    for model_key, model_scenes in video_models.group_scenes(scenes):
+        for sc in model_scenes:
+            is_frames = video_models.uses_frames_mode(sc)
+            # Note: Veo 3.1 Quality blocks image chips in Ingredients mode on Flow; if a scene uses veo3-quality and
+            # did not explicitly force `ingredients`, switch to Frames mode (`Bắt đầu` / `Kết thúc`) automatically so
+            # reference / first-frame images attach cleanly without disabled chips.
+            if model_key == video_models.PREMIUM_MODEL and video_models.normalize_input_mode(sc.get("video_input_mode")) == video_models.AUTO:
+                has_any_img = any(
+                    bool(str(sc.get(k) or "").strip())
+                    for k in ("start_frame_relpath", "end_frame_relpath", "first_frame_relpath", "ref_image_relpath")
+                )
+                if has_any_img:
+                    is_frames = True
+            dur_sec = defaults.flow_video_seconds(sc.get("duration_sec"), proj_speed)
+            # Discrete Veo toggles only offer 4s / 6s (capped <= 6s), so bucket 5s -> 6s on Veo to avoid extra settings clicks
+            if model_key == video_models.PREMIUM_MODEL and dur_sec == 5:
+                dur_sec = min(6, int(defaults.get("flow_video_duration_sec")))
+            buckets.setdefault((model_key, is_frames, dur_sec), []).append(sc)
+    return [(mk, fm, ds, grp) for (mk, fm, ds), grp in buckets.items()]
+
+
 def run_project_scenes_worker(
     user_id: int,
     project_id: int,
@@ -132,11 +256,7 @@ def run_project_scenes_worker(
     parallel_accounts: bool = True,
     _shared_tracker: Optional[flow_tracker.UserJobTracker] = None,
 ) -> None:
-    """Background worker to generate First-Frame images and/or AI Videos for dynamic project scenes.
-    - Uses Parallel 'Fire-and-Collect' Queueing (`parallel_window` scenes submitted concurrently per wave, default 5)
-      so Google Flow's GPU cluster renders 4-5 scenes simultaneously instead of waiting sequentially.
-    - If `account_id is None`, `parallel_accounts=True`, and multiple usable Google Flow accounts are idle,
-      automatically shards the project's scenes across all available accounts in parallel threads."""
+    """Background worker to generate First-Frame (+ optional End-Frame) images and/or AI Videos for project scenes."""
     from playwright.sync_api import sync_playwright
 
     parallel_window = max(1, min(8, int(parallel_window or flow_matching.DEFAULT_PARALLEL_WINDOW)))
@@ -232,12 +352,15 @@ def run_project_scenes_worker(
             tracker.finish(False, "⚠️ Không có cảnh nào được chọn.")
         return
 
-    aspect_ratio = proj["aspect_ratio"] or "9:16"
+    proj_dict = dict(proj)
+    aspect_ratio = proj_dict.get("aspect_ratio") or "9:16"
+    proj_speed = defaults.speed(proj_dict.get("speed_multiplier"))
     proj_ref_assets = _load_reference_assets(proj)
     default_ref_path = (_under_root(proj_ref_assets[0])) if proj_ref_assets and (_under_root(proj_ref_assets[0])).exists() else None
 
     proj_dir = core_db.MEDIA_STORAGE_DIR / f"proj_{project_id}"
     proj_dir.mkdir(parents=True, exist_ok=True)
+    png_cache_dir = proj_dir / ".png_cache"
 
     if _shared_tracker is None:
         total_steps = len(scenes) * (2 if gen_mode == "both" else 1)
@@ -267,7 +390,6 @@ def run_project_scenes_worker(
 
                 tracker.log(f"🌐 Đang kết nối tài khoản [{acc['label']}] (Persistent Chrome Profile)...")
                 try:
-                    # every campaign renders in its OWN Flow project: products never share uploads (see campaign_project.py)
                     flow_campaign_project.open_campaign_project(page, acc, int(proj["campaign_id"]), tracker.log)
                 except flow_campaign_project.FlowProjectError as exc:
                     context.close()
@@ -282,78 +404,115 @@ def run_project_scenes_worker(
                         tracker.log(msg)
                     return
 
-                # Auto-persist rotated cookies back to DB and flow_cookies.txt so session stays alive
                 flow_chrome.persist_rotated_cookies(context, acc["id"])
                 tracker.log(f"✅ Đã mở Google Flow ULTRA: {page.title()}")
 
-                # STEP 1: PARALLEL IMAGE GENERATION (Nano Banana 2.1 - 0 credits) WITH REFERENCE IMAGE
+                # STEP 1: PARALLEL IMAGE GENERATION (Nano Banana 2.1 / Nano Banana Pro / Nano Banana 2 Lite)
                 if gen_mode in ("image", "both"):
-                    locked_img_model = flow_ui._configure_flow_settings_dynamic(
-                        page, media_type="image", aspect_ratio=aspect_ratio, fixed_model_name=defaults.DEFAULTS["image_model"]
-                    ) or defaults.DEFAULTS["image_model"]
-                    tracker.log(f"🔒 [KHÓA MODEL HÌNH ẢNH CỐ ĐỊNH]: {locked_img_model} · Chế độ Bắn Song Song {parallel_window} cảnh/lô · {aspect_ratio} · x1")
-                    known_imgs = set(flow_ui._extract_all_image_urls(page))
-
                     todo_img_scenes: List[dict] = []
                     for sc in scenes:
-                        if len(scenes) > 1 and not force_regenerate and sc.get("first_frame_relpath") and (_under_root(sc["first_frame_relpath"])).exists():
+                        has_ff = bool(sc.get("first_frame_relpath") and (_under_root(sc["first_frame_relpath"])).exists())
+                        needs_ef = (
+                            video_models.uses_frames_mode(sc)
+                            and bool((sc.get("end_image_prompt") or "").strip())
+                            and not (sc.get("end_frame_relpath") and (_under_root(sc["end_frame_relpath"])).exists())
+                        )
+                        if len(scenes) > 1 and not force_regenerate and has_ff and not needs_ef:
                             tracker.log(f"⏭️ [Cảnh #{sc['scene_order']:02d}] Đã có sẵn ảnh First-Frame, bỏ qua.")
                             tracker.completed_steps += 1
                         else:
                             todo_img_scenes.append(sc)
 
-                    total_img_waves = (len(todo_img_scenes) + parallel_window - 1) // parallel_window
-                    for w_idx in range(0, len(todo_img_scenes), parallel_window):
-                        wave = todo_img_scenes[w_idx : w_idx + parallel_window]
-                        wave_num = (w_idx // parallel_window) + 1
-                        wave_lbl = ", ".join(f"#{s['scene_order']:02d}" for s in wave)
-                        tracker.log(f"⚡ [Lô Ảnh Song Song {wave_num}/{total_img_waves}] Đang bắn liên hoàn {len(wave)} cảnh ({wave_lbl})...")
+                    for img_model_key, img_group in image_models.group_scenes(todo_img_scenes):
+                        locked_img_model = flow_ui._configure_flow_settings_dynamic(
+                            page,
+                            media_type="image",
+                            aspect_ratio=aspect_ratio,
+                            fixed_model_name=image_models.label(img_model_key),
+                            model_pattern=image_models.option_pattern(img_model_key),
+                        ) or image_models.label(img_model_key)
+                        tracker.log(
+                            f"🔒 [MODEL ẢNH]: {locked_img_model} cho cảnh {', '.join('#%02d' % s['scene_order'] for s in img_group)} · Song Song {parallel_window} cảnh/lô · {aspect_ratio} · x1"
+                        )
+                        if not image_models.text_matches(img_model_key, locked_img_model):
+                            tracker.log(
+                                f"⚠️ Không chọn được model ảnh «{image_models.label(img_model_key)}» trên Google Flow (đang là «{locked_img_model}»); dùng model đang chọn."
+                            )
 
-                        for sc in wave:
-                            ref_rel = sc.get("ref_image_relpath") or ""
-                            ref_files = _resolve_scene_ref_images(ref_rel, default_ref_path)
-                            flow_ui._submit_scene_to_flow_composer(page, sc, "image", ref_files, sniffer, tracker)
+                        known_imgs = set(flow_ui._extract_all_image_urls(page))
+                        total_img_waves = (len(img_group) + parallel_window - 1) // parallel_window
+                        for w_idx in range(0, len(img_group), parallel_window):
+                            wave = img_group[w_idx : w_idx + parallel_window]
+                            wave_num = (w_idx // parallel_window) + 1
+                            wave_lbl = ", ".join(f"#{s['scene_order']:02d}" for s in wave)
+                            tracker.log(f"⚡ [Lô Ảnh Song Song {wave_num}/{total_img_waves}] Đang bắn liên hoàn {len(wave)} cảnh ({wave_lbl})...")
 
-                        pending_imgs = list(wave)
-                        t0 = time.time()
-                        timeout_img = 120 + 15 * len(wave)
-                        while pending_imgs and time.time() - t0 < timeout_img:
-                            page.wait_for_timeout(4500)
-                            cur_imgs = flow_ui._extract_all_image_urls(page)
-                            new_imgs = [u for u in cur_imgs if u not in known_imgs]
-                            if not new_imgs:
-                                continue
-                            # Wait until all images in wave finish or no active spinners remain so top-to-bottom order is stable
-                            rendering_cnt = _count_rendering_cards_on_page(page)
-                            if len(new_imgs) < len(pending_imgs) and rendering_cnt > 0 and time.time() - t0 < timeout_img - 15:
-                                continue
-                            n_take = min(len(pending_imgs), len(new_imgs))
-                            # Newest images are at the top of the gallery (index 0), so reverse top `n_take` to match submission order
-                            ordered_urls = list(reversed(new_imgs[:n_take]))
-                            for sc, img_url in zip(list(pending_imgs[:n_take]), ordered_urls):
-                                known_imgs.add(img_url)
-                                sc_id, sc_order = int(sc["id"]), int(sc["scene_order"])
-                                resp = context.request.get(img_url, timeout=45000)
-                                if resp.ok and len(resp.body()) > 4000:
-                                    out_img = proj_dir / f"scene_{sc_id}_first_frame.jpg"
-                                    out_img.write_bytes(resp.body())
-                                    rel_out = out_img.relative_to(core_db.PROJECT_ROOT).as_posix()
-                                    c2 = core_db.get_db()
-                                    c2.execute(
-                                        "UPDATE scenes SET first_frame_relpath = ?, status = CASE WHEN video_clip_relpath != '' THEN 'completed' ELSE 'image_ready' END, updated_at = ? WHERE id = ?",
-                                        (rel_out, time.time(), sc_id),
-                                    )
-                                    c2.commit()
-                                    c2.close()
-                                    tracker.log(f"🎉 [Cảnh #{sc_order:02d}] Đã lưu ảnh First-Frame song song ({len(resp.body()) // 1024} KB)!")
-                                    pending_imgs.remove(sc)
-                                    tracker.completed_steps += 1
-                        for sc in pending_imgs:
-                            tracker.log(f"⚠️ [Cảnh #{sc['scene_order']:02d}] Hết thời gian chờ tạo ảnh.")
-                            tracker.completed_steps += 1
-                        flow_chrome.persist_rotated_cookies(context, acc["id"])
+                            for sc in wave:
+                                ref_rel = sc.get("ref_image_relpath") or ""
+                                ref_files = _resolve_scene_ref_images(ref_rel, default_ref_path)
+                                flow_ui._submit_scene_to_flow_composer(
+                                    page, sc, "image", ref_files, sniffer, tracker, png_cache_dir=png_cache_dir
+                                )
 
-                # STEP 2: PARALLEL VIDEO GENERATION (Veo 720p - Fire-and-Collect) WITH REFERENCE IMAGE
+                            pending_imgs = list(wave)
+                            saved_start_paths: Dict[int, Path] = {}
+                            t0 = time.time()
+                            timeout_img = 120 + 15 * len(wave)
+                            while pending_imgs and time.time() - t0 < timeout_img:
+                                page.wait_for_timeout(4500)
+                                cur_imgs = flow_ui._extract_all_image_urls(page)
+                                new_imgs = [u for u in cur_imgs if u not in known_imgs]
+                                if not new_imgs:
+                                    continue
+                                rendering_cnt = _count_rendering_cards_on_page(page)
+                                if len(new_imgs) < len(pending_imgs) and rendering_cnt > 0 and time.time() - t0 < timeout_img - 15:
+                                    continue
+                                n_take = min(len(pending_imgs), len(new_imgs))
+                                ordered_urls = list(reversed(new_imgs[:n_take]))
+                                for sc, img_url in zip(list(pending_imgs[:n_take]), ordered_urls):
+                                    known_imgs.add(img_url)
+                                    sc_id, sc_order = int(sc["id"]), int(sc["scene_order"])
+                                    resp = context.request.get(img_url, timeout=45000)
+                                    if resp.ok and len(resp.body()) > 4000:
+                                        out_img = proj_dir / f"scene_{sc_id}_first_frame.jpg"
+                                        out_img.write_bytes(resp.body())
+                                        saved_start_paths[sc_id] = out_img
+                                        rel_out = out_img.relative_to(core_db.PROJECT_ROOT).as_posix()
+                                        c2 = core_db.get_db()
+                                        c2.execute(
+                                            "UPDATE scenes SET first_frame_relpath = ?, status = CASE WHEN video_clip_relpath != '' THEN 'completed' ELSE 'image_ready' END, updated_at = ? WHERE id = ?",
+                                            (rel_out, time.time(), sc_id),
+                                        )
+                                        c2.commit()
+                                        c2.close()
+                                        _record_image_model_used(sc_id, locked_img_model)
+                                        tracker.log(f"🎉 [Cảnh #{sc_order:02d}] Đã lưu ảnh First-Frame song song ({len(resp.body()) // 1024} KB)!")
+                                        pending_imgs.remove(sc)
+                                        tracker.completed_steps += 1
+
+                            for sc in pending_imgs:
+                                tracker.log(f"⚠️ [Cảnh #{sc['scene_order']:02d}] Hết thời gian chờ tạo ảnh.")
+                                tracker.completed_steps += 1
+
+                            # For scenes in `frames` (Start -> End) mode that also specify `end_image_prompt`, generate End Frame locked to Start Frame
+                            for sc in wave:
+                                sc_id = int(sc["id"])
+                                if not video_models.uses_frames_mode(sc):
+                                    continue
+                                if not (sc.get("end_image_prompt") or "").strip():
+                                    continue
+                                existing_ef = sc.get("end_frame_relpath") or ""
+                                if not force_regenerate and existing_ef and (_under_root(existing_ef)).exists():
+                                    continue
+                                start_p = saved_start_paths.get(sc_id)
+                                if start_p is None and sc.get("first_frame_relpath") and (_under_root(sc["first_frame_relpath"])).exists():
+                                    start_p = _under_root(sc["first_frame_relpath"])
+                                _generate_end_frame_for_scene(page, context, proj_dir, sc, start_p, sniffer, tracker, png_cache_dir)
+                                known_imgs.update(flow_ui._extract_all_image_urls(page))
+
+                            flow_chrome.persist_rotated_cookies(context, acc["id"])
+
+                # STEP 2: PARALLEL VIDEO GENERATION (<= 6s clip cap · Ingredients up to 5 refs OR Start->End Frames mode)
                 if gen_mode in ("video", "both"):
                     existing_vids = _extract_all_video_urls_on_page(page, max_cards=max(15, parallel_window * 3))
                     known_vids = {v["src"] for v in existing_vids if v.get("src")}
@@ -373,21 +532,36 @@ def run_project_scenes_worker(
                         else:
                             todo_vid_scenes.append(fresh_sc)
 
-                    groups = video_models.group_scenes(todo_vid_scenes)
-                    if groups:
-                        tracker.log("🎬 Model video theo cảnh: " + " · ".join(
-                            f"{video_models.label(k)} → " + ", ".join(f"#{s['scene_order']:02d}" for s in g) for k, g in groups
-                        ))
-                    for model_key, group_scenes in groups:
-                        locked_vid_model = flow_ui._configure_flow_settings_dynamic(
-                            page, media_type="video", aspect_ratio=aspect_ratio, use_frames_mode=False,
-                            fixed_model_name=video_models.label(model_key), model_pattern=video_models.option_pattern(model_key),
-                        ) or video_models.label(model_key)
+                    batches = _group_video_batches(todo_vid_scenes, proj_speed)
+                    if batches:
                         tracker.log(
-                            f"🔒 [MODEL VIDEO]: {locked_vid_model} cho cảnh {', '.join('#%02d' % s['scene_order'] for s in group_scenes)} · Bắn Song Song {parallel_window} cảnh/lô · Thành phần Tham Chiếu · {aspect_ratio} · 720p · x1"
+                            "🎬 Lô render video: "
+                            + " · ".join(
+                                f"{video_models.label(mk)} ({'Khung Đầu→Cuối' if fm else 'Thành phần'} · {ds}s) → "
+                                + ", ".join(f"#{s['scene_order']:02d}" for s in g)
+                                for mk, fm, ds, g in batches
+                            )
+                        )
+
+                    for model_key, is_frames, flow_dur_sec, group_scenes in batches:
+                        locked_vid_model = flow_ui._configure_flow_settings_dynamic(
+                            page,
+                            media_type="video",
+                            aspect_ratio=aspect_ratio,
+                            use_frames_mode=is_frames,
+                            fixed_model_name=video_models.label(model_key),
+                            model_pattern=video_models.option_pattern(model_key),
+                            video_duration_sec=flow_dur_sec,
+                        ) or video_models.label(model_key)
+                        mode_lbl = "Khung hình Đầu → Cuối" if is_frames else f"Thành phần (tối đa {defaults.get('max_ref_images')} ảnh)"
+                        tracker.log(
+                            f"🔒 [MODEL VIDEO]: {locked_vid_model} · {mode_lbl} · {flow_dur_sec}s · {aspect_ratio} · 720p · cảnh {', '.join('#%02d' % s['scene_order'] for s in group_scenes)}"
                         )
                         if not video_models.text_matches(model_key, locked_vid_model):
-                            tracker.log(f"⚠️ Không chọn được model «{video_models.label(model_key)}» trong Google Flow (đang là «{locked_vid_model}»); các cảnh này sẽ render bằng model đang chọn.")
+                            tracker.log(
+                                f"⚠️ Không chọn được model «{video_models.label(model_key)}» trong Google Flow (đang là «{locked_vid_model}»); các cảnh này sẽ render bằng model đang chọn."
+                            )
+
                         known_vids |= {v["src"] for v in _extract_all_video_urls_on_page(page, max_cards=max(15, parallel_window * 3)) if v.get("src")}
                         total_waves = (len(group_scenes) + parallel_window - 1) // parallel_window
                         for w_idx in range(0, len(group_scenes), parallel_window):
@@ -395,20 +569,45 @@ def run_project_scenes_worker(
                             wave_num = (w_idx // parallel_window) + 1
                             wave_lbl = ", ".join(f"#{s['scene_order']:02d}" for s in wave)
                             tracker.log(
-                                f"⚡ [Lô Video Song Song {wave_num}/{total_waves}] Đang bắn liên hoàn {len(wave)} cảnh ({wave_lbl}) lên cụm GPU Google Flow Veo..."
+                                f"⚡ [Lô Video Song Song {wave_num}/{total_waves}] Đang bắn liên hoàn {len(wave)} cảnh ({wave_lbl}) lên cụm GPU Google Flow..."
                             )
 
-                            # PHASE 1: Rapid-Fire Submit all scenes in the parallel wave (~3-4s per scene)
+                            # PHASE 1: Rapid-Fire Submit all scenes in the parallel wave
                             for sc in wave:
                                 ff_rel = sc.get("first_frame_relpath") or ""
                                 ref_rel = sc.get("ref_image_relpath") or ""
-                                attach_imgs = _resolve_scene_ref_images(ref_rel, None)
-                                if not attach_imgs and use_first_frame and ff_rel and (_under_root(ff_rel)).exists():
-                                    attach_imgs = [_under_root(ff_rel)]
-                                elif not attach_imgs and default_ref_path and default_ref_path.exists():
-                                    attach_imgs = [default_ref_path]
+                                ref_imgs = _resolve_scene_ref_images(ref_rel, None)
 
-                                flow_ui._submit_scene_to_flow_composer(page, sc, "video", attach_imgs, sniffer, tracker)
+                                if is_frames:
+                                    start_img, end_img = _resolve_frames_pair(sc, ref_imgs, use_first_frame, default_ref_path)
+                                    flow_ui._submit_scene_to_flow_composer(
+                                        page,
+                                        sc,
+                                        "video",
+                                        None,
+                                        sniffer,
+                                        tracker,
+                                        use_frames_mode=True,
+                                        start_frame=start_img,
+                                        end_frame=end_img,
+                                        png_cache_dir=png_cache_dir,
+                                    )
+                                else:
+                                    attach_imgs = list(ref_imgs)
+                                    if not attach_imgs and use_first_frame and ff_rel and (_under_root(ff_rel)).exists():
+                                        attach_imgs = [_under_root(ff_rel)]
+                                    elif not attach_imgs and default_ref_path and default_ref_path.exists():
+                                        attach_imgs = [default_ref_path]
+                                    flow_ui._submit_scene_to_flow_composer(
+                                        page,
+                                        sc,
+                                        "video",
+                                        attach_imgs,
+                                        sniffer,
+                                        tracker,
+                                        use_frames_mode=False,
+                                        png_cache_dir=png_cache_dir,
+                                    )
 
                             # PHASE 2: Concurrent Poll & Collect all scenes in the wave as they render in parallel
                             pending_map: Dict[int, dict] = {int(sc["id"]): sc for sc in wave}
@@ -423,7 +622,6 @@ def run_project_scenes_worker(
                                 if "/about" in page.url or "accounts.google.com" in page.url:
                                     raise RuntimeError("Phiên Google Flow bị đăng xuất khi đang render song song.")
 
-                                # Remove any scene that Google Flow explicitly reported as FAILED/FILTERED in network RPC
                                 for fail_sid, fail_reason in list(sniffer.failed_scenes.items()):
                                     if fail_sid in pending_map:
                                         f_sc = pending_map.pop(fail_sid)
@@ -510,7 +708,7 @@ def _record_model_used(scene_id: int, model_text: str) -> None:
         pass
 
 
-def run_quick_playground_worker(user_id: int, creation_id: int) -> None:
+def run_quick_playground_worker(user_id: int, creation_id: int, image_model_choice: str = "") -> None:
     """Generate a standalone single Image or Video in the Quick Playground."""
     from playwright.sync_api import sync_playwright
 
@@ -558,15 +756,32 @@ def run_quick_playground_worker(user_id: int, creation_id: int) -> None:
                 page.wait_for_timeout(6500)
                 flow_chrome.persist_rotated_cookies(context, acc["id"])
 
-                flow_ui._configure_flow_settings_dynamic(page, media_type=mtype, aspect_ratio=ar, use_frames_mode=bool(ref_path))
                 if mtype == "image":
+                    img_key = image_models.resolve({"image_model": image_model_choice})
+                    flow_ui._configure_flow_settings_dynamic(
+                        page,
+                        media_type="image",
+                        aspect_ratio=ar,
+                        fixed_model_name=image_models.label(img_key),
+                        model_pattern=image_models.option_pattern(img_key),
+                    )
                     known = set(flow_ui._extract_all_image_urls(page))
                 else:
+                    flow_ui._configure_flow_settings_dynamic(
+                        page,
+                        media_type="video",
+                        aspect_ratio=ar,
+                        use_frames_mode=bool(ref_path),
+                        video_duration_sec=int(defaults.get("flow_video_duration_sec")),
+                    )
                     known = {v["src"] for v in _extract_all_video_urls_on_page(page) if v.get("src")}
 
                 if ref_path:
                     tracker.log(f"📎 Đính kèm ảnh tham chiếu `{ref_path.name}`...")
-                    _attach_reference_image_if_present(page, ref_path)
+                    if mtype == "video":
+                        flow_ui._attach_frame_slot(page, "start_frame_slot", ref_path, cache_dir=quick_dir / ".png_cache")
+                    else:
+                        _attach_reference_image_if_present(page, ref_path)
 
                 pbox = page.locator('div[contenteditable="true"]').first
                 pbox.click()
@@ -616,4 +831,4 @@ def run_quick_playground_worker(user_id: int, creation_id: int) -> None:
             c2.commit()
             c2.close()
         except Exception as e:
-            tracker.finish(False, f"❌ Lỗi Quick Playground: {e}")
+            tracker.finish(False, f"❌ Lỗi tạo nhanh: {e}")

@@ -18,6 +18,10 @@ DEFAULTS: Dict[str, Any] = {
     "aspect_ratio": "9:16",
     "target_duration_sec": 37.5,  # length of the final master, i.e. AFTER the speed-up
     "scene_count": 9,
+    "min_scene_duration_sec": 1.5,
+    "max_scene_duration_sec": 6.0,  # maximum duration per scene (and maximum clip length requested on Google Flow)
+    "flow_video_duration_sec": 6,  # max seconds requested on Google Flow's duration control (4..6s, never hardcoded 8s)
+    "max_ref_images": 5,  # max reference images attached per scene in Google Flow Ingredients mode
     "speed_multiplier": 1.55,  # every scene clip is sped up by this factor in post
     "speed_min": 0.5,
     "speed_max": 2.5,
@@ -45,6 +49,10 @@ DEFAULTS: Dict[str, Any] = {
 ENV_OVERRIDES: Dict[str, str] = {
     "aspect_ratio": "DEFAULT_ASPECT_RATIO",
     "speed_multiplier": "DEFAULT_SPEED_MULTIPLIER",
+    "max_scene_duration_sec": "MAX_SCENE_DURATION_SEC",
+    "flow_video_duration_sec": "FLOW_VIDEO_DURATION_SEC",
+    "max_ref_images": "FLOW_MAX_REF_IMAGES",
+    "image_model": "FLOW_IMAGE_MODEL",
     "video_model": "FLOW_VIDEO_MODEL",
     "voice_model": "ELEVENLABS_MODEL_ID",
     "voice_id": "ELEVENLABS_VOICE_ID",
@@ -106,6 +114,35 @@ def speed(value: Any = None) -> float:
     except (TypeError, ValueError):
         chosen = float(get("speed_multiplier"))
     return max(float(get("speed_min")), min(float(get("speed_max")), chosen))
+
+
+def clamp_scene_duration(value: Any, fallback: float = 3.0) -> float:
+    """Clamp a scene's `duration_sec` into `[min_scene_duration_sec, max_scene_duration_sec]` (default 1.5s..6.0s)."""
+    lo = max(0.5, float(get("min_scene_duration_sec")))
+    hi = max(lo, float(get("max_scene_duration_sec")))
+    try:
+        chosen = float(value) if value not in (None, "", 0, 0.0) else float(fallback)
+    except (TypeError, ValueError):
+        chosen = float(fallback)
+    return round(max(lo, min(hi, chosen)), 2)
+
+
+def flow_video_seconds(scene_duration_sec: Any = None, speed_multiplier: Any = None) -> int:
+    """Target raw video duration (in integer seconds, 4..max_cap) to request on Google Flow's duration control.
+
+    Flow supports 4..8s, and the toolkit caps per-scene Flow generation at `flow_video_duration_sec` (default 6s)
+    so scenes never waste credits or stall on hardcoded 8s padding."""
+    import math
+
+    cap = max(4, min(8, int(get("flow_video_duration_sec"))))
+    if scene_duration_sec in (None, "", 0, 0.0):
+        return cap
+    try:
+        spd = speed(speed_multiplier)
+        raw_needed = int(math.ceil(float(scene_duration_sec) * max(1.0, spd)))
+    except (TypeError, ValueError):
+        return cap
+    return max(4, min(cap, raw_needed))
 
 
 def locked_models() -> Dict[str, str]:

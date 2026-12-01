@@ -4,8 +4,8 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Flow Studio — Xưởng Video AI</title>
-  <script src="/static/js/theme.js?v=20261130"></script>
-  <link rel="stylesheet" href="/static/styles.css?v=20261130" />
+  <script src="/static/js/theme.js?v=20261201"></script>
+  <link rel="stylesheet" href="/static/styles.css?v=20261201" />
 </head>
 <body>
 
@@ -309,7 +309,16 @@
           <label for="quickMediaType">Loại media</label>
           <select id="quickMediaType">
             <option value="image">Hình ảnh · Nano Banana</option>
-            <option value="video">Video AI · Google Flow Veo</option>
+            <option value="video">Video AI · Google Flow Veo (≤ 6s)</option>
+          </select>
+        </div>
+        <div class="field-col" id="quickImageModelWrap">
+          <label for="quickImageModel">Model ảnh</label>
+          <select id="quickImageModel">
+            <option value="">Mặc định (Nano Banana 2.1 / env)</option>
+            <option value="nano-banana-pro">Nano Banana Pro</option>
+            <option value="nano-banana-2.1">Nano Banana 2.1</option>
+            <option value="nano-banana-lite">Nano Banana 2 Lite</option>
           </select>
         </div>
         <div class="field-col">
@@ -584,8 +593,8 @@
           <input type="text" id="asPhase" value="SCENE" />
         </div>
         <div class="field-col">
-          <label for="asDuration">Độ dài (s)</label>
-          <input type="number" id="asDuration" step="0.5" value="3.0" />
+          <label for="asDuration">Độ dài (s · tối đa 6s)</label>
+          <input type="number" id="asDuration" step="0.5" min="1.5" max="6" value="3.0" />
         </div>
         <div class="field-col">
           <label for="asCamera">Chuyển động camera</label>
@@ -790,6 +799,6 @@
   <!-- Toasts -->
   <div id="toastStack" class="toast-stack" aria-live="polite"></div>
 
-  <script type="module" src="/static/js/studio.js?v=20261130"></script>
+  <script type="module" src="/static/js/studio.js?v=20261201"></script>
 </body>
 </html>

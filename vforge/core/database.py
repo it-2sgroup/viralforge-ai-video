@@ -279,6 +279,13 @@ def init_db() -> None:
         "ALTER TABLE scenes ADD COLUMN key_scene INTEGER NOT NULL DEFAULT 0;",
         "ALTER TABLE scenes ADD COLUMN key_reason TEXT NOT NULL DEFAULT '';",
         "ALTER TABLE scenes ADD COLUMN video_model_used TEXT NOT NULL DEFAULT '';",
+        # v2.8: per-scene image model (`Nano Banana Pro` / `Nano Banana 2.1`) and Start->End `frames` input mode for hard physical scenes
+        "ALTER TABLE scenes ADD COLUMN image_model TEXT NOT NULL DEFAULT '';",
+        "ALTER TABLE scenes ADD COLUMN image_model_used TEXT NOT NULL DEFAULT '';",
+        "ALTER TABLE scenes ADD COLUMN video_input_mode TEXT NOT NULL DEFAULT '';",
+        "ALTER TABLE scenes ADD COLUMN start_frame_relpath TEXT NOT NULL DEFAULT '';",
+        "ALTER TABLE scenes ADD COLUMN end_frame_relpath TEXT NOT NULL DEFAULT '';",
+        "ALTER TABLE scenes ADD COLUMN end_image_prompt TEXT NOT NULL DEFAULT '';",
     ]:
         try:
             cur.execute(alter_sql)

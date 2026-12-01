@@ -1,11 +1,13 @@
 """Google Flow page interaction: settings, composer, prompt submission (all UI selectors live here)."""
 from __future__ import annotations
 
+import re
 import time
 from pathlib import Path
-from typing import List
+from typing import List, Optional
 
-from vforge.flow.common import _attach_reference_image_if_present
+from vforge.config import defaults
+from vforge.flow.common import _attach_reference_image_if_present, _find_uploaded_item
 from vforge.flow import matching as flow_matching
 from vforge.flow import tracker as flow_tracker
 from vforge.flow import ui_labels
@@ -13,7 +15,9 @@ from vforge.flow import ui_labels
 
 MODEL_MENU_TRIGGERS = tuple(f"button[aria-label={ui_labels.quote(label)}]" for label in ui_labels.labels("model_menu"))
 MODEL_MENU_TRIGGER = MODEL_MENU_TRIGGERS[0]  # the Vietnamese interface (verified on the real Flow page)
-MODEL_MENU_ITEM = "flow-menu-item.model-select-option"
+# Video menu items carry `.model-select-option`, while Image menu items (`Nano Banana Pro`, `Nano Banana 2.1`,
+# `Nano Banana 2 Lite`) are bare `<flow-menu-item>` elements with no class. `"flow-menu-item"` matches both.
+MODEL_MENU_ITEM = "flow-menu-item"
 
 
 def _model_text(el) -> str:
@@ -44,6 +48,8 @@ def _select_flow_model(page, overlay, fixed_model_name: str, model_pattern) -> s
             page.wait_for_timeout(300)
             return current
         btn = item.locator("button[role='menuitem']").first
+        if btn.count() == 0:
+            btn = item.locator("button.mat-mdc-menu-item, button").first
         (btn if btn.count() > 0 else item).click()
         page.wait_for_timeout(1200)
         try:
@@ -72,6 +78,68 @@ def _select_flow_model(page, overlay, fixed_model_name: str, model_pattern) -> s
         return fixed_model_name
 
 
+def _parse_leading_int(text: str) -> Optional[int]:
+    m = re.search(r"(\d+)", text or "")
+    return int(m.group(1)) if m else None
+
+
+def _select_flow_video_duration(page, overlay, target_sec: int) -> None:
+    """Set Google Flow's clip duration control to `target_sec` (capped at `flow_video_duration_sec`, default <= 6s).
+
+    Supports both:
+      - `<flow-duration-slider>` (`<mat-slider>` range input) used by Omni 1.2 Flash
+      - `<mat-button-toggle>` duration pills ("4 giây", "6 giây" / "4s", "6s") used by Veo 3.1 models"""
+    cap = max(4, min(8, int(defaults.get("flow_video_duration_sec"))))
+    wanted = max(4, min(cap, int(target_sec or cap)))
+
+    # 1. Slider control (`flow-duration-slider` on Omni 1.2 Flash)
+    try:
+        slider = overlay.locator("flow-duration-slider input[type='range']")
+        if slider.count() > 0:
+            val_loc = overlay.locator("flow-duration-slider .duration-slider-value")
+            cur_sec = _parse_leading_int(val_loc.first.inner_text()) if val_loc.count() > 0 else None
+            if cur_sec != wanted:
+                try:
+                    slider.first.focus()
+                    if cur_sec is not None:
+                        step_key = "ArrowLeft" if wanted < cur_sec else "ArrowRight"
+                        for _ in range(min(8, abs(cur_sec - wanted))):
+                            page.keyboard.press(step_key)
+                            page.wait_for_timeout(80)
+                    cur_after = _parse_leading_int(val_loc.first.inner_text()) if val_loc.count() > 0 else None
+                    if cur_after != wanted:
+                        slider.first.evaluate(
+                            """(el, v) => {
+                                el.value = String(v);
+                                el.dispatchEvent(new Event('input', { bubbles: true }));
+                                el.dispatchEvent(new Event('change', { bubbles: true }));
+                            }""",
+                            wanted,
+                        )
+                        page.wait_for_timeout(250)
+                except Exception:
+                    pass
+            return
+    except Exception:
+        pass
+
+    # 2. Discrete button toggles ("4 giây" / "6 giây" on Veo 3.1; never pick 8s when cap <= 6)
+    candidates = [4, 6] if wanted <= 4 else ([5, 6, 4] if wanted == 5 else [6, 4])
+    units = "|".join(re.escape(u) for u in ui_labels.labels("seconds_unit"))
+    for sec in candidates:
+        if sec > cap:
+            continue
+        try:
+            pat = re.compile(rf"^\s*{sec}\s*(?:{units})\b", re.IGNORECASE)
+            btn = overlay.locator("mat-button-toggle").filter(has_text=pat)
+            if btn.count() > 0:
+                btn.first.click()
+                page.wait_for_timeout(300)
+                return
+        except Exception:
+            continue
+
+
 def _configure_flow_settings_dynamic(
     page,
     media_type: str = "video",  # 'image' | 'video'
@@ -79,6 +147,7 @@ def _configure_flow_settings_dynamic(
     use_frames_mode: bool = False,
     fixed_model_name: str = "",
     model_pattern=None,
+    video_duration_sec: Optional[int] = None,
 ) -> str:
     """Configure Google Flow settings and lock an AI model. `model_pattern` (a compiled regex) picks the model option
     by its text instead of `fixed_model_name`; the return value is the model Flow actually shows afterwards, so the
@@ -134,6 +203,8 @@ def _configure_flow_settings_dynamic(
         if res_btn.count() > 0:
             res_btn.first.click()
             page.wait_for_timeout(300)
+        dur_target = int(video_duration_sec) if video_duration_sec else int(defaults.get("flow_video_duration_sec"))
+        _select_flow_video_duration(page, overlay, dur_target)
 
     x1_btn = overlay.locator("mat-button-toggle").filter(has_text="x1")
     if x1_btn.count() > 0:
@@ -162,7 +233,7 @@ def create_button(page):
 
 def _clear_composer_attachment_chip(page) -> None:
     try:
-        for _ in range(5):
+        for _ in range(7):
             clear_btns = page.locator('button:has-text("close"), ' + ui_labels.css_attr("button", "aria-label", "remove_attachment", op="*="))
             if clear_btns.count() > 0 and clear_btns.first.is_visible():
                 clear_btns.first.click(timeout=1200)
@@ -173,6 +244,133 @@ def _clear_composer_attachment_chip(page) -> None:
         pass
 
 
+def ensure_clean_rgb_png(image_path: Path, cache_dir: Optional[Path] = None) -> Path:
+    """Ensure `image_path` has genuine RGB PNG bytes (Flow serves generated images as WebP bytes even when saved as
+    `.jpg`, which triggers an upload `(!)` chip inside `Khung hình` Start/End slots unless normalized to real PNG)."""
+    if not image_path or not image_path.exists():
+        return image_path
+    try:
+        head = image_path.read_bytes()[:12]
+        if head.startswith(b"\x89PNG\r\n\x1a\n") and image_path.suffix.lower() == ".png":
+            return image_path
+        if cache_dir is None:
+            return image_path
+        from PIL import Image
+
+        cache_dir.mkdir(parents=True, exist_ok=True)
+        mtime_tag = int(image_path.stat().st_mtime)
+        safe_stem = re.sub(r"[^A-Za-z0-9_-]+", "_", image_path.stem)[:48] or "frame"
+        out_png = cache_dir / f"{safe_stem}_{mtime_tag}.png"
+        if not out_png.exists():
+            Image.open(image_path).convert("RGB").save(out_png, "PNG")
+        return out_png
+    except Exception:
+        return image_path
+
+
+def _find_frame_slot_button(page, slot_key: str):
+    """Find the visible 'Bắt đầu' / 'Kết thúc' ('Start' / 'End') slot button in Google Flow's Frames composer."""
+    pat = ui_labels.text_regex(slot_key, exact=True)
+    btns = page.locator("button").filter(has_text=pat)
+    for i in range(min(btns.count(), 10)):
+        cand = btns.nth(i)
+        try:
+            if cand.is_visible():
+                return cand
+        except Exception:
+            continue
+    for label in ui_labels.labels(slot_key):
+        loc = page.get_by_text(label, exact=True)
+        for i in range(min(loc.count(), 10)):
+            try:
+                if loc.nth(i).is_visible():
+                    return loc.nth(i)
+            except Exception:
+                continue
+    return None
+
+
+def _attach_frame_slot(page, slot_key: str, image_path: Optional[Path], cache_dir: Optional[Path] = None) -> bool:
+    """Attach a Start Frame (`start_frame_slot`) or End Frame (`end_frame_slot`) in Google Flow's `Khung hình` mode."""
+    if not image_path or not image_path.exists():
+        return False
+    clean_png = ensure_clean_rgb_png(image_path, cache_dir=cache_dir)
+
+    if page.locator(".cdk-overlay-backdrop").count() > 0:
+        page.keyboard.press("Escape")
+        page.wait_for_timeout(350)
+
+    slot_btn = _find_frame_slot_button(page, slot_key)
+    if slot_btn is None:
+        return False
+
+    try:
+        slot_btn.click()
+        page.wait_for_timeout(1000)
+        overlay = page.locator(".cdk-overlay-container")
+        apply_pat = ui_labels.text_regex("apply_frame")
+
+        # 1. Reuse if already in 'Tệp tải lên' / 'Uploads'
+        up_tab = ui_labels.first_present(lambda label: overlay.get_by_text(label, exact=True), "uploads_tab")
+        if up_tab.count() > 0 and up_tab.first.is_visible():
+            up_tab.first.click()
+            page.wait_for_timeout(700)
+            existing = _find_uploaded_item(overlay, clean_png.name)
+            if existing is not None:
+                existing.click()
+                page.wait_for_timeout(650)
+                ins = overlay.locator("button").filter(has_text=apply_pat)
+                if ins.count() > 0 and ins.first.is_visible():
+                    ins.first.click()
+                    page.wait_for_timeout(800)
+                return True
+
+        # 2. Upload genuine PNG
+        upload_btn = ui_labels.first_present(lambda label: overlay.get_by_text(label, exact=False), "upload_content")
+        if upload_btn.count() == 0:
+            upload_btn = ui_labels.first_present(lambda label: page.get_by_text(label, exact=False), "upload_content")
+        if upload_btn.count() > 0 and upload_btn.first.is_visible():
+            with page.expect_file_chooser(timeout=12000) as fc_info:
+                upload_btn.first.click()
+            fc_info.value.set_files(str(clean_png))
+            for _ in range(18):
+                page.wait_for_timeout(1000)
+                has_pct = page.evaluate(
+                    """() => Array.from(document.querySelectorAll('*')).some(el => /^\\d{1,2}%$/.test((el.innerText || '').trim()))"""
+                )
+                if not has_pct:
+                    break
+            page.wait_for_timeout(1600)
+
+            # 3. If slot still shows its placeholder text, pick the uploaded file from Uploads tab
+            if _find_frame_slot_button(page, slot_key) is not None:
+                if page.locator(".cdk-overlay-backdrop").count() == 0:
+                    again = _find_frame_slot_button(page, slot_key)
+                    if again is not None:
+                        again.click()
+                        page.wait_for_timeout(900)
+                overlay = page.locator(".cdk-overlay-container")
+                up_tab = ui_labels.first_present(lambda label: overlay.get_by_text(label, exact=True), "uploads_tab")
+                if up_tab.count() > 0 and up_tab.first.is_visible():
+                    up_tab.first.click()
+                    page.wait_for_timeout(800)
+                item = _find_uploaded_item(overlay, clean_png.name)
+                if item is not None:
+                    item.click()
+                    page.wait_for_timeout(650)
+                ins = overlay.locator("button").filter(has_text=apply_pat)
+                if ins.count() > 0 and ins.first.is_visible():
+                    ins.first.click()
+                    page.wait_for_timeout(800)
+            return True
+    except Exception:
+        try:
+            page.keyboard.press("Escape")
+        except Exception:
+            pass
+    return False
+
+
 def _submit_scene_to_flow_composer(
     page,
     sc: dict,
@@ -180,11 +378,17 @@ def _submit_scene_to_flow_composer(
     attach_img,
     sniffer: flow_matching.FlowNetworkSniffer,
     tracker: flow_tracker.UserJobTracker,
+    use_frames_mode: bool = False,
+    start_frame: Optional[Path] = None,
+    end_frame: Optional[Path] = None,
+    png_cache_dir: Optional[Path] = None,
+    prompt_override: Optional[str] = None,
 ) -> None:
-    """Attach 1 or multiple reference images (up to 3 in Google Flow Ingredients mode), fill the prompt into
-    Google Flow's composer, and click the create button ('Bắt đầu tạo') without waiting for the full render to finish."""
+    """Attach reference ingredients (up to `max_ref_images` = 5 in Ingredients mode) OR Start/End frames (`Khung hình`
+    mode for hard physical scenes), fill the prompt into Google Flow's composer, and click 'Bắt đầu tạo'."""
     sc_id = int(sc["id"])
     sc_order = int(sc["scene_order"])
+    max_refs = max(1, int(defaults.get("max_ref_images")))
 
     if page.locator(".cdk-overlay-backdrop").count() > 0:
         page.keyboard.press("Escape")
@@ -192,32 +396,48 @@ def _submit_scene_to_flow_composer(
 
     _clear_composer_attachment_chip(page)
 
-    if attach_img is None:
-        img_list: List[Path] = []
-    elif isinstance(attach_img, (list, tuple)):
-        img_list = [Path(p) for p in attach_img if p and Path(p).exists()][:3]
+    if media_type == "video" and use_frames_mode:
+        attached_slots: List[str] = []
+        if start_frame and start_frame.exists():
+            if _attach_frame_slot(page, "start_frame_slot", start_frame, cache_dir=png_cache_dir):
+                attached_slots.append(f"Đầu=`{start_frame.name}`")
+            page.wait_for_timeout(450)
+        if end_frame and end_frame.exists():
+            if _attach_frame_slot(page, "end_frame_slot", end_frame, cache_dir=png_cache_dir):
+                attached_slots.append(f"Cuối=`{end_frame.name}`")
+            page.wait_for_timeout(450)
+        if attached_slots:
+            tracker.log(f"🖼️ [Cảnh #{sc_order:02d}] Đã gắn Khung hình Đầu → Cuối ({', '.join(attached_slots)})!")
     else:
-        p_single = Path(attach_img)
-        img_list = [p_single] if p_single.exists() else []
+        if attach_img is None:
+            img_list: List[Path] = []
+        elif isinstance(attach_img, (list, tuple)):
+            img_list = [Path(p) for p in attach_img if p and Path(p).exists()][:max_refs]
+        else:
+            p_single = Path(attach_img)
+            img_list = [p_single] if p_single.exists() else []
 
-    if img_list:
-        names = ", ".join(f"`{p.name}`" for p in img_list)
-        tracker.log(f"📎 [Cảnh #{sc_order:02d}] Đang đính kèm {len(img_list)} ảnh tham chiếu ({names})...")
-        attached_names = []
-        for p_img in img_list:
-            if _attach_reference_image_if_present(page, p_img):
-                attached_names.append(p_img.name)
-            if page.locator(".cdk-overlay-backdrop").count() > 0:
-                page.keyboard.press("Escape")
-                page.wait_for_timeout(250)
-        if attached_names:
-            tracker.log(f"   ✅ Đã đính kèm {len(attached_names)}/{len(img_list)} ảnh ({', '.join(attached_names)}) vào Cảnh #{sc_order:02d}!")
+        if img_list:
+            names = ", ".join(f"`{p.name}`" for p in img_list)
+            tracker.log(f"📎 [Cảnh #{sc_order:02d}] Đang đính kèm {len(img_list)} ảnh tham chiếu ({names})...")
+            attached_names = []
+            for p_img in img_list:
+                clean_p = ensure_clean_rgb_png(p_img, cache_dir=png_cache_dir) if png_cache_dir else p_img
+                if _attach_reference_image_if_present(page, clean_p):
+                    attached_names.append(p_img.name)
+                if page.locator(".cdk-overlay-backdrop").count() > 0:
+                    page.keyboard.press("Escape")
+                    page.wait_for_timeout(250)
+            if attached_names:
+                tracker.log(f"   ✅ Đã đính kèm {len(attached_names)}/{len(img_list)} ảnh ({', '.join(attached_names)}) vào Cảnh #{sc_order:02d}!")
 
     if page.locator(".cdk-overlay-backdrop").count() > 0:
         page.keyboard.press("Escape")
         page.wait_for_timeout(300)
 
-    if media_type == "image":
+    if prompt_override is not None:
+        prompt_txt = prompt_override.split("--ar")[0].strip()
+    elif media_type == "image":
         prompt_txt = (sc["image_prompt"] or sc["description_vi"] or "").split("--ar")[0].strip()
     else:
         prompt_txt = (sc["video_prompt"] or sc["description_vi"] or "").strip()
@@ -235,10 +455,17 @@ def _submit_scene_to_flow_composer(
         pass
     pbox.fill(prompt_txt)
     page.keyboard.type(" ")
-    page.wait_for_timeout(350)
+    page.wait_for_timeout(450)
 
     sbtn = create_button(page)
     if sbtn.count() > 0:
+        try:
+            for _ in range(12):
+                if sbtn.is_enabled():
+                    break
+                page.wait_for_timeout(400)
+        except Exception:
+            pass
         sbtn.click()
     else:
         page.keyboard.press("Enter")

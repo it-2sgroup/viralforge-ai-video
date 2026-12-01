@@ -118,15 +118,19 @@ Các bước: `init`, `strategy` (kế hoạch nghiên cứu), `sources` (khảo
 
 Dựa trên `brief.json` và các ảnh Keyframe đã nhìn, viết **`projects/<slug>/02_plan/plan.json`** (mẫu chuẩn: `examples/demo-product/project/02_plan/plan.json`).
 
-#### 3 Quy Tắc Bắt Buộc Khi Viết `plan.json`:
-1. **Khóa Đồng Nhất (`[CONSISTENCY LOCK]`):** mọi `image_prompt` và `video_prompt` từ Cảnh #01 đến cuối **BẮT BUỘC** bắt đầu bằng cùng một tiền tố:
+#### Quy Tắc Bắt Buộc Khi Viết `plan.json`:
+1. **Thời Lượng Tối Đa 6 Giây Mỗi Cảnh (`duration_sec`):** mỗi cảnh nằm trong khoảng **`1.5s – 6.0s`** (tối đa **6.0 giây**, không gắn cứng 8 giây; `plan-validate` báo lỗi nếu vượt 6.0s). Engine Google Flow tự đặt thời lượng render `4s` hoặc `6s` tương ứng trên thanh trượt / nút chọn của Flow.
+2. **Khóa Đồng Nhất (`[CONSISTENCY LOCK]`):** mọi `image_prompt` và `video_prompt` từ Cảnh #01 đến cuối **BẮT BUỘC** bắt đầu bằng cùng một tiền tố:
    `[CONSISTENCY LOCK: Same character (...); same environment (...); same product (...)] `
-2. **Ảnh Sản Phẩm Thật (`ref_image_relpath`):** mỗi cảnh trỏ tới ảnh sản phẩm phù hợp (cảnh cầm bao bì dùng ảnh mặt trước bao bì, cảnh cận phần sản phẩm bên trong dùng ảnh phần đó...); đường dẫn tương đối tính từ gốc workspace. Không dùng từ `"stroke"` trong `video_prompt` (dùng `"pass"` hoặc `"glides smoothly forward"`). Nếu cảnh nhắc tới túi/bao bì mà ảnh chỉ có sản phẩm bên trong, `plan-validate` cảnh báo; khai báo `sheet_only_refs` (chuỗi con của đường dẫn ảnh) và `packaging_ref_images` (ảnh mặt trước bao bì) trong `brief.json` để cảnh báo chính xác.
-3. **Lời Thoại Biểu Cảm ElevenLabs v3 (`voiceover_vi`):** mỗi câu có thẻ cảm xúc tiếng Anh trong ngoặc vuông: `[excited gasp]`, `[exclaims]`, `[chuckles]`, `[excitedly]`, `[cheerfully]`, `[sighs]`, `[giggles]`, `[laughs]`, `[shouting]`.
-
-4. **Bám ý được chọn:** cảnh 1 thực hiện đúng `hook` của ý trong `concepts.json`; lời thoại dùng `phrases` nguyên văn của khách khi hợp; mỗi cảnh phục vụ một nỗi đau hoặc phản đối trong `insights.json`. Điểm đột biến (`twist`) phải nhìn thấy được trên hình, không chỉ nằm trong lời.
-
-5. **Cảnh quan trọng và model video (`key_scene`):** phần lớn cảnh là cảnh thường, render bằng Omni 1.2 Flash (nhanh, rẻ). Chỉ một số ít cảnh **quyết định video có viral hay không** mới dùng Veo 3 Quality (chi tiết cao, chuyển động ổn định, chữ trên bao bì đọc được, nhưng tốn nhiều credit Flow). Đánh dấu `"key_scene": true` kèm `"key_reason": "..."` cho đúng các cảnh sau, theo thứ tự ưu tiên:
+3. **Ảnh Sản Phẩm Tham Chiếu (Tối Đa 5 Ảnh/Cảnh — `ref_image_relpath` / `ref_image_relpaths`):** ở chế độ `Thành phần` (`ingredients`), mỗi cảnh gắn được **tối đa 5 ảnh tham chiếu** (chuỗi nối bằng `|` trong `ref_image_relpath` hoặc mảng `ref_image_relpaths`); đường dẫn tương đối tính từ gốc workspace. Không dùng từ `"stroke"` trong `video_prompt` (dùng `"pass"` hoặc `"glides smoothly forward"`). Nếu cảnh nhắc tới túi/bao bì mà ảnh chỉ có sản phẩm bên trong, `plan-validate` cảnh báo; khai báo `sheet_only_refs` và `packaging_ref_images` trong `brief.json` để cảnh báo chính xác.
+4. **Chế Độ Khung Hình Đầu → Cuối (`video_input_mode: "frames"`) Cho Cảnh Khó:** với các cảnh biến đổi vật lý phức tạp (hòa tan, biến hình trước/sau, tua ngược, hoặc cảnh dùng `Veo 3 Quality` cần khóa hình ảnh), đặt `"video_input_mode": "frames"` kèm:
+   - `start_frame_relpath` (khung hình Bắt đầu; bỏ trống sẽ tự lấy ảnh `first_frame` của cảnh hoặc ảnh tham chiếu đầu tiên), và
+   - `end_frame_relpath` (khung hình Kết thúc có sẵn) **hoặc** `end_image_prompt` (để bước `gen --step images` tự tạo khung hình cuối đồng nhất với khung hình đầu).
+   Đặt nhanh qua CLI: `vf scene-model <slug> --scenes 4 --input-mode frames --start-frame "reference/start.png" --end-frame "reference/end.png"` (hoặc `--end-image-prompt "[CONSISTENCY LOCK: ...] ..."`).
+5. **Model Tạo Ảnh (`image_model` — Hỗ Trợ `Nano Banana Pro`):** mặc định theo cấu hình workspace (`Nano Banana 2.1`, đổi toàn cục bằng `image_model` trong `config.json` hoặc biến `FLOW_IMAGE_MODEL=nano-banana-pro`). Đổi riêng cho từng cảnh bằng `"image_model": "nano-banana-pro"` (hoặc `nano-banana-2.1`, `nano-banana-lite`, `auto`), cờ `vf scene-model <slug> --scenes 1,3 --image-model nano-banana-pro`, hoặc hộp chọn **Model tạo ảnh** trên Web Studio.
+6. **Lời Thoại Biểu Cảm ElevenLabs v3 (`voiceover_vi`):** mỗi câu có thẻ cảm xúc tiếng Anh trong ngoặc vuông: `[excited gasp]`, `[exclaims]`, `[chuckles]`, `[excitedly]`, `[cheerfully]`, `[sighs]`, `[giggles]`, `[laughs]`, `[shouting]`.
+7. **Bám ý được chọn:** cảnh 1 thực hiện đúng `hook` của ý trong `concepts.json`; lời thoại dùng `phrases` nguyên văn của khách khi hợp; mỗi cảnh phục vụ một nỗi đau hoặc phản đối trong `insights.json`. Điểm đột biến (`twist`) phải nhìn thấy được trên hình, không chỉ nằm trong lời.
+8. **Cảnh quan trọng và model video (`key_scene`):** phần lớn cảnh là cảnh thường, render bằng Omni 1.2 Flash (nhanh, rẻ). Chỉ một số ít cảnh **quyết định video có viral hay không** mới dùng Veo 3 Quality (chi tiết cao, chuyển động ổn định, chữ trên bao bì đọc được, nhưng tốn nhiều credit Flow). Đánh dấu `"key_scene": true` kèm `"key_reason": "..."` cho đúng các cảnh sau, theo thứ tự ưu tiên:
    1. **Cảnh hook** (cảnh 1, 3 giây đầu quyết định người xem dừng lại): bắt buộc, trừ khi ý tưởng không có hook thị giác.
    2. **Cảnh chứng minh điểm đột biến** (`twist` trong `concepts.json`): khoảnh khắc nhìn thấy kết quả hoặc bằng chứng sản phẩm (trước/sau, phép thử, con số đo được).
    3. **Cảnh sản phẩm hero / CTA cuối**: bao bì phải đọc rõ chữ và logo.

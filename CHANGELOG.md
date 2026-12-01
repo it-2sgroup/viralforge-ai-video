@@ -4,6 +4,24 @@
 **Hợp đồng công khai** của toolkit gồm: tên lệnh và cờ CLI, endpoint và model của Web Studio, `schemas/*.json`, `layout_version` và các tệp sinh ra trong workspace.
 Đổi hợp đồng bắt buộc tăng `VERSION`, thêm mục ở đây, rồi chạy `python tests/contract/update_fingerprint.py`.
 
+## [2.1.0] - 2026-12-01
+
+Trần thời lượng tối đa **6 giây mỗi cảnh**, gửi tối đa **5 ảnh tham chiếu** ở chế độ Thành phần, bổ sung chế độ **Khung hình Đầu → Cuối (`Frames`)** cho các cảnh biến đổi vật lý khó, và sửa lỗi không chọn được model tạo ảnh **Nano Banana Pro** trên Google Flow.
+
+### Thay đổi hợp đồng & tính năng mới
+- **Tối đa 6.0 giây mỗi cảnh (`max_scene_duration_sec = 6.0`):**
+  - `schemas/plan.schema.json` (`1.1.0`), `vf plan-validate`, `plan_io`, `genre_templates` và Web Studio (`POST /api/projects/{id}/scenes`, `PUT /api/scenes/{id}`, ô nhập độ dài trên giao diện) khóa cứng `1.5s <= duration_sec <= 6.0s` (cấu hình qua `max_scene_duration_sec` / `MAX_SCENE_DURATION_SEC`).
+  - Engine Google Flow (`vforge/flow/ui.py`, `vforge/flow/render.py`) chủ động điều khiển thanh trượt `<flow-duration-slider>` (Omni 1.2 Flash) và nút `4 giây` / `6 giây` (Veo 3.1) theo thời lượng cảnh (`FLOW_VIDEO_DURATION_SEC`), không bao giờ để mặc định `8 giây` của Flow.
+- **Tối đa 5 ảnh tham chiếu mỗi cảnh (`max_ref_images = 5`):**
+  - Tăng giới hạn ảnh tham chiếu ở chế độ `Thành phần` (`Ingredients`) từ 3 lên **5 ảnh/cảnh** (`ref_image_relpath` nối bằng `|` hoặc mảng `ref_image_relpaths`; cấu hình qua `max_ref_images` / `FLOW_MAX_REF_IMAGES`).
+  - Thẻ phân cảnh trên Web Studio hiển thị danh sách chip ảnh tham chiếu (`#1..#5`) để gắn thêm hoặc gỡ từng ảnh trực tiếp.
+- **Chế độ tạo video `Khung hình Đầu → Cuối` (`Frames` mode) cho cảnh khó:**
+  - Thêm các trường mới cho từng cảnh trong DB, `plan.schema.json`, `plan-validate`, `plan-export`, `vf scene-model`, `vf retry` và API/UI Web Studio: `video_input_mode` (`auto` | `ingredients` | `frames`), `start_frame_relpath`, `end_frame_relpath`, `end_image_prompt`.
+  - Khi bật `frames` và có `end_image_prompt` (chưa có file `end_frame_relpath`), bước tạo ảnh tự sinh thêm `scene_<id>_end_frame.jpg` có đính kèm khung hình đầu làm tham chiếu đồng nhất; bước tạo video tự chuẩn hóa ảnh WebP-trong-JPG sang PNG RGB chuẩn trước khi gắn vào hai ô `Bắt đầu` & `Kết thúc` của Google Flow. Cảnh dùng `Veo 3.1 - Quality` có ảnh đính kèm ở chế độ `auto` cũng tự chuyển sang `Khung hình` để tránh lỗi chip ảnh bị vô hiệu hóa ở `Thành phần`.
+- **Sửa lỗi model tạo ảnh `Nano Banana Pro`:**
+  - Sửa bộ chọn `<flow-menu-item>` trong `vforge/flow/ui.py` (trước đây lọc cứng `.model-select-option` nên bỏ sót toàn bộ mục menu ở tab Hình ảnh của Google Flow như `🍌 Nano Banana Pro`, `🍌 Nano Banana 2.1`, `🍌 Nano Banana 2 Lite`).
+  - Thêm module `vforge/flow/image_models.py`, khôi phục biến môi trường `FLOW_IMAGE_MODEL`, thêm cờ `--image-model` cho `vf scene-model` & `vf retry`, và hộp chọn **Model tạo ảnh** trên từng cảnh cũng như trang Tạo nhanh của Web Studio (`QuickCreateReq.image_model`).
+
 ## [2.0.0] - 2026-11-30
 
 Tách hẳn **Core** (code, cài cố định, chỉ đọc) khỏi **Workspace** (mọi dữ liệu), bảo vệ Core nhiều lớp, chạy trên Windows, macOS và Linux, và gỡ mọi nội dung gắn với một chủ đề khỏi code. Đây là bản phá vỡ tương thích (MAJOR): đọc mục "Chuyển đổi" bên dưới.

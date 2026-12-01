@@ -19,6 +19,25 @@ from typing import Dict, List, Optional, Sequence, Tuple
 DEFAULT_MODEL = "omni-flash"
 PREMIUM_MODEL = "veo3-quality"
 AUTO = "auto"
+MODE_AUTO = AUTO
+INPUT_INGREDIENTS = "ingredients"
+INPUT_FRAMES = "frames"
+MODE_INGREDIENTS = INPUT_INGREDIENTS
+MODE_FRAMES = INPUT_FRAMES
+INPUT_MODES: Dict[str, dict] = {
+    AUTO: {
+        "label": "Tự động (Thành phần / Khung hình theo cảnh)",
+        "hint": "Có ảnh/prompt Khung cuối thì dùng Khung hình Đầu → Cuối; còn lại dùng Thành phần (tối đa 5 ảnh)",
+    },
+    INPUT_INGREDIENTS: {
+        "label": "Thành phần (tối đa 5 ảnh tham chiếu)",
+        "hint": "Đính kèm 1–5 ảnh sản phẩm / nhân vật / bối cảnh vào thanh câu lệnh",
+    },
+    INPUT_FRAMES: {
+        "label": "Khung hình Đầu → Cuối (cảnh khó / biến đổi vật lý)",
+        "hint": "Khóa chặt Khung Bắt đầu và Khung Kết thúc trong Google Flow cho cảnh hòa tan, biến hình, trước/sau",
+    },
+}
 
 # key -> label shown to people, keywords every word of which must appear (case-insensitive) in Flow's model option
 MODELS: Dict[str, dict] = {
@@ -85,14 +104,50 @@ def premium_budget(scene_count: int) -> int:
     return max(2, int(math.ceil(scene_count * 0.25)))
 
 
+def input_mode_catalog() -> List[dict]:
+    """Video input modes for the Web Studio combobox (`auto`, `ingredients`, `frames`)."""
+    return [{"key": k, "label": v["label"], "hint": v["hint"]} for k, v in INPUT_MODES.items()]
+
+
+def normalize_input_mode(value: Optional[str]) -> str:
+    v = str(value or "").strip().lower()
+    return AUTO if v in ("", AUTO) else v
+
+
+def is_valid_input_mode(value: Optional[str]) -> bool:
+    return normalize_input_mode(value) in INPUT_MODES
+
+
+def uses_frames_mode(scene: Optional[dict]) -> bool:
+    """True when `scene` should render in Google Flow's `Khung hình` (Start -> End frame) mode."""
+    sc = scene or {}
+    mode = normalize_input_mode(sc.get("video_input_mode"))
+    if mode == INPUT_FRAMES:
+        return True
+    if mode == INPUT_INGREDIENTS:
+        return False
+    return any(
+        bool(str(sc.get(k) or "").strip())
+        for k in ("start_frame_relpath", "end_frame_relpath", "end_image_prompt")
+    )
+
+
 def check_plan_scenes(scenes: List[dict]) -> Tuple[List[str], List[str]]:
-    """(errors, warnings) about the model / key-scene fields of the scenes of a plan."""
+    """(errors, warnings) about the model / input-mode / key-scene fields of the scenes of a plan."""
+    from vforge.flow import image_models
+
     errors: List[str] = []
     warnings: List[str] = []
     for idx, sc in enumerate(scenes, 1):
         if "video_model" in sc and not is_valid(sc.get("video_model")):
             valid = ", ".join([AUTO] + list(MODELS))
             errors.append(f"Cảnh #{idx:02d}: `video_model` = `{sc.get('video_model')}` không hợp lệ (chọn một trong: {valid}).")
+        if "image_model" in sc and not image_models.is_valid(sc.get("image_model")):
+            valid_img = ", ".join([image_models.AUTO] + list(image_models.MODELS))
+            errors.append(f"Cảnh #{idx:02d}: `image_model` = `{sc.get('image_model')}` không hợp lệ (chọn một trong: {valid_img}).")
+        if "video_input_mode" in sc and not is_valid_input_mode(sc.get("video_input_mode")):
+            valid_im = ", ".join(INPUT_MODES)
+            errors.append(f"Cảnh #{idx:02d}: `video_input_mode` = `{sc.get('video_input_mode')}` không hợp lệ (chọn một trong: {valid_im}).")
     if errors or not scenes:
         return errors, warnings
     n = len(scenes)

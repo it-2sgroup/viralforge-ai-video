@@ -49,13 +49,15 @@ def export_project_to_plan_json(project_id: int, out_json_path: Path) -> dict:
         "reference_assets": json.loads(p_dict.get("reference_assets_json") or "[]"),
         "scenes": [],
     }
+    from vforge.flow import image_models, video_models
+
     for idx, sc in enumerate(scenes):
         s_dict = dict(sc)
         plan["scenes"].append({
             "scene_id": s_dict["id"],
             "scene_order": s_dict["scene_order"],
             "phase_label": s_dict["phase_label"],
-            "duration_sec": float(s_dict["duration_sec"]),
+            "duration_sec": defaults.clamp_scene_duration(s_dict["duration_sec"]),
             "framing": s_dict["framing"],
             "camera_move": s_dict["camera_move"],
             "transition_type": s_dict["transition_type"],
@@ -66,9 +68,14 @@ def export_project_to_plan_json(project_id: int, out_json_path: Path) -> dict:
             "ref_keyframe_relpath": s_dict.get("ref_keyframe_relpath", ""),
             "image_prompt": sanitize_veo_prompt(s_dict["image_prompt"]),
             "video_prompt": sanitize_veo_prompt(s_dict["video_prompt"]),
+            "end_image_prompt": sanitize_veo_prompt(s_dict.get("end_image_prompt", "")),
+            "start_frame_relpath": s_dict.get("start_frame_relpath", ""),
+            "end_frame_relpath": s_dict.get("end_frame_relpath", ""),
             "key_scene": bool(s_dict.get("key_scene")),
             "key_reason": s_dict.get("key_reason", ""),
-            "video_model": s_dict.get("video_model") or "auto",
+            "image_model": image_models.normalize(s_dict.get("image_model")),
+            "video_model": video_models.normalize(s_dict.get("video_model")),
+            "video_input_mode": video_models.normalize_input_mode(s_dict.get("video_input_mode")),
         })
 
     out_json_path.parent.mkdir(parents=True, exist_ok=True)
@@ -77,20 +84,38 @@ def export_project_to_plan_json(project_id: int, out_json_path: Path) -> dict:
 
 
 def _sync_model_fields(cur, pid: int, sc_order: int, sc: dict) -> None:
-    """Video model / key-scene fields of a plan scene -> DB. Only the keys the plan actually has are written, so a
-    re-sync of a plan that never mentions them keeps what was chosen in the Web Studio."""
-    from vforge.flow import video_models
+    """Model / input-mode / frame-slot fields of a plan scene -> DB. Only the keys the plan actually has are written,
+    so a re-sync of a plan that never mentions them keeps what was chosen in the Web Studio."""
+    from vforge.flow import image_models, video_models
 
     sets, vals = [], []
     if "video_model" in sc:
+        norm_v = video_models.normalize(sc.get("video_model"))
         sets.append("video_model = ?")
-        vals.append("" if video_models.normalize(sc.get("video_model")) == video_models.AUTO else video_models.normalize(sc.get("video_model")))
+        vals.append("" if norm_v == video_models.AUTO else norm_v)
+    if "image_model" in sc:
+        norm_i = image_models.normalize(sc.get("image_model"))
+        sets.append("image_model = ?")
+        vals.append("" if norm_i == image_models.AUTO else norm_i)
+    if "video_input_mode" in sc:
+        norm_m = video_models.normalize_input_mode(sc.get("video_input_mode"))
+        sets.append("video_input_mode = ?")
+        vals.append("" if norm_m == video_models.MODE_AUTO else norm_m)
     if "key_scene" in sc:
         sets.append("key_scene = ?")
         vals.append(1 if sc.get("key_scene") else 0)
     if "key_reason" in sc:
         sets.append("key_reason = ?")
         vals.append(str(sc.get("key_reason") or ""))
+    if "start_frame_relpath" in sc:
+        sets.append("start_frame_relpath = ?")
+        vals.append(str(sc.get("start_frame_relpath") or "").strip())
+    if "end_frame_relpath" in sc:
+        sets.append("end_frame_relpath = ?")
+        vals.append(str(sc.get("end_frame_relpath") or "").strip())
+    if "end_image_prompt" in sc:
+        sets.append("end_image_prompt = ?")
+        vals.append(sanitize_veo_prompt(str(sc.get("end_image_prompt") or "")))
     if sets:
         cur.execute(f"UPDATE scenes SET {', '.join(sets)} WHERE project_id = ? AND scene_order = ?", (*vals, pid, sc_order))
 
@@ -116,7 +141,8 @@ def import_plan_json_to_db(plan_json_path: Path, campaign_id: int = 0) -> int:
     bible_json = json.dumps(data.get("style_bible") or {}, ensure_ascii=False)
     refs_json = json.dumps(data.get("reference_assets") or [], ensure_ascii=False)
     scenes_list = data.get("scenes") or []
-    total_dur = round(sum(float(s.get("duration_sec") or 4.0) for s in scenes_list), 2)
+    max_refs = int(defaults.get("max_ref_images"))
+    total_dur = round(sum(defaults.clamp_scene_duration(s.get("duration_sec")) for s in scenes_list), 2)
 
     if existing:
         cur.execute(
@@ -153,9 +179,13 @@ def import_plan_json_to_db(plan_json_path: Path, campaign_id: int = 0) -> int:
         vid_p = sanitize_veo_prompt(sc.get("video_prompt", ""))
         ref_list = sc.get("ref_image_relpaths")
         if isinstance(ref_list, list) and ref_list:
-            ref_img = "|".join(str(x).strip() for x in ref_list if str(x).strip())
+            ref_parts = [str(x).strip() for x in ref_list if str(x).strip()][:max_refs]
+            ref_img = "|".join(ref_parts)
         else:
-            ref_img = sc.get("ref_image_relpath") or default_ref_0
+            raw_ref = sc.get("ref_image_relpath") or default_ref_0
+            ref_parts = [p.strip() for p in str(raw_ref).split("|") if p.strip()][:max_refs]
+            ref_img = "|".join(ref_parts)
+        sc_dur = defaults.clamp_scene_duration(sc.get("duration_sec"))
 
         row_sc = cur.execute(
             "SELECT id FROM scenes WHERE project_id = ? AND scene_order = ?",
@@ -172,7 +202,7 @@ def import_plan_json_to_db(plan_json_path: Path, campaign_id: int = 0) -> int:
                    WHERE id = ?""",
                 (
                     sc.get("phase_label", f"SCENE-{sc_order:02d}"),
-                    float(sc.get("duration_sec") or 4.0),
+                    sc_dur,
                     sc.get("framing", "MEDIUM / POV"),
                     sc.get("camera_move", "push 1.00>1.10"),
                     sc.get("transition_type", "pushCut"),
@@ -199,7 +229,7 @@ def import_plan_json_to_db(plan_json_path: Path, campaign_id: int = 0) -> int:
                     pid,
                     sc_order,
                     sc.get("phase_label", f"SCENE-{sc_order:02d}"),
-                    float(sc.get("duration_sec") or 4.0),
+                    sc_dur,
                     sc.get("framing", "MEDIUM / POV"),
                     sc.get("camera_move", "push 1.00>1.10"),
                     sc.get("transition_type", "pushCut"),

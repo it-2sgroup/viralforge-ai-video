@@ -46,6 +46,13 @@ LABELS: Dict[str, Tuple[str, ...]] = {
     # video mode toggles: first/last frame vs ingredients (reference images)
     "frames_mode": ("Khung hình", "Frames"),
     "ingredients_mode": ("Thành phần", "Ingredients"),
+    # start / end frame slot buttons in `Khung hình` (Frames) composer mode
+    "start_frame_slot": ("Bắt đầu", "Start", "First frame"),
+    "end_frame_slot": ("Kết thúc", "End", "Last frame"),
+    # button in the frame/upload picker modal that confirms selection
+    "apply_frame": ("Thêm vào câu lệnh", "Thêm", "Chọn", "Áp dụng", "Đặt", "Add to prompt", "Add", "Select", "Apply"),
+    # duration unit suffix on duration toggles ("4 giây", "6 giây" / "4s", "6s")
+    "seconds_unit": ("giây", "sec", "seconds", "s"),
     # --- project list ---
     # button of the project list that creates a project (`:has-text`, every wording at once as before)
     "new_project": ("Dự án mới", "New project", "Tạo dự án"),

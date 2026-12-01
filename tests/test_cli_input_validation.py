@@ -92,15 +92,17 @@ class PlanValidateTests(unittest.TestCase):
             code, text = H.run_vf("plan-validate", "fx", "--json")
             self.assertGreater(H.extract_json(text)["db_project_id"], 0)
 
-    def test_duration_warning_states_the_real_thresholds(self) -> None:
+    def test_duration_check_enforces_the_configured_six_second_cap(self) -> None:
         with H.sandbox() as sb:
             plan = fx.make_plan("reference/demo_ref.png", [9.0, 2.0, 2.0])
             _project_with_plan(sb, plan=plan)
             code, text = H.run_vf("plan-validate", "fx", "--json")
-            warnings = " ".join(H.extract_json(text)["warnings"])
-            self.assertIn("1.5", warnings)
-            self.assertIn("8.0", warnings)
-            self.assertNotIn("2.5s - 6.0s", warnings)
+            data = H.extract_json(text)
+            self.assertEqual(1, code)
+            errors = " ".join(data["errors"])
+            self.assertIn("1.5", errors)
+            self.assertIn("6.0", errors)
+            self.assertNotIn("8.0", errors)
 
 
 if __name__ == "__main__":

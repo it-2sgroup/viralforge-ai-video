@@ -367,16 +367,27 @@ def duplicate_video(conn, project_id: int, user_id: int, title: str = "") -> Opt
     )
     new_id = cur.lastrowid
     for s in conn.execute("SELECT * FROM scenes WHERE project_id = ? ORDER BY scene_order, id", (project_id,)).fetchall():
+        s_dict = dict(s)
+        start_rel = s_dict.get("start_frame_relpath") or ""
+        end_rel = s_dict.get("end_frame_relpath") or ""
+        if start_rel.startswith("studio_storage/"):
+            start_rel = ""
+        if end_rel.startswith("studio_storage/"):
+            end_rel = ""
         conn.execute(
             """INSERT INTO scenes
                (project_id, scene_order, phase_label, duration_sec, framing, camera_move, transition_type, description_vi,
                 voiceover_vi, on_screen_text, image_prompt, video_prompt, ref_image_relpath, ref_keyframe_relpath,
-                first_frame_relpath, video_clip_relpath, status, video_model, key_scene, key_reason, updated_at)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', '', 'draft', ?, ?, ?, ?)""",
+                first_frame_relpath, video_clip_relpath, status, image_model, video_model, video_input_mode,
+                start_frame_relpath, end_frame_relpath, end_image_prompt, key_scene, key_reason, updated_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', '', 'draft', ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
             (
                 new_id, s["scene_order"], s["phase_label"], s["duration_sec"], s["framing"], s["camera_move"],
                 s["transition_type"], s["description_vi"], s["voiceover_vi"], s["on_screen_text"], s["image_prompt"],
-                s["video_prompt"], s["ref_image_relpath"], s["ref_keyframe_relpath"], s["video_model"], s["key_scene"], s["key_reason"], now,
+                s["video_prompt"], s["ref_image_relpath"], s["ref_keyframe_relpath"],
+                s_dict.get("image_model") or "", s["video_model"], s_dict.get("video_input_mode") or "",
+                start_rel, end_rel, s_dict.get("end_image_prompt") or "",
+                s["key_scene"], s["key_reason"], now,
             ),
         )
     conn.execute("UPDATE campaigns SET updated_at = ? WHERE id = ?", (now, src["campaign_id"]))

@@ -65,12 +65,16 @@ def cmd_plan_validate(args: argparse.Namespace) -> int:
     if not scenes:
         errors.append("Danh sách `scenes` trong plan.json đang trống.")
 
+    min_dur = float(C.defaults.get("min_scene_duration_sec"))
+    max_dur = float(C.defaults.get("max_scene_duration_sec"))
+    max_refs = int(C.defaults.get("max_ref_images"))
+
     total_dur = 0.0
     for idx, sc in enumerate(scenes, 1):
         dur = float(sc.get("duration_sec") or 0)
         total_dur += dur
-        if dur < 1.5 or dur > 8.0:
-            warnings.append(f"Cảnh #{idx:02d}: duration_sec={dur}s nằm ngoài khoảng cho phép (1.5s - 8.0s).")
+        if dur < min_dur or dur > max_dur:
+            errors.append(f"Cảnh #{idx:02d}: duration_sec={dur}s nằm ngoài khoảng cho phép ({min_dur}s - {max_dur}s; tối đa {max_dur:g}s mỗi cảnh).")
 
         img_p = (sc.get("image_prompt") or "").strip()
         vid_p = (sc.get("video_prompt") or "").strip()
@@ -84,6 +88,10 @@ def cmd_plan_validate(args: argparse.Namespace) -> int:
 
         if "[CONSISTENCY LOCK:" not in img_p or "[CONSISTENCY LOCK:" not in vid_p:
             errors.append(f"Cảnh #{idx:02d}: Thiếu tiền tố `[CONSISTENCY LOCK: ...]` trong image_prompt hoặc video_prompt.")
+
+        end_img_p = (sc.get("end_image_prompt") or "").strip()
+        if end_img_p and "[CONSISTENCY LOCK:" not in end_img_p:
+            warnings.append(f"Cảnh #{idx:02d}: `end_image_prompt` nên bắt đầu bằng `[CONSISTENCY LOCK: ...]` để giữ đồng nhất với khung hình đầu.")
 
         for bad_w in C.VEO_FORBIDDEN_WORDS:
             if re.search(rf"\b{bad_w}\b", vid_p, flags=re.IGNORECASE):
@@ -100,12 +108,24 @@ def cmd_plan_validate(args: argparse.Namespace) -> int:
             warnings.append(f"Cảnh #{idx:02d}: Lời thoại hơi dài ({w_count} chữ / {dur}s = {wps:.1f} chữ/giây). Nên rút gọn còn <= {int(dur*4.5)} chữ.")
 
         ref_parts = [p.strip() for p in ref_img.split("|") if p.strip()]
+        if len(ref_parts) > max_refs:
+            errors.append(f"Cảnh #{idx:02d}: Tối đa {max_refs} ảnh tham chiếu mỗi cảnh (đang gắn {len(ref_parts)} ảnh).")
         for rp in ref_parts:
             ref_path = C.vf_paths.safe_join(C.PROJECT_ROOT, rp)  # same rule as the renderer: relative, inside the workspace
             if ref_path is None:
                 errors.append(f"Cảnh #{idx:02d}: Ảnh tham chiếu `{rp}` phải là đường dẫn tương đối trong workspace (ví dụ reference/anh.png).")
             elif not ref_path.exists():
                 errors.append(f"Cảnh #{idx:02d}: File ảnh tham chiếu `{rp}` không tồn tại.")
+
+        for slot_key, slot_label in (("start_frame_relpath", "khung hình đầu"), ("end_frame_relpath", "khung hình cuối")):
+            fp_raw = (sc.get(slot_key) or "").strip()
+            if not fp_raw:
+                continue
+            fp_path = C.vf_paths.safe_join(C.PROJECT_ROOT, fp_raw)
+            if fp_path is None:
+                errors.append(f"Cảnh #{idx:02d}: Ảnh {slot_label} `{fp_raw}` phải là đường dẫn tương đối trong workspace.")
+            elif not fp_path.exists():
+                errors.append(f"Cảnh #{idx:02d}: File ảnh {slot_label} `{fp_raw}` không tồn tại.")
 
         # Warn if the prompt mentions pouch/bag/packaging but none of ref_parts include a packaging ref (all are sheet-only).
         if ref_parts and all(any(tok in rp for tok in sheet_only_tokens) for rp in ref_parts) and any(w in vid_p.lower() for w in ["pouch", "bag", "túi", "packaging", "pack"]):

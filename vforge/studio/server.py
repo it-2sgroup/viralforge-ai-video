@@ -46,7 +46,7 @@ from vforge.studio import campaigns as campaign_store
 from vforge.studio import research_content
 from vforge.studio.genre_templates import VIDEO_GENRES, build_default_style_bible, build_dynamic_scenes
 from vforge.flow.common import parse_cookies_any_format
-from vforge.flow import video_models
+from vforge.flow import image_models, video_models
 from vforge.studio import editor_bridge
 from vforge.core import edit_requests
 from vforge.research.harvester import collect_videos_from_inputs
@@ -60,7 +60,7 @@ async def lifespan(_app: FastAPI):
     yield
 
 
-app = FastAPI(title="Google Flow ULTRA Multi-User AI Video Studio", version="2.0.0", lifespan=lifespan)
+app = FastAPI(title="Google Flow ULTRA Multi-User AI Video Studio", version="2.1.0", lifespan=lifespan)
 # The external editor (OpenCut on this machine, another port) reads the clip manifest and the media with a Bearer token.
 # Only its own origin is allowed, GET only, no cookies.
 app.add_middleware(CORSMiddleware, allow_origins=editor_bridge.origins(), allow_methods=["GET"], allow_headers=["Authorization"], allow_credentials=False)
@@ -251,8 +251,13 @@ class UpdateSceneReq(BaseModel):
     on_screen_text: Optional[str] = None
     image_prompt: Optional[str] = None
     video_prompt: Optional[str] = None
+    end_image_prompt: Optional[str] = None
     ref_image_relpath: Optional[str] = None
+    start_frame_relpath: Optional[str] = None
+    end_frame_relpath: Optional[str] = None
+    image_model: Optional[str] = None  # `auto` | `nano-banana-2.1` | `nano-banana-pro` | `nano-banana-lite`
     video_model: Optional[str] = None  # `auto` | `omni-flash` | `veo3-quality`
+    video_input_mode: Optional[str] = None  # `auto` | `ingredients` | `frames`
     key_scene: Optional[bool] = None
     key_reason: Optional[str] = None
 
@@ -273,6 +278,7 @@ class QuickCreateReq(BaseModel):
     media_type: str = "video"  # 'image' | 'video'
     aspect_ratio: str = "9:16"
     prompt: str
+    image_model: str = ""  # optional override when media_type == 'image'
 
 
 # --- Frontend SPA Route ---
@@ -705,7 +711,7 @@ def api_create_project(req: CreateProjectReq, user: dict = Depends(get_current_u
                     except Exception:
                         b_sc["ref_keyframe_relpath"] = ""
 
-                    b_sc["duration_sec"] = round(max(2.5, min(6.0, float(m_shot["duration"]) * scale_factor)), 2)
+                    b_sc["duration_sec"] = defaults.clamp_scene_duration(max(2.5, float(m_shot["duration"]) * scale_factor))
                     b_sc["camera_move"] = m_shot.get("svk_camera") or b_sc["camera_move"]
                     b_sc["framing"] = m_shot.get("framing_scale") or b_sc["framing"]
                     if m_shot.get("spoken_text"):
@@ -835,7 +841,8 @@ def api_get_project_detail(project_id: int, user: dict = Depends(get_current_use
     t_cursor = 0.0
     for idx, r in enumerate(scenes_rows, 1):
         sc = dict(r)
-        dur = round(float(sc["duration_sec"] or 3.0), 2)
+        dur = defaults.clamp_scene_duration(sc["duration_sec"])
+        sc["duration_sec"] = dur
         sc["scene_order"] = idx
         sc["start_time"] = round(t_cursor, 2)
         sc["end_time"] = round(t_cursor + dur, 2)
@@ -850,6 +857,20 @@ def api_get_project_detail(project_id: int, user: dict = Depends(get_current_use
             sc["first_frame_url"] = None
             sc["first_frame_at"] = None
 
+        sf = sc.get("start_frame_relpath") or ""
+        if sf and (PROJECT_ROOT / sf).exists():
+            mt_sf = int((PROJECT_ROOT / sf).stat().st_mtime)
+            sc["start_frame_url"] = f"/media/{sf}?t={mt_sf}"
+        else:
+            sc["start_frame_url"] = None
+
+        ef = sc.get("end_frame_relpath") or ""
+        if ef and (PROJECT_ROOT / ef).exists():
+            mt_ef = int((PROJECT_ROOT / ef).stat().st_mtime)
+            sc["end_frame_url"] = f"/media/{ef}?t={mt_ef}"
+        else:
+            sc["end_frame_url"] = None
+
         rk = sc.get("ref_keyframe_relpath") or ""
         if rk and (PROJECT_ROOT / rk).exists():
             sc["ref_keyframe_url"] = f"/media/{rk}"
@@ -858,6 +879,7 @@ def api_get_project_detail(project_id: int, user: dict = Depends(get_current_use
 
         ri = sc.get("ref_image_relpath") or ""
         ri_parts = [p.strip() for p in ri.split("|") if p.strip() and (PROJECT_ROOT / p.strip()).exists()]
+        sc["ref_image_relpaths"] = ri_parts
         sc["ref_image_urls"] = [f"/media/{p}" for p in ri_parts]
         sc["ref_image_url"] = sc["ref_image_urls"][0] if sc["ref_image_urls"] else None
 
@@ -873,13 +895,25 @@ def api_get_project_detail(project_id: int, user: dict = Depends(get_current_use
             sc["video_size_kb"] = 0
             sc["video_clip_at"] = None
 
-        sc["video_model"] = sc.get("video_model") or "auto"
+        sc["image_model"] = image_models.normalize(sc.get("image_model"))
+        sc["image_model_effective"] = image_models.resolve(sc)
+        sc["image_model_effective_label"] = image_models.label(sc["image_model_effective"])
+        sc["video_model"] = video_models.normalize(sc.get("video_model"))
+        sc["video_input_mode"] = video_models.normalize_input_mode(sc.get("video_input_mode"))
+        sc["uses_frames_mode"] = video_models.uses_frames_mode(sc)
+        sc["start_frame_relpath"] = sc.get("start_frame_relpath") or ""
+        sc["end_frame_relpath"] = sc.get("end_frame_relpath") or ""
+        sc["end_image_prompt"] = sc.get("end_image_prompt") or ""
         sc["key_scene"] = bool(sc.get("key_scene"))
         sc["video_model_effective"] = video_models.resolve(sc)
         sc["video_model_effective_label"] = video_models.label(sc["video_model_effective"])
         scenes_out.append(sc)
 
+    p_dict["image_models"] = image_models.catalog()
     p_dict["video_models"] = video_models.catalog()
+    p_dict["video_input_modes"] = video_models.input_mode_catalog()
+    p_dict["max_scene_duration_sec"] = float(defaults.get("max_scene_duration_sec"))
+    p_dict["max_ref_images"] = int(defaults.get("max_ref_images"))
     p_dict["premium_budget"] = video_models.premium_budget(len(scenes_out))
     p_dict["target_duration"] = round(t_cursor, 2)
     p_dict["scenes"] = scenes_out
@@ -1209,9 +1243,10 @@ def api_add_scene(project_id: int, req: AddSceneReq, user: dict = Depends(get_cu
     max_order_row = conn.execute("SELECT COALESCE(MAX(scene_order), 0) AS m FROM scenes WHERE project_id = ?", (project_id,)).fetchone()
     new_order = (max_order_row["m"] or 0) + 1
 
+    dur_sec = defaults.clamp_scene_duration(req.duration_sec)
     desc = req.description_vi.strip() or f"Cảnh quay mới #{new_order} cho {proj['topic_or_product']}"
     img_p = req.image_prompt.strip() or f"{req.framing} shot in {env}: {desc}. Featuring {prod}. Style: {cam_style}"
-    vid_p = req.video_prompt.strip() or f"Camera performs {req.camera_move} in {proj['aspect_ratio']} format. Action: {desc}. Duration {req.duration_sec:.1f}s."
+    vid_p = req.video_prompt.strip() or f"Camera performs {req.camera_move} in {proj['aspect_ratio']} format. Action: {desc}. Duration {dur_sec:.1f}s."
 
     conn.execute(
         """INSERT INTO scenes
@@ -1223,7 +1258,7 @@ def api_add_scene(project_id: int, req: AddSceneReq, user: dict = Depends(get_cu
             project_id,
             new_order,
             req.phase_label or f"SCENE-{new_order:02d}",
-            req.duration_sec,
+            dur_sec,
             req.framing,
             req.camera_move,
             desc,
@@ -1249,13 +1284,35 @@ def api_update_scene(scene_id: int, req: UpdateSceneReq, user: dict = Depends(ge
         conn.close()
         raise HTTPException(status_code=404, detail="Không tìm thấy cảnh.")
 
+    sc_dict = dict(sc)
     if req.video_model is not None and not video_models.is_valid(req.video_model):
         conn.close()
         raise HTTPException(status_code=400, detail=f"Model video không hợp lệ: {req.video_model}. Chọn một trong: auto, {', '.join(video_models.MODELS)}.")
+    if req.image_model is not None and not image_models.is_valid(req.image_model):
+        conn.close()
+        raise HTTPException(status_code=400, detail=f"Model tạo ảnh không hợp lệ: {req.image_model}. Chọn một trong: auto, {', '.join(image_models.MODELS)}.")
+    if req.video_input_mode is not None and not video_models.is_valid_input_mode(req.video_input_mode):
+        conn.close()
+        raise HTTPException(status_code=400, detail=f"Chế độ đầu vào không hợp lệ: {req.video_input_mode}. Chọn một trong: {', '.join(video_models.INPUT_MODES)}.")
+
+    max_refs = int(defaults.get("max_ref_images"))
+    if req.ref_image_relpath is not None:
+        ref_parts = [p.strip() for p in req.ref_image_relpath.split("|") if p.strip()]
+        if len(ref_parts) > max_refs:
+            conn.close()
+            raise HTTPException(status_code=400, detail=f"Tối đa {max_refs} ảnh tham chiếu mỗi cảnh (đang chọn {len(ref_parts)} ảnh).")
+        new_ref_rel = "|".join(ref_parts)
+    else:
+        new_ref_rel = sc["ref_image_relpath"]
+
     new_model = sc["video_model"] if req.video_model is None else ("" if video_models.normalize(req.video_model) == video_models.AUTO else video_models.normalize(req.video_model))
+    new_img_model = sc_dict.get("image_model", "") if req.image_model is None else ("" if image_models.normalize(req.image_model) == image_models.AUTO else image_models.normalize(req.image_model))
+    new_input_mode = sc_dict.get("video_input_mode", "") if req.video_input_mode is None else ("" if video_models.normalize_input_mode(req.video_input_mode) == video_models.MODE_AUTO else video_models.normalize_input_mode(req.video_input_mode))
+    new_dur = defaults.clamp_scene_duration(req.duration_sec) if req.duration_sec is not None else defaults.clamp_scene_duration(sc["duration_sec"])
+
     fields = {
         "phase_label": req.phase_label if req.phase_label is not None else sc["phase_label"],
-        "duration_sec": float(req.duration_sec) if req.duration_sec is not None else sc["duration_sec"],
+        "duration_sec": new_dur,
         "framing": req.framing if req.framing is not None else sc["framing"],
         "camera_move": req.camera_move if req.camera_move is not None else sc["camera_move"],
         "transition_type": req.transition_type if req.transition_type is not None else sc["transition_type"],
@@ -1264,8 +1321,13 @@ def api_update_scene(scene_id: int, req: UpdateSceneReq, user: dict = Depends(ge
         "on_screen_text": req.on_screen_text if req.on_screen_text is not None else sc["on_screen_text"],
         "image_prompt": req.image_prompt if req.image_prompt is not None else sc["image_prompt"],
         "video_prompt": req.video_prompt if req.video_prompt is not None else sc["video_prompt"],
-        "ref_image_relpath": req.ref_image_relpath if req.ref_image_relpath is not None else sc["ref_image_relpath"],
+        "end_image_prompt": req.end_image_prompt if req.end_image_prompt is not None else sc_dict.get("end_image_prompt", ""),
+        "ref_image_relpath": new_ref_rel,
+        "start_frame_relpath": req.start_frame_relpath.strip() if req.start_frame_relpath is not None else sc_dict.get("start_frame_relpath", ""),
+        "end_frame_relpath": req.end_frame_relpath.strip() if req.end_frame_relpath is not None else sc_dict.get("end_frame_relpath", ""),
+        "image_model": new_img_model,
         "video_model": new_model,
+        "video_input_mode": new_input_mode,
         "key_scene": (1 if req.key_scene else 0) if req.key_scene is not None else sc["key_scene"],
         "key_reason": req.key_reason.strip() if req.key_reason is not None else sc["key_reason"],
     }
@@ -1273,8 +1335,10 @@ def api_update_scene(scene_id: int, req: UpdateSceneReq, user: dict = Depends(ge
         """UPDATE scenes
            SET phase_label = ?, duration_sec = ?, framing = ?, camera_move = ?,
                transition_type = ?, description_vi = ?, voiceover_vi = ?,
-               on_screen_text = ?, image_prompt = ?, video_prompt = ?, ref_image_relpath = ?,
-               video_model = ?, key_scene = ?, key_reason = ?, updated_at = ?
+               on_screen_text = ?, image_prompt = ?, video_prompt = ?, end_image_prompt = ?,
+               ref_image_relpath = ?, start_frame_relpath = ?, end_frame_relpath = ?,
+               image_model = ?, video_model = ?, video_input_mode = ?,
+               key_scene = ?, key_reason = ?, updated_at = ?
            WHERE id = ?""",
         (*fields.values(), time.time(), scene_id),
     )
@@ -1324,13 +1388,15 @@ def api_duplicate_scene(scene_id: int, user: dict = Depends(get_current_user)):
         "UPDATE scenes SET scene_order = scene_order + 1 WHERE project_id = ? AND scene_order > ?",
         (sc["project_id"], sc["scene_order"]),
     )
+    sc_dict = dict(sc)
     conn.execute(
         """INSERT INTO scenes
            (project_id, scene_order, phase_label, duration_sec, framing, camera_move,
             transition_type, description_vi, voiceover_vi, on_screen_text,
-            image_prompt, video_prompt, ref_image_relpath, ref_keyframe_relpath, first_frame_relpath,
-            video_clip_relpath, status, video_model, key_scene, key_reason, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', 'draft', ?, ?, ?, ?)""",
+            image_prompt, video_prompt, end_image_prompt, ref_image_relpath, ref_keyframe_relpath,
+            first_frame_relpath, start_frame_relpath, end_frame_relpath, video_clip_relpath, status,
+            image_model, video_model, video_input_mode, key_scene, key_reason, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', 'draft', ?, ?, ?, ?, ?, ?)""",
         (
             sc["project_id"],
             sc["scene_order"] + 1,
@@ -1344,10 +1410,15 @@ def api_duplicate_scene(scene_id: int, user: dict = Depends(get_current_user)):
             sc["on_screen_text"],
             sc["image_prompt"],
             sc["video_prompt"],
+            sc_dict.get("end_image_prompt", ""),
             sc["ref_image_relpath"],
             sc["ref_keyframe_relpath"],
             sc["first_frame_relpath"],
+            sc_dict.get("start_frame_relpath", ""),
+            sc_dict.get("end_frame_relpath", ""),
+            sc_dict.get("image_model", ""),
             sc["video_model"],
+            sc_dict.get("video_input_mode", ""),
             sc["key_scene"],
             sc["key_reason"],
             time.time(),
@@ -1459,6 +1530,8 @@ def api_list_quick_creations(user: dict = Depends(get_current_user)):
 
 @app.post("/api/quick")
 def api_create_quick(req: QuickCreateReq, user: dict = Depends(get_current_user)):
+    if req.image_model and not image_models.is_valid(req.image_model):
+        raise HTTPException(status_code=400, detail=f"Model tạo ảnh không hợp lệ: {req.image_model}")
     conn = get_db()
     cur = conn.execute(
         """INSERT INTO quick_creations (user_id, media_type, aspect_ratio, prompt, status, created_at)
@@ -1469,6 +1542,6 @@ def api_create_quick(req: QuickCreateReq, user: dict = Depends(get_current_user)
     conn.commit()
     conn.close()
 
-    t = threading.Thread(target=run_quick_playground_worker, args=(user["id"], cid), daemon=True)
+    t = threading.Thread(target=run_quick_playground_worker, args=(user["id"], cid, req.image_model), daemon=True)
     t.start()
     return {"ok": True, "creation_id": cid}

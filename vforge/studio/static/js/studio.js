@@ -3,10 +3,10 @@
  * Connects UI events, modals, multi-account controls, and live parallel scene reconciliation.
  */
 
-import { apiCall, escAttr, escHtml, fmtClock, fmtDuration, fmtFull, getAuthToken, icon, setAuthToken, showToast } from "./api.js?v=20261130";
-import { parseRenderingSceneOrders, reconcileQuickGallery, reconcileScenesGrid } from "./dom.js?v=20261130";
-import { renderCampaignDetail, renderCampaignGrid, renderVideoSwitch, stageTime } from "./campaigns.js?v=20261130";
-import { renderResearch } from "./research.js?v=20261130";
+import { apiCall, escAttr, escHtml, fmtClock, fmtDuration, fmtFull, getAuthToken, icon, setAuthToken, showToast } from "./api.js?v=20261201";
+import { parseRenderingSceneOrders, reconcileQuickGallery, reconcileScenesGrid } from "./dom.js?v=20261201";
+import { renderCampaignDetail, renderCampaignGrid, renderVideoSwitch, stageTime } from "./campaigns.js?v=20261201";
+import { renderResearch } from "./research.js?v=20261201";
 
 const state = {
   currentUser: null,
@@ -533,18 +533,33 @@ async function saveScene(scId, { reload = true, toast = true } = {}) {
   const refEl = document.getElementById(`sc_ref_${scId}`);
   const ostEl = document.getElementById(`sc_ost_${scId}`);
   const modelEl = document.getElementById(`sc_model_${scId}`);
+  const imgModelEl = document.getElementById(`sc_imodel_${scId}`);
+  const inModeEl = document.getElementById(`sc_inmode_${scId}`);
+  const sFrameEl = document.getElementById(`sc_sframe_${scId}`);
+  const eFrameEl = document.getElementById(`sc_eframe_${scId}`);
+  const eImgPromptEl = document.getElementById(`sc_eimgp_${scId}`);
   const keyEl = document.getElementById(`sc_key_${scId}`);
+  const maxDur = (state.currentProject && state.currentProject.max_scene_duration_sec) || 6;
+  const rawDur = parseFloat(document.getElementById(`sc_dur_${scId}`).value || "3");
+  const clampedDur = Math.min(maxDur, Math.max(1.5, Number.isFinite(rawDur) ? rawDur : 3));
+  document.getElementById(`sc_dur_${scId}`).value = String(clampedDur);
+
   const res = await apiCall(`/api/scenes/${scId}`, "PUT", {
     phase_label: document.getElementById(`sc_phase_${scId}`).value,
-    duration_sec: parseFloat(document.getElementById(`sc_dur_${scId}`).value || "3"),
+    duration_sec: clampedDur,
     camera_move: document.getElementById(`sc_cam_${scId}`).value,
     description_vi: document.getElementById(`sc_desc_${scId}`).value,
     on_screen_text: ostEl ? ostEl.value : undefined,
     voiceover_vi: document.getElementById(`sc_vo_${scId}`).value,
     image_prompt: document.getElementById(`sc_imgp_${scId}`).value,
     video_prompt: document.getElementById(`sc_vidp_${scId}`).value,
+    end_image_prompt: eImgPromptEl ? eImgPromptEl.value : undefined,
     ref_image_relpath: refEl ? refEl.value : undefined,
+    start_frame_relpath: sFrameEl ? sFrameEl.value : undefined,
+    end_frame_relpath: eFrameEl ? eFrameEl.value : undefined,
+    image_model: imgModelEl ? imgModelEl.value : undefined,
     video_model: modelEl ? modelEl.value : undefined,
+    video_input_mode: inModeEl ? inModeEl.value : undefined,
     key_scene: keyEl ? keyEl.checked : undefined,
   });
   if (res.ok) {
@@ -907,9 +922,12 @@ async function deleteCurrentCampaign() {
 
 async function submitAddScene() {
   if (!state.currentProject) return;
+  const maxDur = state.currentProject.max_scene_duration_sec || 6;
+  const rawDur = parseFloat(document.getElementById("asDuration").value || "3");
+  const clampedDur = Math.min(maxDur, Math.max(1.5, Number.isFinite(rawDur) ? rawDur : 3));
   const body = {
     phase_label: document.getElementById("asPhase").value,
-    duration_sec: parseFloat(document.getElementById("asDuration").value || "3"),
+    duration_sec: clampedDur,
     camera_move: document.getElementById("asCamera").value,
     description_vi: document.getElementById("asDesc").value,
     on_screen_text: document.getElementById("asOst").value,
@@ -968,10 +986,13 @@ async function submitQuickCreation() {
     showToast("Vui lòng nhập Prompt trước khi tạo.", "warning");
     return;
   }
+  const mediaType = document.getElementById("quickMediaType").value;
+  const imgModelEl = document.getElementById("quickImageModel");
   const res = await apiCall("/api/quick", "POST", {
-    media_type: document.getElementById("quickMediaType").value,
+    media_type: mediaType,
     aspect_ratio: document.getElementById("quickAspectRatio").value,
     prompt,
+    image_model: mediaType === "image" && imgModelEl ? imgModelEl.value : "",
   });
   if (res.ok) {
     input.value = "";
@@ -1378,7 +1399,15 @@ function bindEvents() {
       else if (act === "retry-video") await retrySingleScene(scId);
       else if (act === "gen-image") await generateScenes([scId], "image");
       else if (act === "gen-both") await generateScenes([scId], "both");
-      else if (act === "move-up") {
+      else if (act === "remove-ref") {
+        const refInput = document.getElementById(`sc_ref_${scId}`);
+        const target = scAction.dataset.ref || "";
+        if (refInput && target) {
+          const parts = refInput.value.split("|").map((x) => x.trim()).filter((x) => x && x !== target);
+          refInput.value = parts.join("|");
+          await saveScene(scId);
+        }
+      } else if (act === "move-up") {
         await apiCall(`/api/scenes/${scId}/move`, "POST", { direction: "up" });
         await loadSelectedProject();
       } else if (act === "move-down") {
@@ -1444,11 +1473,37 @@ function bindEvents() {
   document.getElementById("npGenre").addEventListener("change", onGenreChange);
   document.getElementById("assetUploadInput").addEventListener("change", (ev) => uploadProjectAsset(ev.target));
   document.getElementById("scenesContainer").addEventListener("change", async (ev) => {
-    if (ev.target.matches('[data-action="change-ref"]')) {
+    if (ev.target.matches('[data-action="add-ref"]')) {
       const card = ev.target.closest(".scene-card");
-      if (card) await saveScene(Number(card.dataset.sceneId));
+      const chosen = (ev.target.value || "").trim();
+      ev.target.value = "";
+      if (!card || !chosen) return;
+      const scId = Number(card.dataset.sceneId);
+      const refInput = document.getElementById(`sc_ref_${scId}`);
+      if (!refInput) return;
+      const maxRefs = (state.currentProject && state.currentProject.max_ref_images) || 5;
+      const parts = refInput.value.split("|").map((x) => x.trim()).filter(Boolean);
+      if (!parts.includes(chosen)) {
+        if (parts.length >= maxRefs) {
+          showToast(`Tối đa ${maxRefs} ảnh tham chiếu mỗi cảnh.`, "warning");
+          return;
+        }
+        parts.push(chosen);
+        refInput.value = parts.join("|");
+        await saveScene(scId);
+      }
     }
   });
+
+  const qMedia = document.getElementById("quickMediaType");
+  const qImgWrap = document.getElementById("quickImageModelWrap");
+  if (qMedia && qImgWrap) {
+    const syncQuickImg = () => {
+      qImgWrap.hidden = qMedia.value !== "image";
+    };
+    qMedia.addEventListener("change", syncQuickImg);
+    syncQuickImg();
+  }
 
   // Enter key on Login & Quick Prompt
   document.getElementById("loginPassword").addEventListener("keydown", (ev) => {

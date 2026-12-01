@@ -441,6 +441,7 @@
     "QuickCreateReq": {
       "properties": {
         "aspect_ratio": "string",
+        "image_model": "string",
         "media_type": "string",
         "prompt": "string"
       },
@@ -485,14 +486,19 @@
         "camera_move": "anyOf",
         "description_vi": "anyOf",
         "duration_sec": "anyOf",
+        "end_frame_relpath": "anyOf",
+        "end_image_prompt": "anyOf",
         "framing": "anyOf",
+        "image_model": "anyOf",
         "image_prompt": "anyOf",
         "key_reason": "anyOf",
         "key_scene": "anyOf",
         "on_screen_text": "anyOf",
         "phase_label": "anyOf",
         "ref_image_relpath": "anyOf",
+        "start_frame_relpath": "anyOf",
         "transition_type": "anyOf",
+        "video_input_mode": "anyOf",
         "video_model": "anyOf",
         "video_prompt": "anyOf",
         "voiceover_vi": "anyOf"

@@ -8,6 +8,7 @@ import subprocess
 
 from vforge.config import defaults
 from vforge.cli import common as C
+from vforge.flow import image_models, video_models
 
 
 def cmd_retry(args: argparse.Namespace) -> int:
@@ -27,22 +28,68 @@ def cmd_retry(args: argparse.Namespace) -> int:
         C.emit_output({"ok": False, "command": "retry", "summary": "Vui lòng chỉ định số thứ tự cảnh cần tạo lại qua `--scenes <N>` (VD: `--scenes 4`)."}, as_json=args.json)
         return C.EXIT_INPUT
 
+    max_refs = int(defaults.get("max_ref_images"))
     if args.ref:
-        missing_refs = [p.strip() for p in args.ref.split("|") if p.strip() and not (C.PROJECT_ROOT / p.strip()).exists()]
-        if missing_refs:
+        ref_parts = [p.strip() for p in args.ref.split("|") if p.strip()]
+        if len(ref_parts) > max_refs:
             C.emit_output(
-                {"ok": False, "command": "retry", "summary": f"File ảnh tham chiếu `--ref {missing_refs[0]}` không tồn tại; chưa thay đổi gì."},
+                {"ok": False, "command": "retry", "summary": f"Tối đa {max_refs} ảnh tham chiếu qua `--ref` (đang truyền {len(ref_parts)} ảnh)."},
                 as_json=args.json,
             )
             return C.EXIT_INPUT
+        for rp in ref_parts:
+            resolved_ref = C.vf_paths.safe_join(C.PROJECT_ROOT, rp)
+            if resolved_ref is None or not resolved_ref.exists():
+                C.emit_output(
+                    {"ok": False, "command": "retry", "summary": f"File ảnh tham chiếu `--ref {rp}` không tồn tại hoặc nằm ngoài workspace; chưa thay đổi gì."},
+                    as_json=args.json,
+                )
+                return C.EXIT_INPUT
 
-    # 1. If plan.json exists, update ref_image_relpath / video_prompt / image_prompt for the target scenes
+    input_mode_arg = getattr(args, "input_mode", "") or ""
+    if input_mode_arg and not video_models.is_valid_input_mode(input_mode_arg):
+        C.emit_output(
+            {"ok": False, "command": "retry", "summary": f"`--input-mode {input_mode_arg}` không hợp lệ (chọn: {', '.join(video_models.INPUT_MODES)})."},
+            as_json=args.json,
+        )
+        return C.EXIT_INPUT
+
+    video_model_arg = getattr(args, "video_model", "") or ""
+    if video_model_arg and not video_models.is_valid(video_model_arg):
+        C.emit_output(
+            {"ok": False, "command": "retry", "summary": f"`--video-model {video_model_arg}` không hợp lệ (chọn: auto, {', '.join(video_models.MODELS)})."},
+            as_json=args.json,
+        )
+        return C.EXIT_INPUT
+
+    image_model_arg = getattr(args, "image_model", "") or ""
+    if image_model_arg and not image_models.is_valid(image_model_arg):
+        C.emit_output(
+            {"ok": False, "command": "retry", "summary": f"`--image-model {image_model_arg}` không hợp lệ (chọn: auto, {', '.join(image_models.MODELS)})."},
+            as_json=args.json,
+        )
+        return C.EXIT_INPUT
+
+    start_frame_arg = (getattr(args, "start_frame", "") or "").strip()
+    end_frame_arg = (getattr(args, "end_frame", "") or "").strip()
+    end_prompt_arg = (getattr(args, "end_image_prompt", "") or "").strip()
+    for flag_name, fp in (("--start-frame", start_frame_arg), ("--end-frame", end_frame_arg)):
+        if fp:
+            resolved_fp = C.vf_paths.safe_join(C.PROJECT_ROOT, fp)
+            if resolved_fp is None or not resolved_fp.exists():
+                C.emit_output(
+                    {"ok": False, "command": "retry", "summary": f"File `{flag_name} {fp}` không tồn tại hoặc nằm ngoài workspace."},
+                    as_json=args.json,
+                )
+                return C.EXIT_INPUT
+
+    # 1. If plan.json exists, update ref_image_relpath / prompts / input-mode / frames for the target scenes
     pid = C._ensure_synced_db_project(slug)
     if plan_path.exists():
         plan_data = C.read_json(plan_path)
         if pid > 0:
             plan_data["project_id"] = pid
-        if args.ref or args.video_prompt or args.image_prompt:
+        if any((args.ref, args.video_prompt, args.image_prompt, input_mode_arg, video_model_arg, image_model_arg, start_frame_arg, end_frame_arg, end_prompt_arg)):
             for sc in plan_data.get("scenes", []):
                 if int(sc.get("scene_order") or 0) in wanted_orders:
                     if args.ref:
@@ -51,6 +98,18 @@ def cmd_retry(args: argparse.Namespace) -> int:
                         sc["video_prompt"] = args.video_prompt.strip()
                     if args.image_prompt:
                         sc["image_prompt"] = args.image_prompt.strip()
+                    if input_mode_arg:
+                        sc["video_input_mode"] = video_models.normalize_input_mode(input_mode_arg)
+                    if video_model_arg:
+                        sc["video_model"] = video_models.normalize(video_model_arg)
+                    if image_model_arg:
+                        sc["image_model"] = image_models.normalize(image_model_arg)
+                    if start_frame_arg:
+                        sc["start_frame_relpath"] = start_frame_arg
+                    if end_frame_arg:
+                        sc["end_frame_relpath"] = end_frame_arg
+                    if end_prompt_arg:
+                        sc["end_image_prompt"] = end_prompt_arg
         plan_path.write_text(json.dumps(plan_data, ensure_ascii=False, indent=2), encoding="utf-8")
         from vforge.cli.commands.plan_io import import_plan_json_to_db
         pid = import_plan_json_to_db(plan_path)
@@ -84,17 +143,39 @@ def cmd_retry(args: argparse.Namespace) -> int:
             conn.execute("UPDATE scenes SET video_prompt = ? WHERE id = ?", (args.video_prompt.strip(), sid))
         if args.image_prompt:
             conn.execute("UPDATE scenes SET image_prompt = ? WHERE id = ?", (args.image_prompt.strip(), sid))
+        if input_mode_arg:
+            norm_m = video_models.normalize_input_mode(input_mode_arg)
+            conn.execute("UPDATE scenes SET video_input_mode = ? WHERE id = ?", ("" if norm_m == video_models.MODE_AUTO else norm_m, sid))
+        if video_model_arg:
+            norm_v = video_models.normalize(video_model_arg)
+            conn.execute("UPDATE scenes SET video_model = ? WHERE id = ?", ("" if norm_v == video_models.AUTO else norm_v, sid))
+        if image_model_arg:
+            norm_i = image_models.normalize(image_model_arg)
+            conn.execute("UPDATE scenes SET image_model = ? WHERE id = ?", ("" if norm_i == image_models.AUTO else norm_i, sid))
+        if start_frame_arg:
+            conn.execute("UPDATE scenes SET start_frame_relpath = ? WHERE id = ?", (start_frame_arg, sid))
+        if end_frame_arg:
+            conn.execute("UPDATE scenes SET end_frame_relpath = ? WHERE id = ?", (end_frame_arg, sid))
+        if end_prompt_arg:
+            conn.execute("UPDATE scenes SET end_image_prompt = ? WHERE id = ?", (end_prompt_arg, sid))
 
         # Clear old generated clip, first-frame, and cached silent clip so it cleanly regenerates
         conn.execute("UPDATE scenes SET first_frame_relpath = '', video_clip_relpath = '', status = 'draft' WHERE id = ?", (sid,))
-        for stale in [
+        stale_list = [
             sdir / f"scene_{sid}_clip.mp4",
             sdir / f"scene_{sid}_first_frame.jpg",
             voice_dir / f"scene_{sid}_raw_silent.mp4",
             trim_dir / f"voiced_scene_{od:02d}_{sid}.mp4",
             pdir / "03_assets" / "videos" / f"scene_{od:02d}_clip.mp4",
             pdir / "03_assets" / "images" / f"scene_{od:02d}_first_frame.jpg",
-        ]:
+        ]
+        if end_prompt_arg and not end_frame_arg:
+            conn.execute("UPDATE scenes SET end_frame_relpath = '' WHERE id = ? AND end_frame_relpath LIKE 'studio_storage/%'", (sid,))
+            stale_list.extend([
+                sdir / f"scene_{sid}_end_frame.jpg",
+                pdir / "03_assets" / "images" / f"scene_{od:02d}_end_frame.jpg",
+            ])
+        for stale in stale_list:
             if stale.exists():
                 stale.unlink(missing_ok=True)
 

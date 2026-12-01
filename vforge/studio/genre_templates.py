@@ -211,7 +211,7 @@ def build_dynamic_scenes(
         scene_count = len(user_lines)
     scene_count = max(1, min(35, int(scene_count)))
 
-    avg_dur = round(max(1.5, float(target_duration) / scene_count), 2)
+    avg_dur = defaults.clamp_scene_duration(float(target_duration) / scene_count)
     cameras = ["push 1.00>1.12", "pull 1.10>1.00", "pan right 6%", "push 1.02>1.14", "pan left 6%"]
     transitions = ["pushCut", "slide left", "zoomThrough", "fade", "slide right"]
     framings = ["CLOSE-UP / MACRO", "MEDIUM / POV", "WIDE / ESTABLISHING", "CLOSE-UP / DETAIL"]
