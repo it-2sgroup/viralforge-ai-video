@@ -3,10 +3,10 @@
  * Connects UI events, modals, multi-account controls, and live parallel scene reconciliation.
  */
 
-import { apiCall, escAttr, escHtml, fmtClock, fmtDuration, fmtFull, getAuthToken, icon, setAuthToken, showToast } from "./api.js?v=20261202";
-import { parseRenderingSceneOrders, reconcileQuickGallery, reconcileScenesGrid } from "./dom.js?v=20261202";
-import { renderCampaignDetail, renderCampaignGrid, renderVideoSwitch, stageTime } from "./campaigns.js?v=20261202";
-import { renderResearch } from "./research.js?v=20261202";
+import { apiCall, escAttr, escHtml, fmtClock, fmtDuration, fmtFull, getAuthToken, icon, setAuthToken, showToast } from "./api.js?v=20261204";
+import { parseRenderingSceneOrders, reconcileQuickGallery, reconcileScenesGrid } from "./dom.js?v=20261204";
+import { renderCampaignDetail, renderCampaignGrid, renderVideoSwitch, stageTime } from "./campaigns.js?v=20261204";
+import { renderResearch } from "./research.js?v=20261204";
 
 const state = {
   currentUser: null,
@@ -583,10 +583,12 @@ async function retrySingleScene(scId) {
   if (document.getElementById(`sc_imgp_${scId}`)) {
     await saveScene(scId, { reload: false, toast: false });
   }
+  const ffToggle = document.getElementById("useFirstFrameToggle");
+  const useFF = ffToggle ? ffToggle.checked : true;
   const res = await apiCall(`/api/projects/${state.currentProject.id}/generate`, "POST", {
     scene_ids: [scId],
     gen_mode: "video",
-    use_first_frame: false,
+    use_first_frame: useFF,
     force_regenerate: true,
     account_id: selectedRenderAccountId(),
   });

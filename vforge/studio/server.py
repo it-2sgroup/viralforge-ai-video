@@ -61,7 +61,7 @@ async def lifespan(_app: FastAPI):
     yield
 
 
-app = FastAPI(title="Google Flow ULTRA Multi-User AI Video Studio", version="2.2.0", lifespan=lifespan)
+app = FastAPI(title="Google Flow ULTRA Multi-User AI Video Studio", version="2.2.1", lifespan=lifespan)
 # The external editor (OpenCut on this machine, another port) reads the clip manifest and the media with a Bearer token.
 # Only its own origin is allowed, GET only, no cookies.
 app.add_middleware(CORSMiddleware, allow_origins=editor_bridge.origins(), allow_methods=["GET"], allow_headers=["Authorization"], allow_credentials=False)

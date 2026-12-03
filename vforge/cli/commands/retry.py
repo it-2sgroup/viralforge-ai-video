@@ -117,7 +117,7 @@ def cmd_retry(args: argparse.Namespace) -> int:
     conn = C.get_db()
     placeholders = ",".join("?" for _ in wanted_orders)
     rows = conn.execute(
-        f"SELECT id, scene_order, duration_sec FROM scenes WHERE project_id = ? AND scene_order IN ({placeholders}) ORDER BY scene_order ASC",
+        f"SELECT id, scene_order, duration_sec, first_frame_relpath, image_model_used, video_clip_relpath, status FROM scenes WHERE project_id = ? AND scene_order IN ({placeholders}) ORDER BY scene_order ASC",
         [pid, *wanted_orders],
     ).fetchall()
 
@@ -133,10 +133,26 @@ def cmd_retry(args: argparse.Namespace) -> int:
     voice_dir.mkdir(parents=True, exist_ok=True)
     trim_dir.mkdir(parents=True, exist_ok=True)
     scene_ids = []
+    needs_image_regen = bool(args.image_prompt or image_model_arg or end_prompt_arg)
+    had_ai_first_frame = False
 
     for r in rows:
         sid, od = r["id"], r["scene_order"]
         scene_ids.append(sid)
+        r_dict = dict(r)
+        ff_cur = (r_dict.get("first_frame_relpath") or "").strip()
+        scene_has_ai_img = bool(
+            ff_cur
+            and (C.PROJECT_ROOT / ff_cur).is_file()
+            and (
+                (r_dict.get("image_model_used") or "").strip()
+                or (r_dict.get("status") or "") == "image_ready"
+                or not (r_dict.get("video_clip_relpath") or "").strip()
+            )
+        )
+        if scene_has_ai_img:
+            had_ai_first_frame = True
+
         if args.ref:
             conn.execute("UPDATE scenes SET ref_image_relpath = ? WHERE id = ?", (args.ref.strip(), sid))
         if args.video_prompt:
@@ -159,16 +175,23 @@ def cmd_retry(args: argparse.Namespace) -> int:
         if end_prompt_arg:
             conn.execute("UPDATE scenes SET end_image_prompt = ? WHERE id = ?", (end_prompt_arg, sid))
 
-        # Clear old generated clip, first-frame, and cached silent clip so it cleanly regenerates
-        conn.execute("UPDATE scenes SET first_frame_relpath = '', video_clip_relpath = '', status = 'draft' WHERE id = ?", (sid,))
+        wipe_first_frame = bool(needs_image_regen or args.ref or not scene_has_ai_img)
+        if wipe_first_frame:
+            conn.execute("UPDATE scenes SET first_frame_relpath = '', image_model_used = '', video_clip_relpath = '', status = 'draft' WHERE id = ?", (sid,))
+        else:
+            conn.execute("UPDATE scenes SET video_clip_relpath = '', status = 'image_ready' WHERE id = ?", (sid,))
+
         stale_list = [
             sdir / f"scene_{sid}_clip.mp4",
-            sdir / f"scene_{sid}_first_frame.jpg",
             voice_dir / f"scene_{sid}_raw_silent.mp4",
             trim_dir / f"voiced_scene_{od:02d}_{sid}.mp4",
             pdir / "03_assets" / "videos" / f"scene_{od:02d}_clip.mp4",
-            pdir / "03_assets" / "images" / f"scene_{od:02d}_first_frame.jpg",
         ]
+        if wipe_first_frame:
+            stale_list.extend([
+                sdir / f"scene_{sid}_first_frame.jpg",
+                pdir / "03_assets" / "images" / f"scene_{od:02d}_first_frame.jpg",
+            ])
         if end_prompt_arg and not end_frame_arg:
             conn.execute("UPDATE scenes SET end_frame_relpath = '' WHERE id = ? AND end_frame_relpath LIKE 'studio_storage/%'", (sid,))
             stale_list.extend([
@@ -182,10 +205,15 @@ def cmd_retry(args: argparse.Namespace) -> int:
     conn.commit()
     conn.close()
 
+    # If the scene used Step 1 AI Images AND the user changed `--ref` or `--image-prompt`, regenerate BOTH AI image -> video;
+    # if only retrying video on a scene that already has an AI image, keep & use that AI image (`use_first_frame=True`)!
+    retry_gen_mode = "both" if (needs_image_regen or (args.ref and had_ai_first_frame)) else "video"
+    retry_use_ff = True if (retry_gen_mode == "both" or (had_ai_first_frame and not args.ref)) else False
+
     parallel_window = max(1, int(getattr(args, "parallel_window", 0) or defaults.get("parallel_window")))
     print(
         f"🔄 [RETRY PIPELINE] Đang tạo lại Cảnh {wanted_orders} của Dự án #{pid} (`{slug}`) "
-        f"với ảnh tham chiếu chuẩn (Song song: {parallel_window} cảnh/đợt)..."
+        f"(Chế độ: {retry_gen_mode.upper()}, ưu tiên Ảnh AI: {retry_use_ff}, song song: {parallel_window} cảnh/đợt)..."
     )
     retry_tracker = C.get_user_tracker(C.tracker_key(1, getattr(args, "account", None)))
     retry_tracker.status = "idle"
@@ -193,8 +221,8 @@ def cmd_retry(args: argparse.Namespace) -> int:
         user_id=1,
         project_id=pid,
         scene_ids=scene_ids,
-        gen_mode="video",
-        use_first_frame=False,  # Force attaching the real product reference image (`ref_image_relpath`)!
+        gen_mode=retry_gen_mode,
+        use_first_frame=retry_use_ff,
         force_regenerate=True,
         account_id=getattr(args, "account", None),
         parallel_window=parallel_window,

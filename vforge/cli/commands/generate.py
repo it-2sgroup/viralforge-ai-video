@@ -33,7 +33,7 @@ def cmd_gen(args: argparse.Namespace) -> int:
                 project_id=pid,
                 step=step,
                 scenes=",".join(str(n) for n in scene_orders) if scene_orders else args.scenes,
-                with_first_frame_images=False,
+                with_first_frame_images=(step in ("both", "all")),
                 account_id=getattr(args, "account", None),
                 parallel_window=pw,
                 parallel_accounts=not getattr(args, "no_parallel_accounts", False),

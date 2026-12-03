@@ -4,6 +4,18 @@
 **Hợp đồng công khai** của toolkit gồm: tên lệnh và cờ CLI, endpoint và model của Web Studio, `schemas/*.json`, `layout_version` và các tệp sinh ra trong workspace.
 Đổi hợp đồng bắt buộc tăng `VERSION`, thêm mục ở đây, rồi chạy `python tests/contract/update_fingerprint.py`.
 
+## [2.2.1] - 2026-12-04
+
+Sửa lỗi thứ tự ưu tiên hình ảnh khi tạo Video trên Google Flow: khi cảnh đã chạy bước **Tạo ảnh AI** (`first_frame_relpath`), bước **Tạo video** luôn lấy **bức Ảnh AI đã tạo** để chuyển động hóa thay vì lấy nhầm ảnh sản phẩm gốc (`ref_image_relpath`).
+
+### Sửa lỗi
+- **`vforge/flow/render.py` (`_resolve_video_ingredient_images`, `_resolve_frames_pair`, `_save_completed_scene_video`):**
+  - Sửa lỗi điều kiện `if not attach_imgs and use_first_frame` ở chế độ `Thành phần` (`Ingredients`): trước đây vì `ref_image_relpath` (ảnh sản phẩm gốc) luôn khác rỗng nên `first_frame_relpath` (Ảnh AI đã tạo ở Bước 1) bị bỏ qua hoàn toàn. Nay khi cảnh có Ảnh AI đã tạo và `use_first_frame=True`, hệ thống luôn lấy bức Ảnh AI đó làm đầu vào tạo video; chỉ khi chưa tạo Ảnh AI (hoặc người dùng bỏ tích `use_first_frame`) mới dùng ảnh sản phẩm gốc `ref_image_relpath`.
+  - Khóa bảo vệ `first_frame_relpath` trong `_save_completed_scene_video`: khi tải video về (kể cả retry 1 cảnh đơn lẻ), không bao giờ cắt khung `0.2s` của video ghi đè xóa mất bức Ảnh AI gốc mà Bước 1 đã tạo.
+- **CLI (`vforge/cli/commands/generate.py`, `vforge/cli/commands/retry.py`) & Web Studio (`studio.js`):**
+  - `vf gen <slug> --step all` nay chạy đầy đủ chuỗi **Tạo Ảnh AI → Tạo Video từ Ảnh AI vừa tạo → Lồng tiếng**.
+  - Nút `Retry video` trên Web Studio đọc đúng trạng thái ô tích `#useFirstFrameToggle` thay vì gắn cứng `use_first_frame: false`; lệnh `vf retry <slug>` giữ nguyên Ảnh AI đã tạo khi chỉ retry chuyển động video (và tự chạy lại cả `Ảnh AI → Video` khi người dùng đổi `--image-prompt` hoặc `--ref`).
+
 ## [2.2.0] - 2026-12-01
 
 Bổ sung bộ công cụ render & nâng cấp chất lượng video từ **`720p` lên `1080p Full HD` (`1080x1920` / `1920x1080`)** cho cả dự án, từng cảnh lẻ và tệp video độc lập.

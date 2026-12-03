@@ -64,6 +64,46 @@ def _resolve_scene_ref_images(ref_rel: str, default_ref_path: Optional[Path]) ->
     return resolved
 
 
+def _has_ai_first_frame(sc: dict) -> bool:
+    """True when `first_frame_relpath` points to a real AI-generated scene image (from Step 1 Images), rather than a
+    0.2s thumbnail extracted after direct video generation."""
+    ff_rel = (sc.get("first_frame_relpath") or "").strip()
+    if not ff_rel or not _under_root(ff_rel).exists():
+        return False
+    if (sc.get("image_model_used") or "").strip():
+        return True
+    if (sc.get("status") or "").strip() == "image_ready":
+        return True
+    # Scene already has a first_frame image before any video clip was generated -> created by Step 1 Images
+    if not (sc.get("video_clip_relpath") or "").strip():
+        return True
+    return False
+
+
+def _resolve_video_ingredient_images(
+    sc: dict,
+    ref_imgs: List[Path],
+    use_first_frame: bool,
+    default_ref_path: Optional[Path],
+) -> Tuple[List[Path], str]:
+    """Choose which image(s) feed Google Flow Video generation in `Thành phần` (`Ingredients`) mode.
+
+    Priority when `use_first_frame=True`:
+      1. The AI-generated scene image (`first_frame_relpath`) if Step 1 Images created one -> animates that exact scene!
+      2. Raw product reference image(s) (`ref_image_relpath`, 1..5 images) when Step 1 Images was skipped.
+      3. Project default reference asset (if any)."""
+    ff_rel = (sc.get("first_frame_relpath") or "").strip()
+    if use_first_frame and _has_ai_first_frame(sc):
+        return [_under_root(ff_rel)], "ai_first_frame"
+    if ref_imgs:
+        return list(ref_imgs), "raw_ref_images"
+    if use_first_frame and ff_rel and _under_root(ff_rel).exists():
+        return [_under_root(ff_rel)], "first_frame_fallback"
+    if default_ref_path and default_ref_path.exists():
+        return [default_ref_path], "project_default_ref"
+    return [], "none"
+
+
 def _resolve_frames_pair(
     sc: dict,
     ref_imgs: List[Path],
@@ -80,7 +120,9 @@ def _resolve_frames_pair(
 
     if sf_rel and _under_root(sf_rel).exists():
         start_img = _under_root(sf_rel)
-    elif ff_rel and _under_root(ff_rel).exists() and (use_first_frame or not ref_imgs):
+    elif use_first_frame and _has_ai_first_frame(sc):
+        start_img = _under_root(ff_rel)
+    elif ff_rel and _under_root(ff_rel).exists() and (use_first_frame and not ref_imgs):
         start_img = _under_root(ff_rel)
     elif ref_imgs:
         start_img = ref_imgs[0]
@@ -91,7 +133,7 @@ def _resolve_frames_pair(
 
     if ef_rel and _under_root(ef_rel).exists():
         end_img = _under_root(ef_rel)
-    elif len(ref_imgs) >= 2 and start_img != ref_imgs[1]:
+    elif len(ref_imgs) >= 2 and start_img != ref_imgs[1] and not _has_ai_first_frame(sc):
         end_img = ref_imgs[1]
 
     return start_img, end_img
@@ -119,7 +161,10 @@ def _save_completed_scene_video(
         rel_mp4 = out_mp4.relative_to(core_db.PROJECT_ROOT).as_posix()
 
         ff_save_rel = sc.get("first_frame_relpath") or ""
-        if force_regenerate or total_scenes_in_run == 1 or not ff_save_rel or not (_under_root(ff_save_rel)).exists():
+        had_ai_img = _has_ai_first_frame(sc)
+        # NEVER overwrite a real AI-generated scene image (`scene_<id>_first_frame.jpg`) with a 0.2s video screenshot!
+        # Only extract a 0.2s thumbnail when Step 1 Images was skipped (or regenerate thumbnail when no AI image exists).
+        if not had_ai_img and (force_regenerate or total_scenes_in_run == 1 or not ff_save_rel or not (_under_root(ff_save_rel)).exists()):
             out_ff = proj_dir / f"scene_{sc_id}_first_frame.jpg"
             try:
                 subprocess.run(
@@ -142,10 +187,16 @@ def _save_completed_scene_video(
                 pass
 
         c3 = core_db.get_db()
-        c3.execute(
-            "UPDATE scenes SET first_frame_relpath = ?, video_clip_relpath = ?, status = 'completed', updated_at = ? WHERE id = ?",
-            (ff_save_rel, rel_mp4, time.time(), sc_id),
-        )
+        if had_ai_img and not (sc.get("image_model_used") or "").strip():
+            c3.execute(
+                "UPDATE scenes SET first_frame_relpath = ?, image_model_used = 'Nano Banana', video_clip_relpath = ?, status = 'completed', updated_at = ? WHERE id = ?",
+                (ff_save_rel, rel_mp4, time.time(), sc_id),
+            )
+        else:
+            c3.execute(
+                "UPDATE scenes SET first_frame_relpath = ?, video_clip_relpath = ?, status = 'completed', updated_at = ? WHERE id = ?",
+                (ff_save_rel, rel_mp4, time.time(), sc_id),
+            )
         c3.commit()
         c3.close()
         mb = len(body) / (1024 * 1024)
@@ -593,11 +644,13 @@ def run_project_scenes_worker(
                                         png_cache_dir=png_cache_dir,
                                     )
                                 else:
-                                    attach_imgs = list(ref_imgs)
-                                    if not attach_imgs and use_first_frame and ff_rel and (_under_root(ff_rel)).exists():
-                                        attach_imgs = [_under_root(ff_rel)]
-                                    elif not attach_imgs and default_ref_path and default_ref_path.exists():
-                                        attach_imgs = [default_ref_path]
+                                    attach_imgs, img_src_kind = _resolve_video_ingredient_images(
+                                        sc, ref_imgs, use_first_frame, default_ref_path
+                                    )
+                                    if img_src_kind == "ai_first_frame":
+                                        tracker.log(
+                                            f"🖼️ [Cảnh #{sc['scene_order']:02d}] Dùng Ảnh AI đã tạo (`{attach_imgs[0].name}`) để tạo Video!"
+                                        )
                                     flow_ui._submit_scene_to_flow_composer(
                                         page,
                                         sc,
