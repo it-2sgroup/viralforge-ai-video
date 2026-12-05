@@ -24,6 +24,7 @@ from vforge.flow.worker import (
     list_flow_account_ids,
     profile_dir_for,
     refresh_flow_cookie_session_once,
+    run_collect_worker,
     run_elevenlabs_voice_worker,
     run_project_scenes_worker,
     tracker_key,
@@ -178,6 +179,13 @@ def _ensure_synced_db_project(slug: str) -> int:
             pid = 0
     if pid == 0 and plan_path.exists():
         from vforge.cli.commands.plan_io import import_plan_json_to_db
+        from vforge.core import plan_identity
+        conn_id = get_db()
+        try:  # a plan copied from another video must not overwrite THAT video's database project
+            for note in plan_identity.fix_plan_file(slug, plan_path, read_json(manifest_path) if manifest_path.exists() else {}, conn_id):
+                print(f"⚠️ {note}")
+        finally:
+            conn_id.close()
         if registered > 0:  # update the video registered by `vf new` instead of creating a second row
             plan = read_json(plan_path)
             if not int(plan.get("project_id") or 0):

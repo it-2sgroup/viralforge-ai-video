@@ -292,6 +292,15 @@
     "speed_multiplier": 1.55,
     "target_duration_sec": 12.0,
     "target_scene_count": 3,
+    "timings": {
+      "events": [
+        {
+          "note": "",
+          "ok": true,
+          "step": "plan-validate"
+        }
+      ]
+    },
     "title": "Fixture Demo"
   },
   "new": {

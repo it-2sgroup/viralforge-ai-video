@@ -140,6 +140,66 @@ class GuardHookTests(unittest.TestCase):
         self.assertTrue(self.decide("PowerShell", command="Get-Content flow_cookies.txt"))
         self.assertEqual("", self.decide("Bash", command="./vf workspace doctor --json"))
 
+    def test_only_a_command_that_really_reads_a_secret_or_writes_the_core_is_blocked(self) -> None:
+        """2.3.0: the NAME of a secret in prose, a search pattern or `.env.example`, and a Core folder that is only listed or
+        read, used to block normal work."""
+        core = str(self.CORE).replace("\\", "/")
+        allowed = [
+            'git commit -m "fix type of .env handling"',
+            'echo "cat .env"',
+            "grep -n VF_DEV docs/DEVELOPMENT.md",
+            'grep -n ".env" README.md',
+            "cat .env.example",
+            "cat flow_cookies.example.txt",
+            f"ls {core}/docs",
+            f'grep -rn "copy" {core}/vforge',
+            f"cat {core}/vforge/core/paths.py",
+            f"cp {core}/AGENTS.md ./AGENTS.copy",
+            f"git -C {core} log --oneline",
+            "cat autonomy.json",
+        ]
+        for command in allowed:
+            self.assertEqual("", self.decide("Bash", command=command), command)
+        blocked = [
+            "cat .env",
+            "grep -f .env notes.txt",
+            "cp .env /tmp/leak",
+            "sqlite3 flow_studio.db 'select * from flow_accounts'",
+            "cat < .env",
+            "echo $(cat .env)",
+            "bash -c 'cat flow_cookies.txt'",
+            "python -c \"print(open('.env').read())\"",
+            "export VF_DEV=1",
+            f"cp notes.txt {core}/docs/",
+            f"tar -xf a.tgz -C {core}",
+            f"pip install --target {core} somepkg",
+            f"python -c \"open('{core}/x.py','w').write('1')\"",
+        ]
+        for command in blocked:
+            self.assertTrue(self.decide("Bash", command=command), command)
+        self.assertTrue(self.decide("PowerShell", command="Get-Content .env"))
+        self.assertEqual("", self.decide("PowerShell", command="Get-Content .env.example"))
+
+    def test_a_working_folder_inside_the_core_and_home_shortcuts_are_understood(self) -> None:
+        core = str(self.CORE).replace("\\", "/")
+        self.assertTrue(self.decide("Bash", command=f"cd {core} && rm -rf vforge"))
+        self.assertTrue(self.decide("Bash", command=f"cd {core} && git checkout ."))
+        self.assertTrue(self.decide("Bash", command=f"cd {core} && echo x > notes.txt"))
+        self.assertEqual("", self.decide("Bash", command=f"cd {core} && ls && cat AGENTS.md"))
+        self.assertEqual("", self.decide("Bash", command=f"cd {core} && cd .. && rm -rf build"))  # that is not the Core any more
+        home_core = Path.home() / ".viralforge" / "core"
+        self.assertTrue(guard_hook.decide({"tool_name": "Bash", "tool_input": {"command": "rm -rf ${HOME}/.viralforge/core/vforge"}}, home_core))
+        self.assertTrue(guard_hook.decide({"tool_name": "Bash", "tool_input": {"command": "rm -rf ~/.viralforge/core/vforge"}}, home_core))
+        self.assertEqual("", guard_hook.decide({"tool_name": "Bash", "tool_input": {"command": "ls ~/.viralforge/core/vforge"}}, home_core))
+
+    def test_the_agent_cannot_write_the_persons_autonomy_file(self) -> None:
+        self.assertTrue(self.decide("Write", file_path="/home/me/ws/autonomy.json"))
+        self.assertTrue(self.decide("Edit", file_path="C:\\ws\\autonomy.json"))
+        self.assertTrue(self.decide("Bash", command="echo '{}' > autonomy.json"))
+        self.assertTrue(self.decide("Bash", command="sed -i s/false/true/ autonomy.json"))
+        self.assertTrue(self.decide("PowerShell", command="Set-Content autonomy.json '{}'"))
+        self.assertEqual("", self.decide("Bash", command="cat autonomy.json && ./vf autonomy --json"))
+
 
 class WorkspaceLifecycleTests(unittest.TestCase):
     def test_new_workspace_validates_the_name_and_uses_the_root(self) -> None:

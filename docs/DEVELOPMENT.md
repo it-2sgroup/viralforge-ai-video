@@ -41,6 +41,10 @@ Trên macOS/Linux: `./setup.sh --core-home /tmp/vf-try/core --venv /tmp/vf-try/v
 
 Phần Playwright điều khiển Google Flow **không** kiểm thử tự động được: sau thay đổi ở `vforge/flow/{ui,ui_labels,render,chrome,cleanup}.py` hãy render thử 1 cảnh thật (cần `vf flow-login`; tốn tín dụng).
 
+Từ 2.3.0 các quyết định quanh trình duyệt đã có test bằng bản giả (`tests/test_toolkit_reliability_230.py`: tải ảnh đủ độ phân giải, thu lại clip, khớp thẻ, thời gian chờ), nhưng việc Flow thật có trả đúng thẻ, URL kích thước đầy đủ (`=s0`) và prompt trên thẻ hay không chỉ kiểm được bằng một lượt render thật: sau khi sửa `imaging.full_res_candidates`, `matching.match_cards_for_collect` hoặc `render.collect_rendered_videos`, chạy thử `vf gen` 2 cảnh rồi `vf flow-collect`.
+
+Máy dev macOS/Linux: dùng Python 3.12 đã cài đủ `requirements.txt` (ví dụ venv của Core: `~/.viralforge/venv/bin/python -m unittest discover -s tests -t .`). Bốn test phụ thuộc môi trường (`PIL` chưa cài, `/tmp` là liên kết tượng trưng tới `/private/tmp` trên macOS) có thể đỏ ngoài Windows mà không liên quan tới thay đổi của bạn: so với kết quả trước khi sửa.
+
 ## Khi nào đổi golden
 - Commit refactor: golden **không được** đổi.
 - Thay đổi có chủ ý: chụp lại đúng bộ golden bị ảnh hưởng và ghi lý do trong commit và `CHANGELOG.md`:

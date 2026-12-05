@@ -255,14 +255,23 @@ def ensure_clean_rgb_png(image_path: Path, cache_dir: Optional[Path] = None) -> 
             return image_path
         if cache_dir is None:
             return image_path
-        from PIL import Image
-
         cache_dir.mkdir(parents=True, exist_ok=True)
         mtime_tag = int(image_path.stat().st_mtime)
         safe_stem = re.sub(r"[^A-Za-z0-9_-]+", "_", image_path.stem)[:48] or "frame"
         out_png = cache_dir / f"{safe_stem}_{mtime_tag}.png"
         if not out_png.exists():
-            Image.open(image_path).convert("RGB").save(out_png, "PNG")
+            try:
+                from PIL import Image
+
+                Image.open(image_path).convert("RGB").save(out_png, "PNG")
+            except ImportError:  # Pillow is optional: ffmpeg (a hard requirement of the toolkit) does the same conversion
+                import shutil
+                import subprocess
+
+                ffmpeg = shutil.which("ffmpeg")
+                if not ffmpeg:
+                    return image_path
+                subprocess.run([ffmpeg, "-y", "-v", "error", "-i", str(image_path), "-frames:v", "1", "-pix_fmt", "rgb24", str(out_png)], capture_output=True, check=True, timeout=60)
         return out_png
     except Exception:
         return image_path

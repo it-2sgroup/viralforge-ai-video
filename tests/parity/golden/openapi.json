@@ -108,6 +108,13 @@
         "path:project_id:req"
       ]
     },
+    "GET /api/projects/{project_id}/media-state": {
+      "body": null,
+      "params": [
+        "header:authorization:opt",
+        "path:project_id:req"
+      ]
+    },
     "GET /api/projects/{project_id}/research": {
       "body": null,
       "params": [

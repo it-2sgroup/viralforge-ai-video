@@ -8,6 +8,7 @@ import subprocess
 
 from vforge.config import defaults
 from vforge.cli import common as C
+from vforge.core import scene_media
 from vforge.flow import image_models, video_models
 
 
@@ -133,7 +134,9 @@ def cmd_retry(args: argparse.Namespace) -> int:
     voice_dir.mkdir(parents=True, exist_ok=True)
     trim_dir.mkdir(parents=True, exist_ok=True)
     scene_ids = []
-    needs_image_regen = bool(args.image_prompt or image_model_arg or end_prompt_arg)
+    images_only = bool(getattr(args, "images_only", False))
+    force_images = bool(getattr(args, "force_images", False)) or images_only
+    needs_image_regen = bool(args.image_prompt or image_model_arg or end_prompt_arg or force_images)
     had_ai_first_frame = False
 
     for r in rows:
@@ -176,12 +179,16 @@ def cmd_retry(args: argparse.Namespace) -> int:
             conn.execute("UPDATE scenes SET end_image_prompt = ? WHERE id = ?", (end_prompt_arg, sid))
 
         wipe_first_frame = bool(needs_image_regen or args.ref or not scene_has_ai_img)
-        if wipe_first_frame:
+        cache_leftovers = list((sdir / ".png_cache").glob(f"scene_{sid}_*")) if wipe_first_frame else []
+        if wipe_first_frame and images_only:  # pictures only: keep the clip the scene already has
+            has_clip = bool((r_dict.get("video_clip_relpath") or "").strip())
+            conn.execute("UPDATE scenes SET first_frame_relpath = '', image_model_used = '', status = ? WHERE id = ?", ("completed" if has_clip else "draft", sid))
+        elif wipe_first_frame:
             conn.execute("UPDATE scenes SET first_frame_relpath = '', image_model_used = '', video_clip_relpath = '', status = 'draft' WHERE id = ?", (sid,))
         else:
             conn.execute("UPDATE scenes SET video_clip_relpath = '', status = 'image_ready' WHERE id = ?", (sid,))
 
-        stale_list = [
+        stale_list = [] if images_only else [
             sdir / f"scene_{sid}_clip.mp4",
             voice_dir / f"scene_{sid}_raw_silent.mp4",
             trim_dir / f"voiced_scene_{od:02d}_{sid}.mp4",
@@ -191,6 +198,7 @@ def cmd_retry(args: argparse.Namespace) -> int:
             stale_list.extend([
                 sdir / f"scene_{sid}_first_frame.jpg",
                 pdir / "03_assets" / "images" / f"scene_{od:02d}_first_frame.jpg",
+                *cache_leftovers,  # the PNG upload cache must not bring the old picture back
             ])
         if end_prompt_arg and not end_frame_arg:
             conn.execute("UPDATE scenes SET end_frame_relpath = '' WHERE id = ? AND end_frame_relpath LIKE 'studio_storage/%'", (sid,))
@@ -208,6 +216,8 @@ def cmd_retry(args: argparse.Namespace) -> int:
     # If the scene used Step 1 AI Images AND the user changed `--ref` or `--image-prompt`, regenerate BOTH AI image -> video;
     # if only retrying video on a scene that already has an AI image, keep & use that AI image (`use_first_frame=True`)!
     retry_gen_mode = "both" if (needs_image_regen or (args.ref and had_ai_first_frame)) else "video"
+    if images_only:
+        retry_gen_mode = "image"
     retry_use_ff = True if (retry_gen_mode == "both" or (had_ai_first_frame and not args.ref)) else False
 
     parallel_window = max(1, int(getattr(args, "parallel_window", 0) or defaults.get("parallel_window")))
@@ -226,13 +236,14 @@ def cmd_retry(args: argparse.Namespace) -> int:
         force_regenerate=True,
         account_id=getattr(args, "account", None),
         parallel_window=parallel_window,
+        force_images=force_images,
     )
 
     # A failed or incomplete render must stop here: no voice re-mux, no post-production, a non-zero exit code.
     worker_error = ""
     if retry_tracker.status == "error":
         worker_error = next((ln for ln in reversed(retry_tracker.logs) if "❌" in ln or "⚠️" in ln), "Worker Google Flow báo lỗi.")
-    still_missing = C._missing_scene_orders(pid, wanted_orders, "video")
+    still_missing = C._missing_scene_orders(pid, wanted_orders, "image" if images_only else "video")
     if worker_error or still_missing:
         C._sync_storage_to_project_folder(slug, pid)
         C.emit_output(
@@ -250,6 +261,23 @@ def cmd_retry(args: argparse.Namespace) -> int:
             as_json=args.json,
         )
         return C.EXIT_RUNTIME
+
+    if images_only:
+        C._sync_storage_to_project_folder(slug, pid)
+        issues = scene_media.audit_project(pid, wanted_orders, ("image",))
+        bad = sorted({int(i["scene"]) for i in issues if i.get("severity") == "error"})
+        C.emit_output(
+            {
+                "ok": not bad,
+                "command": "retry",
+                "summary": f"Đã tạo lại ảnh cảnh {wanted_orders}; chưa chạy video. Xem ảnh rồi `vf retry {slug} --scenes ...` hoặc `vf gen {slug} --step videos`." if not bad else f"Ảnh cảnh {bad} chưa đạt kiểm tra tự động (xem `media_issues`).",
+                "retried_scenes": wanted_orders,
+                "new_first_frames": [str(pdir / "03_assets" / "images" / f"scene_{od:02d}_first_frame.jpg") for od in wanted_orders],
+                "media_issues": issues,
+            },
+            as_json=args.json,
+        )
+        return 0 if not bad else C.EXIT_RUNTIME
 
     # Re-mux existing fitted ElevenLabs v3 voiceover into the newly regenerated scene clip(s) and re-assemble master video
     from vforge.cli.commands.edit import cmd_postprod

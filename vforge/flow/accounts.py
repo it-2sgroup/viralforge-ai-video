@@ -83,13 +83,13 @@ def get_active_flow_account_for_user(user_id: int, account_id: Optional[int] = N
     if account_id:
         # No cookie requirement: a freshly added account gets its cookies from an interactive login.
         row = conn.execute(
-            "SELECT * FROM flow_accounts WHERE id = ? AND (owner_user_id = ? OR is_shared = 1)",
+            "SELECT * FROM flow_accounts WHERE id = ? AND (owner_user_id = ? OR is_shared = 1) AND status != 'disabled'",
             (int(account_id), user_id),
         ).fetchone()
     else:
         row = conn.execute(
             """SELECT * FROM flow_accounts
-               WHERE (owner_user_id = ? OR is_shared = 1) AND cookie_count > 0
+               WHERE (owner_user_id = ? OR is_shared = 1) AND cookie_count > 0 AND status != 'disabled'
                ORDER BY (owner_user_id = ?) DESC, id ASC LIMIT 1""",
             (user_id, user_id),
         ).fetchone()

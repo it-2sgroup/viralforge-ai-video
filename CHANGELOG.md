@@ -4,6 +4,55 @@
 **Hợp đồng công khai** của toolkit gồm: tên lệnh và cờ CLI, endpoint và model của Web Studio, `schemas/*.json`, `layout_version` và các tệp sinh ra trong workspace.
 Đổi hợp đồng bắt buộc tăng `VERSION`, thêm mục ở đây, rồi chạy `python tests/contract/update_fingerprint.py`.
 
+## [2.4.0] - 2026-12-05
+
+Ảnh và clip hiện lên ngay khi vừa tạo xong, không đợi hết bước. Nguyên nhân chậm: (1) Web Studio chỉ làm mới trang video theo bộ theo dõi nằm trong bộ nhớ của **chính server**, nên `vf gen` chạy từ dòng lệnh (cách agent làm) gần như không bao giờ làm trang tự cập nhật; (2) mỗi clip xong thì worker ghép lại cả video master đồng bộ (mã hoá lại mọi clip) trước khi gửi cảnh kế tiếp; (3) ảnh, clip chỉ được chép sang `projects/<slug>/03_assets/` khi cả bước kết thúc; (4) khung hình 0.2s bằng ffmpeg được làm trước khi công bố clip; (5) mỗi lượt dò Flow quét (bấm) từng thẻ, cách nhau 4.5s (ảnh) và 6s (video).
+
+### Mới
+- **`vforge/core/livesync.py`:** `mirror_scene_asset` chép **một** ảnh/clip sang `projects/<slug>/03_assets/` ngay khi lưu (ghi nguyên tử qua `.part`, cập nhật `state.json`); `media_state` tính chữ ký trạng thái media của một video; `LiveAssembler` dựng lại master **ở nền**, gộp yêu cầu, một bộ cho mỗi dự án; bước ghép cuối chờ nó xong.
+- **`GET /api/projects/{id}/media-state`:** chữ ký rẻ (một truy vấn và vài `stat`) của ảnh, ảnh khung cuối, clip, master từng cảnh. Trang video của Studio dò mỗi **1 giây** và tải lại video ngay khi chữ ký đổi, bất kể tiến trình nào đã lưu (server, `vf gen`, `vf flow-collect`). `job-status` có thêm `media_seq` và `last_asset`; chu kỳ dò job từ 2.2s xuống 1.2s.
+- **`vf sync <slug>`:** chép ép mọi ảnh, clip, master đã lưu sang `projects/<slug>/` (dùng sau lần chạy bị ngắt; bình thường worker tự làm từng cảnh).
+- Cấu hình `flow_poll_image_ms` (2000) và `flow_poll_video_ms` (2500).
+
+### Thay đổi hành vi
+- Clip được ghi vào DB, chép sang thư mục dự án và báo `media_seq` **trước** khi trích khung hình 0.2s; ghi tệp qua `.part` rồi đổi tên nên không bao giờ có clip dở dưới tên chính thức.
+- Vòng chờ video bỏ qua việc quét thẻ khi bộ nghe mạng đã có URL của cảnh đang chờ (kết quả chính xác), và chỉ quét khi có thẻ vừa render xong, hết thẻ đang xoay, hoặc mỗi lượt thứ ba.
+- Quy định mới trong `AGENTS.md` (Giai đoạn 3): không gộp hay hoãn tải về cuối bước; báo người dùng từng cảnh xong.
+- Đã thử trên Flow thật (1 ảnh, 2 video, tài khoản thường): ảnh 768x1364 xong sau khoảng 22 giây, clip tải về và hiện lên ngay khi Flow render xong (khoảng 40 giây mỗi clip).
+
+### Sửa lỗi tìm thấy khi chạy Flow thật
+- **Clip của cảnh 1 bị gán cho cảnh 2.** Flow ký lại URL mỗi lần thẻ được mở nên URL của clip đã lưu trông như "mới"; thẻ đó là thẻ mới duy nhất của lô một cảnh nên bị gán nhầm. Sửa: so URL bỏ phần chữ ký (`matching.url_key`); bộ khớp nhận `all_scenes` và không giao thẻ có nội dung là prompt của cảnh khác; kiểm tra tự động so clip theo 3 khung (đầu, giữa, cuối) bằng hash cảm nhận: cả ba giống nhau là lỗi `duplicate_clip` (`ok:false`, `suspect_scenes`), vì cùng một video được tải hai lần không trùng md5. Cảnh có đầu giống nhau (cùng bàn, cùng sản phẩm) không còn bị cảnh báo oan.
+
+## [2.3.0] - 2026-12-05
+
+Chạy từ A đến Z ít hỏi lại và ít lỗi hơn, rút ra từ 3 video thật của một chiến dịch. Mười ba cải tiến; phần điều khiển trình duyệt Google Flow (thu lại clip, lưu ảnh đủ độ phân giải) được kiểm thử bằng bản giả của Flow, **chưa chạy thử trên Flow thật** (cần `vf flow-login` và tốn credit): render thử vài cảnh trước khi tin hoàn toàn.
+
+### Thay đổi hành vi (có thể thấy ngay)
+- **Mặc định chạy tuần tự:** `parallel_window` từ 5 xuống **1** (`FLOW_PARALLEL_WINDOW` / `config.json` vẫn đổi được). Ảnh luôn tạo từng cảnh một, vì Flow không cho biết ảnh nào của cảnh nào. Bộ khớp (`vforge/flow/matching.py`) không còn đoán theo thứ tự thẻ khi nhiều cảnh chờ cùng lúc, không gán thao tác không đọc được cho "cảnh gửi sau cùng" khi có nhiều cảnh đang chạy, và không bao giờ giao lại một URL đã biết/đã lưu. Thẻ không chắc chắn được để nguyên (thu lại bằng `flow-collect`).
+- **Tài khoản bị tắt (`status = 'disabled'`) không còn được chọn** làm tài khoản mặc định hay theo `--account`.
+- **`plan-validate` đồng bộ theo thư mục:** `plan.json` mang `project_id` của video khác (chép plan sang) được đặt lại theo `project.json` kèm cảnh báo, thay vì ghi đè cảnh của video kia.
+- **`guard-hook` thu hẹp:** phân tích lệnh theo từng lệnh con (dấu nháy, `;`, `&&`, `|`, `$( )`, chuyển hướng) và chỉ chặn khi lệnh thật sự đọc/in/sao chép bí mật hoặc ghi vào Core. Tên tệp bí mật trong nội dung commit, `echo`, mẫu `grep`, `.env.example`, hay thư mục Core chỉ được liệt kê/đọc không còn bị chặn. Thêm: không ghi được `autonomy.json`. Workspace cũ cần `vf workspace upgrade` để nhận thêm luật deny.
+- `project.json` có thêm khoá `timings` (và `research_waiver` khi dùng `--script-provided`).
+
+### Mới
+- **Ảnh lưu đúng chất lượng (`vforge/flow/imaging.py`):** thử bản đủ độ phân giải trước (`=s0`), lưu JPEG thật (không còn WebP đội đuôi `.jpg`), cắt bản đầu của ảnh ghép lặp (phân biệt với ảnh ngang thật bằng so điểm ảnh), ép tỉ lệ khung của dự án (lệch tới 8% thì cắt giữa), từ chối ảnh dưới `min_image_short_side` (mặc định 540, cấu hình được). `ensure_clean_rgb_png` dùng ffmpeg khi không có Pillow.
+- **Kiểm tra tự động sau mỗi lượt `gen`:** `media_issues` và `suspect_scenes` (trùng md5, gần trùng, sai tỉ lệ, quá nhỏ, đuôi sai); `ok:false` (mã 2) khi có lỗi mức `error`. Máy không đánh giá được nội dung có khớp prompt: dùng `vf checklist`.
+- **Thời gian chờ thích ứng (`vforge/flow/waits.py`):** kéo dài khi Flow còn thẻ đang xoay và mỗi clip xong; học từ thời gian clip đã thấy; trần `flow_video_max_wait_sec` (900s). Hết giờ thì thử thu lại clip có sẵn trước khi bỏ cuộc.
+- **`vf flow-collect <slug> [--scenes] [--all] [--account]`** và **`vf gen --step videos --collect`:** tải clip Flow đã render cho cảnh chưa có clip (khớp theo prompt rồi khung đầu, bỏ qua thẻ mơ hồ), không gửi gì lên Flow nên không tốn credit. `gen` tự thu lại trước khi render lại cảnh thiếu.
+- **`vf images-clear <slug> --scenes ...|--all [--include-clips]`**, **`vf gen --force-images`**, **`vf retry --force-images|--images-only`:** xoá ảnh ở mọi bản sao (DB, `studio_storage`, bộ nhớ đệm PNG, thư mục dự án) để ảnh lỗi không bị khôi phục; `--images-only` giữ nguyên clip.
+- **`vf preflight [<slug>]`:** gọi thử ElevenLabs thật (khoá, giọng, giới tính `--voice-gender`, ký tự còn lại so với lời thoại), phiên Flow, tài khoản bị tắt, ffmpeg, `short-video-kit`, `plan.json` (cùng kết quả với `plan-validate`); báo mọi thiếu sót một lần, không in khoá. `--offline`, `--skip-voice`, `--skip-flow`, `--need-kit`.
+- **`<workspace>/autonomy.json` + `vf autonomy`:** việc người dùng đã đồng ý sẵn (`allow_reference_download`, `skip_research_depth_gate`, `fallback_voice_id`, `max_retries`). Chỉ người dùng viết; `vf autonomy` chỉ đọc. `fallback_voice_id` được dùng khi ElevenLabs từ chối giọng chính (400/402/403/404); `max_retries` điều khiển số lần `gen` tự thử lại cảnh thiếu.
+- **`vf plan-validate --script-provided --reason "..."`:** chế độ kịch bản có sẵn, ghi `research_waiver` (kèm lý do) vào `project.json` và bỏ cổng độ sâu nghiên cứu cho video đó.
+- **`vf flow-accounts disable|enable|remove <id>`** (`remove` cần `--yes`, `--delete-profile` xoá cả hồ sơ Chrome).
+- **`vf compose <slug>`** (`vforge/media/compose.py`): bìa ghép 3 ảnh với chữ lớn, phụ đề từ lời thoại (`.srt` + gắn cứng bằng libass), nhạc nền hạ nhỏ khi có giọng, chuẩn âm lượng; chữ tránh vùng hình in khai bằng `--avoid-box`. Nhạc: `synth:warm|bright|calm` (tự tạo bằng ffmpeg) hoặc `library:<tên>` trong `assets/music/library.json` chỉ khi `commercial_ok: true` kèm `license`. **Không kèm nhạc có bản quyền của bên thứ ba và không có giọng đọc offline dự phòng.**
+- **`vf checklist <slug>`:** bảng ảnh để nhìn (ảnh, clip khung đầu/giữa/cuối, ảnh gốc cạnh khung từng cảnh), kiểm tra máy làm được, câu hỏi chỉ mắt trả lời được (mặc định trung tính theo sản phẩm; thêm bằng `--expect` hoặc khoá `checklist` trong `brief.json`), ghi kết quả bằng `--set <id>=pass|fail`. Xếp hạng độ lệch màu chỉ gợi ý nên xem cảnh nào trước, không phải kết luận.
+- **`vf time <slug>`:** các lệnh dựng video (`gen`, `retry`, `edit`, `upscale`, `compose`, `flow-collect`, `plan-validate`...) tự ghi mốc thời gian vào `project.json`.
+- Cấu hình mới: `parallel_window` (1), `flow_video_wait_sec`, `flow_video_max_wait_sec`, `flow_image_wait_sec`, `flow_image_max_wait_sec`, `min_image_short_side`, `voice_gender`.
+
+### Giới hạn đã biết
+- Thu lại clip chỉ cho video (ảnh trên Flow không có văn bản prompt để khớp). Khớp theo khung đầu dùng hash cảm nhận 64 bit nên chỉ chấp nhận khi một thẻ rõ ràng gần nhất.
+- Bộ khớp an toàn hơn nhưng chạy song song vẫn chậm hơn dự kiến nếu Flow không lộ prompt: đó là chủ ý.
+
 ## [2.2.1] - 2026-12-04
 
 Sửa lỗi thứ tự ưu tiên hình ảnh khi tạo Video trên Google Flow: khi cảnh đã chạy bước **Tạo ảnh AI** (`first_frame_relpath`), bước **Tạo video** luôn lấy **bức Ảnh AI đã tạo** để chuyển động hóa thay vì lấy nhầm ảnh sản phẩm gốc (`ref_image_relpath`).

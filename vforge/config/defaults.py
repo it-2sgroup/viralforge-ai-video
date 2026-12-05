@@ -29,7 +29,8 @@ DEFAULTS: Dict[str, Any] = {
     "image_model": "Nano Banana 2.1",
     "video_model": "Omni 1.2 Flash",
     "voice_model": "eleven_v3",
-    "voice_id": "pNInz6obpgDQGcFmaJgB",  # a public ElevenLabs premade voice; set your own in .env
+    "voice_id": "pNInz6obpgDQGcFmaJgB",  # a public ElevenLabs premade voice (Adam, male); set your own in .env
+    "voice_gender": "",  # 'male' | 'female' | '' (no requirement): `vf preflight` checks the voice against it
     # Sound and picture of the assembled master
     "loudness_lufs": -14.0,
     "true_peak_db": -1.0,
@@ -40,7 +41,14 @@ DEFAULTS: Dict[str, Any] = {
     "realesrgan_bin": "",  # optional path to realesrgan-ncnn-vulkan binary
     # Google Flow
     "flow_url": "https://flow.google.com",
-    "parallel_window": 5,
+    "parallel_window": 1,  # scenes sent to Flow at once. 1 = one at a time (safe); >1 risks results going to the wrong scene
+    "flow_video_wait_sec": 240,  # base wait for a video wave; stretches while Flow still renders, up to the max below
+    "flow_video_max_wait_sec": 900,
+    "flow_image_wait_sec": 120,
+    "flow_image_max_wait_sec": 300,
+    "flow_poll_image_ms": 2000,  # how often the worker looks at Flow while an image renders
+    "flow_poll_video_ms": 2500,  # ... while a video renders (the expensive card scan runs less often, see render.py)
+    "min_image_short_side": 540,  # a saved scene image whose short side is smaller is a thumbnail and is rejected
     # Audience (used by research queries and prompt scaffolds)
     "language": "vi",
     "market": "VN",
@@ -64,6 +72,14 @@ ENV_OVERRIDES: Dict[str, str] = {
     "upscale_preset": "VF_UPSCALE_PRESET",
     "realesrgan_bin": "REALESRGAN_BIN",
     "parallel_window": "FLOW_PARALLEL_WINDOW",
+    "flow_video_wait_sec": "FLOW_VIDEO_WAIT_SEC",
+    "flow_video_max_wait_sec": "FLOW_VIDEO_MAX_WAIT_SEC",
+    "flow_image_wait_sec": "FLOW_IMAGE_WAIT_SEC",
+    "flow_image_max_wait_sec": "FLOW_IMAGE_MAX_WAIT_SEC",
+    "min_image_short_side": "VF_MIN_IMAGE_SHORT_SIDE",
+    "flow_poll_image_ms": "FLOW_POLL_IMAGE_MS",
+    "flow_poll_video_ms": "FLOW_POLL_VIDEO_MS",
+    "voice_gender": "VF_VOICE_GENDER",
     "studio_port": "VF_STUDIO_PORT",
     "editor_port": "VF_EDITOR_PORT",
     "language": "VF_LANGUAGE",

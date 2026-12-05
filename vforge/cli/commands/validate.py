@@ -40,6 +40,34 @@ def cmd_brief_validate(args: argparse.Namespace) -> int:
     return 0 if ok else 1
 
 
+def _research_waiver(slug: str, pdir, args: argparse.Namespace) -> str:
+    """Non-empty (the warning to show) when the research-depth gate does not apply to this video:
+    - `--script-provided --reason "..."`: the person supplied the full script and prompts; the exemption and its reason
+      are recorded in `project.json` (`research_waiver`) so it is visible and auditable, not a silent skip;
+    - an existing `research_waiver` in `project.json` (same video, validated again later);
+    - `skip_research_depth_gate` in the person's `autonomy.json`."""
+    from vforge.core import autonomy
+
+    manifest_path = pdir / "project.json"
+    try:
+        manifest = C.read_json(manifest_path) if manifest_path.exists() else {}
+    except C.InputError:
+        manifest = {}
+    if getattr(args, "script_provided", False):
+        reason = (getattr(args, "reason", "") or "").strip()
+        if not reason:
+            raise C.InputError("`--script-provided` cần `--reason \"...\"` (vì sao bỏ qua nghiên cứu sâu, ví dụ: người dùng đã đưa kịch bản và prompt đầy đủ).")
+        manifest["research_waiver"] = {"script_provided": True, "reason": reason, "at": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "set_by": "plan-validate --script-provided"}
+        manifest["updated_at"] = time.strftime("%Y-%m-%dT%H:%M:%S%z")
+        manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
+    waiver = manifest.get("research_waiver")
+    if isinstance(waiver, dict) and waiver.get("script_provided"):
+        return f"Bỏ qua cổng độ sâu nghiên cứu: kịch bản có sẵn do người dùng cung cấp ({waiver.get('reason', '')}). Đã ghi vào project.json (research_waiver)."
+    if autonomy.get("skip_research_depth_gate"):
+        return "Bỏ qua cổng độ sâu nghiên cứu theo `skip_research_depth_gate` trong autonomy.json của workspace."
+    return ""
+
+
 def cmd_plan_validate(args: argparse.Namespace) -> int:
     C.load_dotenv_file()
     C.init_db()
@@ -140,7 +168,10 @@ def cmd_plan_validate(args: argparse.Namespace) -> int:
     errors.extend(model_errors)
     warnings.extend(model_warnings)
 
-    if not getattr(args, "skip_depth_check", False):
+    waiver_note = _research_waiver(slug, pdir, args)
+    if waiver_note:
+        warnings.append(waiver_note)
+    elif not getattr(args, "skip_depth_check", False):
         from vforge.cli.commands.deep_research import started_at
         from vforge.research import evidence
 
@@ -159,9 +190,16 @@ def cmd_plan_validate(args: argparse.Namespace) -> int:
         C.safe_report_step(slug, "plan", "error", f"Kế hoạch có {len(errors)} lỗi: " + "; ".join(errors[:3]))
     if ok and args.sync_db:
         from vforge.cli.commands.plan_io import import_plan_json_to_db
+        from vforge.core import plan_identity
         manifest_path = pdir / "project.json"
         existing_pid = 0
         campaign_id = 0
+        conn_id = C.get_db()
+        try:
+            warnings.extend(plan_identity.fix_plan_file(slug, plan_path, C.read_json(manifest_path) if manifest_path.exists() else {}, conn_id))
+        finally:
+            conn_id.close()
+        data = C.read_json(plan_path)
         if manifest_path.exists():
             m = C.read_json(manifest_path)
             existing_pid = int(m.get("db_project_id") or 0)

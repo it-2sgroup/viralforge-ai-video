@@ -50,6 +50,7 @@ import argparse
 import sys
 
 from vforge.cli import common as C
+from vforge.cli import extra_commands
 from vforge.cli.commands.batch import cmd_batch
 from vforge.cli.commands.campaign import cmd_campaign
 from vforge.cli.commands.deep_research import cmd_research_check, cmd_research_plan, cmd_source
@@ -70,7 +71,23 @@ from vforge.cli.commands.workspace_cmd import (
     cmd_check_clean, cmd_flow_cleanup, cmd_guard_hook, cmd_new_workspace, cmd_studio, cmd_verify, cmd_workspace,
 )
 from vforge.config import defaults
-from vforge.core import integrity
+from vforge.core import integrity, timing
+
+
+TIMED_COMMANDS = {"new", "research-plan", "research-add", "plan-validate", "gen", "retry", "edit", "upscale", "flow-collect", "compose", "checklist"}
+
+
+def _timed(args: argparse.Namespace, handler):
+    """Run a command; for the ones that build a video, record how long it took in projects/<slug>/project.json (`vf time`)."""
+    slug = C.normalize_slug(getattr(args, "slug", "") or "")
+    if args.cmd not in TIMED_COMMANDS or not slug:
+        return handler(args)
+    try:
+        pdir = C.get_project_dir(slug)
+    except (C.InputError, C.vf_paths.WorkspaceError):
+        return handler(args)
+    step = args.cmd + (f":{args.step}" if args.cmd == "gen" and getattr(args, "step", "") else "")
+    return timing.run_timed(pdir, step, lambda: handler(args))
 
 
 def main() -> None:
@@ -231,6 +248,8 @@ def main() -> None:
     p_pv.add_argument("slug", type=str)
     p_pv.add_argument("--sync-db", action=argparse.BooleanOptionalAction, default=True, help="Sync plan.json into the Studio DB (default: on; use --no-sync-db to validate only)")
     p_pv.add_argument("--skip-depth-check", action="store_true", help="Do not block on research depth (only when the person explicitly asks; normally run `research-check --strict` first)")
+    p_pv.add_argument("--script-provided", action="store_true", help="The person supplied the full script and prompts: skip the research-depth gate and record the waiver (with --reason) in project.json")
+    p_pv.add_argument("--reason", type=str, default="", help="Why the research gate is waived (required with --script-provided)")
     p_pv.add_argument("--json", action="store_true")
 
     p_gen = sub.add_parser("gen", help="Run generation step: images | videos | voice | all")
@@ -238,7 +257,9 @@ def main() -> None:
     p_gen.add_argument("--step", choices=["images", "image", "videos", "video", "voice", "both", "all"], default="all")
     p_gen.add_argument("--scenes", type=str, default="")
     p_gen.add_argument("--batch-size", type=int, default=5, help="Số cảnh mỗi phiên trình duyệt khi tạo ảnh/video (0 = một phiên duy nhất)")
-    p_gen.add_argument("--parallel-window", type=int, default=None, help="Số cảnh gửi tạo song song cùng lúc trên Google Flow trong 1 đợt (mặc định: config parallel_window, đặt 1 nếu muốn tuần tự)")
+    p_gen.add_argument("--parallel-window", type=int, default=None, help="Số cảnh gửi tạo song song cùng lúc trên Google Flow trong 1 đợt (mặc định: config parallel_window = 1, tuần tự; >1 có nguy cơ gán nhầm kết quả giữa các cảnh)")
+    p_gen.add_argument("--force-images", action="store_true", help="Regenerate the AI images even when one is already recorded/cached (use `images-clear` to delete bad ones first)")
+    p_gen.add_argument("--collect", action="store_true", help="With --step videos: do not render, only download clips already rendered on Flow (see `flow-collect`)")
     p_gen.add_argument("--no-parallel-accounts", action="store_true", help="Tắt tự động chia cảnh của 1 dự án qua nhiều tài khoản Flow song song")
     p_gen.add_argument("--account", type=int, default=None, help="Render with this Flow account (own Chrome profile); default: default account")
     p_gen.add_argument("--json", action="store_true")
@@ -274,13 +295,18 @@ def main() -> None:
     p_rt.add_argument("--start-frame", type=str, default="", help="Optional Start frame relpath for frames mode")
     p_rt.add_argument("--end-frame", type=str, default="", help="Optional End frame relpath for frames mode")
     p_rt.add_argument("--end-image-prompt", type=str, default="", help="Optional End frame generation prompt")
+    p_rt.add_argument("--force-images", action="store_true", help="Regenerate the AI image too (default: an existing AI image is kept and only the video is redone)")
+    p_rt.add_argument("--images-only", action="store_true", help="Redo only the AI image(s): no video, no voice, no master; existing clips are kept")
     p_rt.add_argument("--speed", type=float, default=None, help="Playback speed (default: the speed_multiplier of the project)")
     p_rt.add_argument("--parallel-window", type=int, default=None, help="Số cảnh retry gửi song song cùng lúc trên Google Flow (mặc định: config parallel_window)")
     p_rt.add_argument("--account", type=int, default=None, help="Render with this Flow account (default: default account)")
     p_rt.add_argument("--json", action="store_true")
 
-    p_fa = sub.add_parser("flow-accounts", help="List / add Google Flow accounts (each gets its own persistent Chrome profile)")
-    p_fa.add_argument("action", choices=["list", "add"])
+    p_fa = sub.add_parser("flow-accounts", help="List / add / disable / enable / remove Google Flow accounts (each gets its own persistent Chrome profile)")
+    p_fa.add_argument("action", choices=["list", "add", "disable", "enable", "remove"])
+    p_fa.add_argument("account_id", nargs="?", type=int, default=None, help="Account id for disable | enable | remove")
+    p_fa.add_argument("--yes", action="store_true", help="Confirm `remove` (irreversible)")
+    p_fa.add_argument("--delete-profile", action="store_true", help="With `remove`: also delete the account's Chrome profile folder")
     p_fa.add_argument("--label", type=str, default="")
     p_fa.add_argument("--project-url", type=str, default=defaults.DEFAULTS["flow_url"])
     p_fa.add_argument("--visible", action="store_true", help="Run this account's Chrome visibly (default: headless)")
@@ -297,6 +323,8 @@ def main() -> None:
     p_ba.add_argument("--speed", type=float, default=None, help="Playback speed of `edit` (default: the speed_multiplier of each project)")
     p_ba.add_argument("--dry-run", action="store_true", help="Only print which accounts/projects would run")
     p_ba.add_argument("--json", action="store_true")
+
+    extra_commands.register(sub)
 
     p_cl = sub.add_parser("flow-cleanup", help="DANGEROUS: back up then delete ALL media on the Google Flow project (needs --yes)")
     p_cl.add_argument("--yes", action="store_true", help="Confirm the irreversible deletion")
@@ -355,13 +383,14 @@ def main() -> None:
         "flow-accounts": cmd_flow_accounts, "scene-model": cmd_scene_model, "edit-request": cmd_edit_request, "batch": cmd_batch, "workspace": cmd_workspace, "flow-cleanup": cmd_flow_cleanup,
         "plan-export": cmd_plan_export, "new-workspace": cmd_new_workspace, "verify": cmd_verify, "check-clean": cmd_check_clean,
         "guard-hook": cmd_guard_hook, "studio": cmd_studio,
+        **extra_commands.HANDLERS,
     }
     blocked = integrity.operating_block(args.cmd)  # one gate for every command: the Core must be exactly as installed
     if blocked is not None:
         C.emit_output(blocked, as_json=getattr(args, "json", False))
         sys.exit(C.EXIT_INPUT)
     try:
-        code = handlers[args.cmd](args)
+        code = _timed(args, handlers[args.cmd])
         code = 0 if code is None else code
     except (C.InputError, C.vf_paths.WorkspaceError) as exc:
         C.emit_output({"ok": False, "command": args.cmd, "summary": str(exc)}, as_json=getattr(args, "json", False))
