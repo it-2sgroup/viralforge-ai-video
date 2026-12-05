@@ -20,11 +20,12 @@
 2. **Không tắt lớp bảo vệ**: không đặt `VF_DEV`, `VF_ALLOW_LEGACY`, không sửa `.vf-install.json`, không sửa `.claude/settings.json` hay `vf.cmd`/`vf.ps1`/`vf` của workspace.
 3. Gặp lỗi của toolkit: **dừng**, ghi `issues/<yyyy-mm-dd>-<mô-tả>.md` trong workspace (lệnh đã chạy, đầu ra lỗi, `VERSION` của Core) rồi báo người dùng. Không tự vá code.
 4. **Không bao giờ hỏi, đọc ra hay in API key, cookie, mật khẩu** (`.env`, `flow_cookies.txt`, `flow_studio.db`, `.initial_admin_password`). Chỉ báo "có" hoặc "thiếu" (`vf workspace doctor`).
-5. **Hỏi người dùng trước khi tải file hoặc cài phần mềm**, kể cả `vf research-add` (tải video mẫu về máy), clone `short-video-kit`, cài Chrome/ffmpeg, chạy `setup`.
+5. **Hỏi người dùng trước khi tải file hoặc cài phần mềm**, kể cả `vf research-add` (tải video mẫu về máy), clone `short-video-kit`, cài Chrome/ffmpeg, chạy `setup`. **Ngoại lệ duy nhất:** việc người dùng đã đồng ý sẵn trong `<workspace>/autonomy.json`. Đầu phiên chạy `vf autonomy --json` và đọc `settings`: chỉ không hỏi những việc đang là `true` (`allow_reference_download`, `skip_research_depth_gate`), dùng `fallback_voice_id` khi giọng chính bị từ chối, và thử lại tối đa `max_retries` lần. Tệp đó do người dùng tự viết; **không bao giờ tạo hay sửa nó** (hook chặn). Không có tệp = hỏi như thường.
 6. Trả lời người dùng bằng tiếng Việt.
 
 **Bắt đầu một phiên:**
-- Agent luôn mở **trong thư mục workspace**. Kiểm tra: `vf verify` (Python, thư viện, ffmpeg, trình duyệt, Core sạch, workspace).
+- Agent luôn mở **trong thư mục workspace**. Kiểm tra: `vf verify` (Python, thư viện, ffmpeg, trình duyệt, Core sạch, workspace), rồi `vf autonomy --json` (người dùng đã đồng ý sẵn việc gì).
+- **Trước khi tốn credit**, chạy một lần `vf preflight <slug> --json`: nó gọi thử ElevenLabs thật (khoá bị từ chối 401 cũng được báo, khác với `flow-doctor` chỉ nói "đã cấu hình"), kiểm tra giọng có đúng giới tính yêu cầu (`--voice-gender male`) và còn đủ ký tự, phiên Flow còn sống, tài khoản Flow nào bị tắt, ffmpeg, `short-video-kit`, và `plan.json`. Mọi thiếu sót được báo cùng lúc; xử lý hết (`next_actions`) rồi mới chạy `gen`.
 - Chưa có workspace: `vf new-workspace <tên>` (tạo ở `~/viralforge-workspaces/<tên>` hoặc `$VF_WORKSPACES/<tên>`; thêm `--with-example` để có dự án mẫu), rồi người dùng tự điền `.env`.
 - Máy chưa cài Core: người dùng chạy `setup.ps1` (Windows) hoặc `setup.sh` (macOS/Linux) theo `docs/SETUP.md`.
 
@@ -101,7 +102,8 @@ Các bước: `init`, `strategy` (kế hoạch nghiên cứu), `sources` (khảo
    vf source add <slug> --url "<link>" --fetch --with-comments 10      # đọc số liệu và bình luận công khai (KHÔNG tải video)
    ```
    `--kind`: `viral`, `competitor`, `review`, `comment`, `forum`, `trend`, `article`, `ad`. Một video viral chỉ tính là **đã giải phẫu** khi có `--hook` và (`--structure` hoặc `--why-viral`). **Chỉ ghi số liệu, trích dẫn và link đã thấy thật; không bịa.** Không truy cập được thì ghi `--note "không xác minh được"`.
-   - **Có video viral mẫu (Clone Flow):** **hỏi người dùng trước** (lệnh tải video về máy), rồi `vf research-add <slug> --urls "<link>" [--scenes N --target-duration GIÂY]` để tách nhịp cắt, bóc lời thoại và trích **Khung Hình Khóa**; dùng `read_file` **nhìn trực tiếp từng ảnh** `projects/<slug>/01_research/refs/keyframes/keyframe_NN.jpg` cùng ảnh sản phẩm trong `reference/`, ghi `visual_observation` cho từng khung trong `01_video_keyframe_analysis.json`.
+   - **Có video viral mẫu (Clone Flow):** **hỏi người dùng trước** (lệnh tải video về máy; không cần hỏi nếu `allow_reference_download` là `true` trong `autonomy.json`), rồi `vf research-add <slug> --urls "<link>" [--scenes N --target-duration GIÂY]` để tách nhịp cắt, bóc lời thoại và trích **Khung Hình Khóa**; dùng `read_file` **nhìn trực tiếp từng ảnh** `projects/<slug>/01_research/refs/keyframes/keyframe_NN.jpg` cùng ảnh sản phẩm trong `reference/`, ghi `visual_observation` cho từng khung trong `01_video_keyframe_analysis.json`.
+   - **Người dùng đã đưa kịch bản và prompt đầy đủ (brief-first):** không cần nghiên cứu sâu. Viết `brief.json` và `plan.json` từ nội dung người dùng đưa, rồi `vf plan-validate <slug> --script-provided --reason "Người dùng cung cấp kịch bản và prompt đầy đủ"`. Lệnh ghi cờ miễn trừ (`research_waiver`, kèm lý do) vào `project.json` thay vì bỏ qua lặng lẽ; từ đó các lần validate sau của video đó không đòi `research-check`. (`skip_research_depth_gate` trong `autonomy.json` làm điều tương tự cho cả workspace.)
    - **Chưa có ý tưởng (Discover Flow):** `vf research-plan <slug> --idea "<ngành hàng>"` sinh truy vấn và từ khoá theo ngách (dữ liệu ngách của bạn ở `<workspace>/niches/*.json`, mẫu ở `examples/niches/` của Core).
 3. **Viết `01_research/insights.json`:** nỗi đau (mỗi nỗi đau có `evidence` hoặc `quote`), mong muốn, lý do chưa mua, câu khách dùng nguyên văn, đối thủ, góc đã bão hòa, **khoảng trống chưa ai khai thác**. Schema: `schemas/insights.schema.json`.
 4. **W5 Viết `01_research/concepts.json`:** nghĩ nhiều ý tưởng ứng viên (ít nhất theo mức đã chọn), **áp dụng kỹ thuật sáng tạo** trong `research_plan.json` (Đảo ngược, Thử nghiệm cực đoan, Ghép hai thế giới, Mở bằng cái kết...), mỗi ý có `hook`, `hook_pattern`, `twist` (điểm đột biến), `evidence`, `scores` (novelty, emotional_pull, hook_3s, product_proof, feasibility_ai, compliance, thang 1-5). **Loại thẳng tay ý tầm thường và ghi lý do loại**; chọn ý đầu tiên nghĩ ra là dấu hiệu nghiên cứu nông. Schema: `schemas/concepts.schema.json`.
@@ -160,6 +162,19 @@ vf plan-validate <slug> --json
    ```
    *(tạo lại vài cảnh: thêm `--scenes 3,4`)*.
 
+   **Chạy tuần tự là mặc định (`parallel_window` = 1).** Khi gửi nhiều cảnh cùng lúc, Flow không cho biết kết quả nào thuộc cảnh nào nên đã có lần ảnh và clip bị gán sai cảnh. Ảnh luôn tạo từng cảnh một; chỉ tăng `--parallel-window` cho video khi chấp nhận rủi ro đó (bộ khớp giờ bỏ qua thẻ không chắc chắn thay vì đoán theo thứ tự).
+
+   **Cập nhật tức thì, từng ảnh và từng clip (quy định bắt buộc cho cả toolkit và agent).** Ngay khi một ảnh hoặc clip được lưu, worker tải về, ghi DB, chép sang `projects/<slug>/03_assets/images|videos/` (ghi nguyên tử, không để lại tệp dở) và cập nhật `state.json`; dòng log `🎉 [Cảnh #NN] ... đưa lên giao diện ngay!` báo mốc đó. Clip được công bố **trước**, khung hình 0.2s (khi không có ảnh AI) làm sau; bản ghép `merged_master.mp4` được dựng lại **ở nền** (gộp nhiều yêu cầu thành một lần) nên không chặn cảnh kế tiếp. Web Studio dò `GET /api/projects/<id>/media-state` mỗi giây nên trang video đang mở tự cập nhật trong khoảng 1 giây, **kể cả khi `vf gen` do agent chạy từ dòng lệnh** (không cần F5). Vì vậy:
+   - Không gộp, không hoãn tải về cuối bước, không đợi cả lô mới đồng bộ. Cần ép đồng bộ (sau lần chạy bị ngắt, hoặc sửa tay) thì chạy `vf sync <slug>`; đừng coi nó là bước bắt buộc sau `gen`.
+   - Chạy `gen` dài thì chạy nền và **báo người dùng ngay khi từng cảnh xong** dựa vào các dòng log trên, đừng im lặng tới cuối.
+   - Mỗi lượt dò Flow cách nhau `flow_poll_image_ms` (2000) / `flow_poll_video_ms` (2500) mili giây; việc quét thẻ tốn kém chỉ chạy khi có thẻ vừa render xong, hết thẻ đang xoay, hoặc mỗi lượt thứ ba (có kết quả chính xác từ mạng thì bỏ qua quét). Không tăng `--parallel-window` chỉ để cho nhanh (xem ở trên).
+
+   **Ảnh được kiểm tra trước khi lưu:** tải bản đủ độ phân giải (không phải ảnh thu nhỏ), lưu thành JPEG thật (đuôi `.jpg` đúng nội dung, không còn WebP đội lốt), cắt bản đầu nếu Flow trả ảnh ghép nhiều bản lặp, ép tỉ lệ khung của dự án và từ chối ảnh quá nhỏ (`min_image_short_side`, mặc định 540). Sau mỗi lượt `gen` còn có kiểm tra tự động (`media_issues`): trùng md5 giữa các cảnh, gần giống nhau, sai tỉ lệ, đuôi tệp sai. Cảnh nào có lỗi mức `error` nằm trong `suspect_scenes` và lệnh trả `ok:false` (mã 2). **Máy không biết nội dung có khớp prompt hay không**: luôn xem ảnh bằng mắt (`vf checklist`).
+
+   **Hết thời gian chờ nhưng Flow vẫn render xong:** thời gian chờ không còn cố định ~4 phút; nó kéo dài khi Flow còn thẻ đang xoay và mỗi clip xong được cộng thêm thời gian (tối đa `flow_video_max_wait_sec`, mặc định 900s). Khi vẫn hết giờ, worker tự thử thu lại clip đã có trên Flow trước khi bỏ cuộc, và `gen` thu lại trước khi render lại (không tốn credit). Chạy tay bất cứ lúc nào: `vf flow-collect <slug> [--scenes 3,4]` (hoặc `vf gen <slug> --step videos --collect`). Thẻ nào không khớp chắc chắn với đúng một cảnh (theo prompt, rồi theo khung đầu) bị bỏ qua; khi đó dùng `vf retry`.
+
+   **Ảnh lỗi bị dùng lại từ bộ nhớ đệm:** `vf images-clear <slug> --scenes 3,4` xoá ảnh của cảnh ở mọi nơi có bản sao (DB, `studio_storage`, bộ nhớ đệm PNG, thư mục dự án) rồi tạo lại bằng `vf gen <slug> --step images --scenes 3,4`; hoặc một bước: `vf gen <slug> --step images --force-images --scenes 3,4`. Cảnh thiếu được tự thử lại tối đa `max_retries` lần (mặc định 1, đổi trong `autonomy.json`).
+
    **Render song song `Fire-and-Collect` (`--parallel-window 5`) & độ bền:** `gen --step images|videos` và `retry` bắn liên tiếp 5 cảnh lên hàng đợi của Google Flow mỗi đợt rồi đối chiếu kết quả bằng 3 tầng định danh (`FlowNetworkSniffer` bắt `operation.name -> scene_id`, chữ ký prompt sau khi cắt `[CONSISTENCY LOCK]`, thứ tự `card_index`), nên không nhầm cảnh. Có nhiều tài khoản rảnh thì `gen` tự chia cảnh qua các tài khoản chạy song song; nếu một nhánh lỗi, cả lượt chạy báo lỗi (`ok:false`, mã thoát 2) thay vì "hoàn tất". Mọi tiến trình dùng hồ sơ Chrome cố định đều qua khoá liên tiến trình `<workspace>/studio_storage/.flow_browser.lock`. Nếu một cảnh hết thời gian chờ ngay cả khi chạy riêng, nhiều khả năng Flow lọc prompt: viết lại `video_prompt` đơn giản hơn rồi `vf retry <slug> --scenes N --video-prompt "..."`.
 
    **Mỗi chiến dịch một dự án Google Flow riêng (từ v1.5.0):** `gen`, `retry`, `batch` tự tạo dự án Flow tên `VF · <tên chiến dịch>` ở lần chạy đầu của chiến dịch rồi dùng lại; không bao giờ trộn hai sản phẩm trong cùng một dự án Flow (ảnh tải lên lẫn nhau làm bao bì sản phẩm này lọt vào video sản phẩm kia). Sản phẩm khác nhau thì phải là chiến dịch khác nhau (`vf campaign new`). Xem hoặc gắn thủ công: `vf campaign flow-project <chiến-dịch> [--account N] [--set <url> | --forget]`. Chiến dịch đã có clip tạo trong dự án dùng chung cũ mà bị lẫn sản phẩm: `--forget` (nếu đã gắn) rồi `vf retry` các cảnh sai để chúng render trong dự án mới.
@@ -167,6 +182,7 @@ vf plan-validate <slug> --json
    **Nhiều tài khoản Flow (làm video hàng loạt):** mỗi tài khoản có hồ sơ Chrome và khoá riêng; `flow_cookies.txt` chỉ dành cho tài khoản mặc định (id nhỏ nhất).
    ```powershell
    vf flow-accounts add --label "Flow #2"      # tạo tài khoản mới
+   vf flow-accounts disable 2                   # tắt (hoặc `enable 2`); `remove 2 --yes` để xoá hẳn, không còn sửa DB tay
    vf flow-login --account 2                    # đăng nhập 1 lần trong Chrome riêng của tài khoản 2
    vf flow-doctor --all --json                  # kiểm tra mọi tài khoản
    vf batch <slug1> <slug2> <slug3> --json      # chia dự án cho các tài khoản, gen videos + edit
@@ -188,6 +204,11 @@ vf upscale --check --json                       # kiểm tra bộ lọc làm né
 ```
 1. Tăng tốc từng cảnh theo `speed_multiplier` của dự án (mặc định 1.55x), ghép khớp giọng ElevenLabs v3 thành `projects/<slug>/04_edit/merged_master.mp4` (xem trên Web Studio). Khi dùng `--resolution 1080p` hoặc `vf upscale <slug>` (chế độ `crisp` / `ultra` / `fast` / `realesrgan`), toolkit khử nhiễu nén nhẹ (`hqdn3d`/`nlmeans`), nội suy `Lanczos` chính xác và làm nét thích ứng tương phản (`CAS`) để xuất thêm `04_edit/merged_master_1080p.mp4` chuẩn Full HD `1080x1920` (dọc) / `1920x1080` (ngang). Cảnh nào ffmpeg không xử lý được sẽ được liệt kê trong `issues` của kết quả, không bị bỏ lặng lẽ; không có `merged_master.mp4` thì `ok:false`.
 2. Xuất gói dựng **`short-video-kit`** (`edit-plan.md` theo định dạng bảng Scenes/Overlays của kit hiện tại, `clips/shot_NN.mp4` là bản đã tăng tốc và cắt đúng độ dài kịch bản, `voice.mp3` nếu có, biên dịch `project.json` qua `plan_to_project.py`). Trường `plan_to_project` trong kết quả cho biết bước này đã chạy hay bị bỏ qua. Kit được tìm ở `<workspace>/tools/short-video-kit` (có thể là liên kết thư mục `mklink /J` tới bản kit có sẵn) hoặc biến môi trường `SVK_ROOT`.
+3. **Hoàn thiện (`vf compose`):** bìa ghép 3 ảnh với chữ lớn, phụ đề từ lời thoại, nhạc nền hạ nhỏ khi có giọng, chuẩn âm lượng, không dựng ffmpeg tay:
+   ```powershell
+   vf compose <slug> --cover --cover-text "GIẢM 50%" --subtitles --music synth:warm --avoid-box 0.2,0.4,0.6,0.25
+   ```
+   Toolkit không nhìn được hình: **bạn xem khung hình rồi khai vùng hình in** bằng `--avoid-box x,y,w,h` (tỉ lệ 0..1, lặp cờ cho nhiều vùng); chữ được đặt vào dải trống gần nhất trong vùng an toàn (tránh phần trên và phần dưới mà ứng dụng che). Nhạc chỉ lấy từ `synth:warm|bright|calm` (tự tạo, không vướng bản quyền) hoặc `library:<tên>` trong `assets/music/library.json` có `commercial_ok: true` kèm `license`; nhạc người dùng mang vào cần `--music-licensed`. **Core không kèm nhạc có bản quyền của bên thứ ba và không có giọng đọc offline dự phòng**; giọng dự phòng duy nhất là `fallback_voice_id` (một giọng ElevenLabs khác) trong `autonomy.json`. Kết quả ở `projects/<slug>/04_edit/compose/` (`cover.jpg`, `subtitles.srt`, `final.mp4`).
 
 ---
 
@@ -213,11 +234,14 @@ Quy trình bắt buộc khi có yêu cầu:
 
 ### 🔄 GIAI ĐOẠN 5: Kiểm Tra Chất Lượng Thị Giác & Retry Cảnh Lỗi (`vf retry`)
 
-Sau Giai đoạn 3 & 4, **BẮT BUỘC** dùng `read_file` xem toàn bộ `projects/<slug>/03_assets/images/scene_01_first_frame.jpg` .. `scene_NN_first_frame.jpg` (nếu không chạy bước ảnh, trích khung đầu, giữa, cuối của từng `03_assets/videos/scene_NN_clip.mp4` bằng ffmpeg vào `debug/` rồi xem). Nếu **cảnh nào sai bao bì sản phẩm** (AI tự vẽ bao bì khác vì ảnh đính kèm chỉ có phần bên trong):
+Sau Giai đoạn 3 & 4, chạy `vf checklist <slug> --json`: nó dựng các bảng ảnh để nhìn (`images_sheet.jpg`, `clips_sheet.jpg` gồm khung đầu, giữa, cuối của từng clip, `reference_vs_frames.jpg` đặt ảnh gốc cạnh khung của từng cảnh), liệt kê mọi lỗi máy kiểm được (thiếu, quá nhỏ, sai tỉ lệ, trùng, clip ngắn) và các câu hỏi chỉ mắt mới trả lời được (hình in có đủ không, hai bên trái và phải cùng màu không, đếm chi tiết như dây rút, chữ trên bao bì). Thêm câu hỏi riêng của sản phẩm bằng `--expect "..."` hoặc khoá `checklist` trong `brief.json`. `look_first` chỉ xếp thứ tự cảnh nên xem trước theo độ lệch màu, **không phải kết luận**. Xem từng bảng bằng `read_file`, rồi ghi kết quả: `vf checklist <slug> --set q1=pass --set q2=fail`.
+
+**BẮT BUỘC** dùng `read_file` xem toàn bộ `projects/<slug>/03_assets/images/scene_01_first_frame.jpg` .. `scene_NN_first_frame.jpg` (nếu không chạy bước ảnh, trích khung đầu, giữa, cuối của từng `03_assets/videos/scene_NN_clip.mp4` bằng ffmpeg vào `debug/` rồi xem). Nếu **cảnh nào sai bao bì sản phẩm** (AI tự vẽ bao bì khác vì ảnh đính kèm chỉ có phần bên trong):
 1. Chạy **Retry** kèm ảnh mặt trước bao bì chuẩn (`--ref`, đường dẫn tính từ gốc workspace, file phải tồn tại):
    ```powershell
    vf retry <slug> --scenes <số_cảnh> --ref "reference/<ảnh-mặt-trước-bao-bì>.png" --json
    ```
+   Chỉ ảnh sai (video ổn): `vf retry <slug> --scenes <N> --images-only` (xoá ảnh ở mọi bản sao, tạo lại ảnh, giữ clip, không chạy video/giọng/ghép); `--force-images` tạo lại cả ảnh rồi video. Mặc định `retry` giữ ảnh AI đã có và chỉ làm lại chuyển động.
 2. `retry` cập nhật `ref_image_relpath` trong `plan.json` + DB, xóa cache clip/ảnh cũ của cảnh, render lại riêng cảnh đó (`force_regenerate`), lồng lại giọng ElevenLabs của cảnh và ghép lại `04_edit/merged_master.mp4`. Render lỗi thì dừng với `ok:false` (mã thoát 2) và **không** chạy hậu kỳ.
 3. `read_file` kiểm tra lại `scene_<NN>_first_frame.jpg` mới.
 
@@ -226,6 +250,8 @@ Sau Giai đoạn 3 & 4, **BẮT BUỘC** dùng `read_file` xem toàn bộ `proje
 ## 🧹 3. Tiện Ích
 - Cài đặt: `vf verify --json` (Python, thư viện, ffmpeg, Chrome/Edge, Core sạch, workspace); `vf check-clean` (Core có đúng bản đã niêm phong không); `vf workspace doctor --json` (không bao giờ in giá trị bí mật).
 - Workspace: `vf new-workspace <tên>`; `vf workspace upgrade` (làm mới launcher và luật agent sau khi Core được cập nhật; không đụng dữ liệu).
+- Đồng bộ ép buộc: `vf sync <slug>` (chép mọi ảnh, clip, bản ghép đã lưu sang `projects/<slug>/`; bình thường worker đã làm từng cảnh ngay khi lưu).
+- Thời gian làm việc: `vf time <slug> --json` (mỗi lệnh `gen`, `retry`, `edit`, `upscale`, `compose`... tự ghi mốc vào `project.json`; dùng số này khi báo thời gian tạo một video).
 - Tiến độ dự án: `vf status <slug> --json`. Cảnh đã sửa trên Web Studio: `vf plan-export <slug>` (ghi `02_plan/plan.from-db.json`).
 - Web Studio: `vf studio`.
 - Chuyển dữ liệu từ bố cục cũ (nằm trong repo) sang workspace: `vf workspace migrate --from <thư-mục-repo-cũ> --dry-run` rồi chạy thật (chỉ **sao chép**, không xoá nguồn; hỏi người dùng trước vì dung lượng lớn).

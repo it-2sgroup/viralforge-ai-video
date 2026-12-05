@@ -17,6 +17,7 @@
 Lệnh ngắn đã gắn sẵn workspace, Core và Python: `.\vf` (Windows cmd), `.\vf.ps1` (PowerShell), `./vf` (macOS/Linux).
 ```text
 vf verify                                   # kiểm tra cài đặt (chạy đầu mỗi phiên)
+vf autonomy --json                          # việc người dùng đã đồng ý sẵn (tệp autonomy.json do người dùng viết, agent không sửa)
 vf new <slug> --title "<Tên video>" --product "<Tên sản phẩm>"
 vf status <slug> --json
 ```
@@ -40,5 +41,5 @@ config.json             ghi đè giá trị mặc định cho workspace này
 1. `vf verify` → môi trường sẵn sàng.
 2. `vf new <slug>` → `vf research-plan <slug>` → nghiên cứu, `vf source add ...`, `insights.json`, `concepts.json` → `vf research-check <slug> --strict` cho tới khi đạt.
 3. Viết `01_research/brief.json` → `vf brief-validate <slug>`; viết `02_plan/plan.json` (tiền tố `[CONSISTENCY LOCK: ...]` giống hệt ở mọi cảnh, `ref_image_relpath` cho từng cảnh) → `vf plan-validate <slug> --json`.
-4. `vf flow-doctor --json` → `vf gen <slug> --step videos` → `vf gen <slug> --step voice`.
+4. `vf preflight <slug> --json` (gọi thử ElevenLabs và Flow thật, báo mọi thiếu sót một lần) → `vf gen <slug> --step videos` → `vf gen <slug> --step voice`.
 5. `vf edit <slug> --json` → kiểm tra từng cảnh bằng mắt, `vf retry <slug> --scenes N` nếu cảnh lỗi.

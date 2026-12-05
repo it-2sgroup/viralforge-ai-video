@@ -21,6 +21,8 @@ class UserJobTracker:
         self.completed_steps: int = 0
         self.logs: List[str] = []
         self.error_count: int = 0  # number of `❌` lines logged since the job started
+        self.media_seq: int = 0  # +1 every time a picture / clip is saved: the Studio refreshes the moment it changes
+        self.last_asset: dict = {}
 
     def log(self, msg: str) -> None:
         ts = datetime.now().strftime("%H:%M:%S")
@@ -32,6 +34,12 @@ class UserJobTracker:
             self.logs.append(line)
             if len(self.logs) > 200:
                 self.logs = self.logs[-200:]
+
+    def asset_ready(self, scene_order: int, kind: str) -> None:
+        """A picture (`image`) or clip (`video`) of a scene was just saved, mirrored to the project folder and recorded."""
+        with self.lock:
+            self.media_seq += 1
+            self.last_asset = {"scene_order": int(scene_order), "kind": kind, "seq": self.media_seq}
 
     def start(self, title: str, total_steps: int = 1) -> None:
         with self.lock:
@@ -55,6 +63,8 @@ class UserJobTracker:
                 "task_title": self.task_title,
                 "total_steps": self.total_steps,
                 "completed_steps": self.completed_steps,
+                "media_seq": self.media_seq,
+                "last_asset": dict(self.last_asset),
                 "logs": list(self.logs[-80:]),
             }
 

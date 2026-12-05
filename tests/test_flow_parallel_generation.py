@@ -193,41 +193,33 @@ class ThreeTierSceneMatchingTests(unittest.TestCase):
             3: "https://storage.googleapis.com/videofx/dom_sc3.mp4",
         })
 
-    def test_tier3_reverse_card_index_order_when_wave_settled_and_prompts_hidden(self) -> None:
+    def test_tier3_card_order_is_only_trusted_for_one_scene_and_one_card(self) -> None:
+        """Gallery position says nothing about WHICH scene a card belongs to once renders overlap (that is how results were
+        saved under the wrong scene), so with several scenes waiting and no prompt text the cards stay unmatched."""
         sniffer = fw.FlowNetworkSniffer()
-        # Suppose DOM cards have no prompt text exposed, and an old card from a previous wave sits at card_index=9.
-        # In Google Flow gallery:
-        # - Scene 1 (submitted first) is at card_index=2
-        # - Scene 2 (submitted second) is at card_index=1
-        # - Scene 3 (submitted third/last) is at top card_index=0
         unclaimed_cards = [
             {"src": "https://storage.googleapis.com/videofx/newest_sc3.mp4", "card_index": 0, "prompt_text": "", "title": ""},
             {"src": "https://storage.googleapis.com/videofx/middle_sc2.mp4", "card_index": 1, "prompt_text": "", "title": ""},
             {"src": "https://storage.googleapis.com/videofx/oldest_sc1.mp4", "card_index": 2, "prompt_text": "", "title": ""},
-            {"src": "https://storage.googleapis.com/videofx/previous_wave.mp4", "card_index": 9, "prompt_text": "", "title": ""},
         ]
+        for settled in (False, True):
+            self.assertEqual({}, fw.match_completed_cards_to_scenes(
+                pending_scenes=self.scenes, unclaimed_cards=unclaimed_cards, sniffer=sniffer, all_wave_settled=settled))
 
-        # Before wave settles, Tier 3 does not guess
-        early = fw.match_completed_cards_to_scenes(
-            pending_scenes=self.scenes,
-            unclaimed_cards=unclaimed_cards,
-            sniffer=sniffer,
-            all_wave_settled=False,
-        )
-        self.assertEqual(early, {})
+        # One scene waiting, one new card, wave settled: that is a 1-to-1 question and is answered.
+        one = fw.match_completed_cards_to_scenes(
+            pending_scenes=self.scenes[:1], unclaimed_cards=unclaimed_cards[:1], sniffer=sniffer, all_wave_settled=True)
+        self.assertEqual({self.scenes[0]["id"]: unclaimed_cards[0]["src"]}, one)
+        # ...but not before the wave settled
+        self.assertEqual({}, fw.match_completed_cards_to_scenes(
+            pending_scenes=self.scenes[:1], unclaimed_cards=unclaimed_cards[:1], sniffer=sniffer, all_wave_settled=False))
 
-        # Once wave settles (0 rendering spinners), Tier 3 takes top N=3 cards (indices 0,1,2) and reverses to match [sc1, sc2, sc3]
-        settled = fw.match_completed_cards_to_scenes(
-            pending_scenes=self.scenes,
-            unclaimed_cards=unclaimed_cards,
-            sniffer=sniffer,
-            all_wave_settled=True,
-        )
-        self.assertEqual(settled, {
-            1: "https://storage.googleapis.com/videofx/oldest_sc1.mp4",
-            2: "https://storage.googleapis.com/videofx/middle_sc2.mp4",
-            3: "https://storage.googleapis.com/videofx/newest_sc3.mp4",
-        })
+    def test_a_url_that_is_already_known_is_never_handed_out_again(self) -> None:
+        sniffer = fw.FlowNetworkSniffer()
+        sniffer.completed_video_urls[self.scenes[0]["id"]] = "https://x/already_saved.mp4"
+        got = fw.match_completed_cards_to_scenes(
+            pending_scenes=self.scenes[:1], unclaimed_cards=[], sniffer=sniffer, exclude_urls={"https://x/already_saved.mp4"})
+        self.assertEqual({}, got)
 
 
 class MultiAccountSceneShardingTests(unittest.TestCase):

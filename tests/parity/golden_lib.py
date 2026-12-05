@@ -16,7 +16,7 @@ VF_COMMANDS = [
     "new", "campaign", "scene-model", "edit-request", "step", "status", "flow-doctor", "flow-login", "flow-rotate",
     "research-add", "research-plan", "source", "research-check", "brief-validate", "plan-validate", "gen", "edit",
     "upscale", "retry", "flow-accounts", "batch", "flow-cleanup", "plan-export", "new-workspace", "verify", "check-clean",
-    "studio", "workspace",
+    "studio", "workspace", "preflight", "flow-collect", "images-clear", "autonomy", "compose", "checklist", "time", "sync",
 ]
 VF_SUBCOMMANDS = [("workspace", "init"), ("workspace", "doctor"), ("workspace", "upgrade"), ("workspace", "migrate")]
 TOLERANCE = {"duration": 0.15}

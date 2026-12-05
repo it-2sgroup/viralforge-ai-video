@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import List
 
 from vforge.config import defaults
+from vforge.core import autonomy
 from vforge.core import database as core_db
 from vforge.core import paths as core_paths
 from vforge.media import assemble as media_assemble
@@ -145,6 +146,12 @@ def run_elevenlabs_voice_worker(
                 },
             }
             resp = requests.post(url, headers=headers, json=payload, timeout=45)
+            fallback_voice = autonomy.get("fallback_voice_id")
+            if not resp.ok and resp.status_code in (400, 402, 403, 404) and fallback_voice and fallback_voice != voice_id:
+                # The configured voice was refused (not found / needs a paid plan): the person pre-approved a substitute.
+                tracker.log(f"⚠️ ElevenLabs từ chối giọng `{voice_id}` ({resp.status_code}); dùng giọng dự phòng `fallback_voice_id` trong autonomy.json.")
+                voice_id = fallback_voice
+                resp = requests.post(f"https://api.elevenlabs.io/v1/text-to-speech/{voice_id}", headers=headers, json=payload, timeout=45)
             if not resp.ok:
                 tracker.finish(False, f"❌ Lỗi ElevenLabs API ở Cảnh #{sc_order:02d} ({resp.status_code}): {resp.text[:160]}")
                 return

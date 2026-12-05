@@ -110,7 +110,7 @@ def run_vf(*argv: str) -> tuple[int, str]:
 def normalize(obj, root: Path):
     """Replace sandbox paths by <ROOT> and drop volatile values so results are comparable across runs."""
     variants = {str(root), root.as_posix(), str(root).replace("\\", "\\\\")}
-    volatile = {"created_at", "updated_at", "expires_at"}
+    volatile = {"created_at", "updated_at", "expires_at", "started_at", "ended_at", "seconds", "_t0", "at"}  # the last five: `timings` / `research_waiver` of project.json
 
     def walk(o):
         if isinstance(o, dict):

@@ -50,6 +50,7 @@ from vforge.flow import image_models, video_models
 from vforge.media import upscale as media_upscale
 from vforge.studio import editor_bridge
 from vforge.core import edit_requests
+from vforge.core import livesync
 from vforge.research.harvester import collect_videos_from_inputs
 from vforge.research.deconstructor import deconstruct_single_video
 
@@ -928,6 +929,20 @@ def api_get_project_detail(project_id: int, user: dict = Depends(get_current_use
     p_dict["scenes"] = scenes_out
     p_dict["full_voiceover"] = " ".join(s["voiceover_vi"] for s in scenes_out if s.get("voiceover_vi"))
     return {"ok": True, "project": p_dict}
+
+
+@app.get("/api/projects/{project_id}/media-state")
+def api_project_media_state(project_id: int, user: dict = Depends(get_current_user)):
+    """Cheap signature of a video's pictures, clips and master, polled about once a second by the open video page. It
+    changes whenever ANY process (this server, a `vf gen` of an agent, `vf flow-collect`) saves something, so the page
+    refreshes at once instead of waiting for the end of the step."""
+    conn = get_db()
+    try:
+        if not conn.execute("SELECT 1 FROM projects WHERE id = ?", (project_id,)).fetchone():
+            raise HTTPException(status_code=404, detail="Không tìm thấy dự án.")
+        return {"ok": True, **livesync.media_state(conn, project_id)}
+    finally:
+        conn.close()
 
 
 @app.get("/api/projects/{project_id}/editor-manifest")

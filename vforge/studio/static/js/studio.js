@@ -3,10 +3,10 @@
  * Connects UI events, modals, multi-account controls, and live parallel scene reconciliation.
  */
 
-import { apiCall, escAttr, escHtml, fmtClock, fmtDuration, fmtFull, getAuthToken, icon, setAuthToken, showToast } from "./api.js?v=20261204";
-import { parseRenderingSceneOrders, reconcileQuickGallery, reconcileScenesGrid } from "./dom.js?v=20261204";
-import { renderCampaignDetail, renderCampaignGrid, renderVideoSwitch, stageTime } from "./campaigns.js?v=20261204";
-import { renderResearch } from "./research.js?v=20261204";
+import { apiCall, escAttr, escHtml, fmtClock, fmtDuration, fmtFull, getAuthToken, icon, setAuthToken, showToast } from "./api.js?v=20261205";
+import { parseRenderingSceneOrders, reconcileQuickGallery, reconcileScenesGrid } from "./dom.js?v=20261205";
+import { renderCampaignDetail, renderCampaignGrid, renderVideoSwitch, stageTime } from "./campaigns.js?v=20261205";
+import { renderResearch } from "./research.js?v=20261205";
 
 const state = {
   currentUser: null,
@@ -32,6 +32,11 @@ const state = {
   lastCompletedSteps: 0,
   renderingOrders: new Set(),
   pollTimer: null,
+  mediaTimer: null,
+  mediaSig: "",
+  mediaSigFor: 0,
+  mediaPolling: false,
+  lastMediaSeq: 0,
   flowSessionTimer: null,
   editReqTimer: null,
   flowDeadNotified: false,
@@ -120,7 +125,12 @@ async function bootstrapApp() {
   await handleRoute();
 
   if (!state.pollTimer) {
-    state.pollTimer = window.setInterval(pollUserJob, 2200);
+    state.pollTimer = window.setInterval(pollUserJob, 1200);
+  }
+  // Live media: the open video refreshes within ~1 s of ANY process saving a picture / clip (this server's own job, or a
+  // `vf gen` an agent runs from the CLI, which the in-memory job tracker above cannot see).
+  if (!state.mediaTimer) {
+    state.mediaTimer = window.setInterval(pollProjectMedia, 1000);
   }
 }
 
@@ -1238,6 +1248,26 @@ async function submitAddUser() {
 
 /* ---------- Live Parallel Polling ---------- */
 
+async function pollProjectMedia() {
+  if (!getAuthToken() || document.hidden || state.mediaPolling || !state.currentProject) return;
+  if (!document.getElementById("studioView").classList.contains("active")) return;
+  const pid = state.currentProject.id;
+  state.mediaPolling = true;
+  try {
+    const res = await apiCall(`/api/projects/${pid}/media-state`, "GET", null, { silentError: true });
+    if (!res || !res.ok || !state.currentProject || state.currentProject.id !== pid) return;
+    if (state.mediaSigFor !== pid) {
+      state.mediaSigFor = pid; // first look at this video: remember, do not reload
+      state.mediaSig = res.sig;
+    } else if (res.sig !== state.mediaSig) {
+      state.mediaSig = res.sig;
+      await loadSelectedProject();
+    }
+  } finally {
+    state.mediaPolling = false;
+  }
+}
+
 async function pollUserJob() {
   if (!getAuthToken()) return;
   const st = await apiCall("/api/job-status", "GET", null, { silentError: true });
@@ -1266,7 +1296,10 @@ async function pollUserJob() {
   state.renderingOrders = parseRenderingSceneOrders(st);
 
   // Incremental reactive refresh: as EACH scene in a 5-scene wave completes, patch just that card immediately!
-  const stepAdvanced = status === "running" && completed > state.lastCompletedSteps;
+  const mediaSeq = Number(st.media_seq || 0);
+  const assetSaved = mediaSeq > state.lastMediaSeq;
+  state.lastMediaSeq = mediaSeq;
+  const stepAdvanced = (status === "running" && completed > state.lastCompletedSteps) || assetSaved;
   const justFinished = state.lastJobStatus === "running" && status !== "running";
 
   state.lastJobStatus = status;

@@ -31,6 +31,7 @@ from vforge.flow.matching import (
     shard_scenes_across_accounts,
 )
 from vforge.flow.render import (
+    run_collect_worker,
     run_project_scenes_worker,
     run_quick_playground_worker,
 )
